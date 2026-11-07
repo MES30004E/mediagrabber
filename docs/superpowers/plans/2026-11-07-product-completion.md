@@ -27,6 +27,10 @@ product and branch; no speculative rewrite. FEATURE_BACKLOG is the status ledger
   RED→GREEN regressions;57focused/23Cocoa/201expanded native/full1,074passed
   150.24s/no skips. Independent review11pass/no blocker. Exact hosted pending.
   No total leak/freeze claim; keep normal exception reporting and deferred deletes.
+- [ ] B5/B6: prune only successfully removed torrent markers; constant-work live
+  console event filter with unchanged explicit snapshots. Related/native/independent
+  tests pass; B5full1,084pass; B6full1,133pass156.73s; exact hosted pending. Paired console
+  proof in CONSOLE_DELIVERY.md; broader job-progress backlog remains investigation.
 - [ ] C: current official research/design proposals/approval where required,
   reusable native screens and compatibility-preserving visible rebrand.
 - [ ] D: real local Library playback, controls/tracks/fallback and frozen codecs.

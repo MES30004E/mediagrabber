@@ -41,12 +41,20 @@ approval limits in PRODUCT_SPEC/FEATURE_BACKLOG/RELEASE_READINESS.
    Visible History/first stale-cell destruction and long-lived retention remain;
    distinguish diagnostic payload comparisons from actual app work.
 5. B4 one-shot inspector/context-menu and failed-task-callback ownership fixes
-   implemented/reviewed locally; EPHEMERAL_LIFECYCLE.md records RED proof/limits.
+   published fc230cf870a78e40602fc3e9b7fbfb3d84b895f5 after audit. EPHEMERAL_LIFECYCLE.md records RED proof/limits.
    Focused57/Cocoa23/expandednative201/full1,074passed150.24s, no skips; independent
-   review11pass/no blocker; JS10/protocol9/pipcheck pass. Audit/commit after exact
-   staged review; b91package has now passed and been inspected. These are
+   review11pass/no blocker; JS10/protocol9/pipcheck pass. Run42385548457: native201,
+   backend60/Swift25/protocol9 and Linux1,074/JS10 passed; package pending. These are
    narrow ownership fixes, not total RSS/leak or original freeze acceptance.
-6. Continue mission milestones; real design research/proposals precede major UI,
+6. B5/B6 are newer local console ownership/filtering fixes. Torrent markers prune
+   only after successful DB removal; full1,084passed156.41s. Live console filtering
+   avoids100full scans/1million entries for100messages at10k-buffer occupancy.
+   Thirteen UI RED regressions→65related/native65/independent50pass; final full
+   1,133passed156.73s/no skips, exact hosted pending. Audit/commit and do not push while the
+   preceding fc230 package is running. No whole progress-backlog/freeze claim.
+7. NATIVE_WORKFLOW_RESEARCH.md contains preliminary official source evidence,
+   not an approved redesign. Refero subscription unavailable; no subscription
+   changes. Continue mission milestones; real design proposals precede major UI,
    actual playback precedes Viewer acceptance, live private QA needs the user.
 
 Use project Python, isolated test data and the standalone Git if Apple's Git is

@@ -22,6 +22,17 @@ class ConsoleEvent:
         return f"{self.timestamp} [{self.category.upper()}] {self.message}"
 
 
+def console_event_matches(event: ConsoleEvent, category: str = "All", job_id: str = "") -> bool:
+    """Apply the same filter to one live event or an explicit history snapshot."""
+    if job_id and event.job_id != job_id: return False
+    key = category.casefold()
+    if key == "warnings": return event.level == "warning"
+    if key == "errors": return event.level == "error"
+    # Other UI labels already case-fold to their stored category names.
+    if key == "subtitles": key = "subtitle"
+    return key == "all" or event.category.casefold() == key
+
+
 class ConsoleStore(QObject):
     """Bounded, redacted event store. Append is invoked on the GUI thread."""
 
@@ -45,17 +56,7 @@ class ConsoleStore(QObject):
         self._events.clear(); self.cleared.emit()
 
     def events(self, category: str = "All", job_id: str = "") -> list[ConsoleEvent]:
-        category_key = category.casefold()
-        aliases = {"yt-dlp": "yt-dlp", "subtitles": "subtitle", "thumbnail": "thumbnail",
-                   "aria2": "aria2", "tor": "tor", "app": "app"}
-        result = []
-        for event in self._events:
-            if job_id and event.job_id != job_id: continue
-            if category_key == "warnings" and event.level != "warning": continue
-            if category_key == "errors" and event.level != "error": continue
-            if category_key not in {"all", "warnings", "errors"} and event.category.casefold() != aliases.get(category_key, category_key): continue
-            result.append(event)
-        return result
+        return [event for event in self._events if console_event_matches(event, category, job_id)]
 
     def text(self, category: str = "All", job_id: str = "") -> str:
         return "\n".join(event.line for event in self.events(category, job_id))

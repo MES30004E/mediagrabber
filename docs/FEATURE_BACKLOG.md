@@ -94,6 +94,16 @@ restrictions remain. Live account/media tests need explicit user participation.
   201expanded native passed. Full1,074passed150.24s/5existing warnings/no skips;
   independent11pass/no blocker; JS10/protocol9/pipcheck pass. Hosted qualification
   pending. See EPHEMERAL_LIFECYCLE.md; broader Q11 memory acceptance remains open.
+- B5 torrent console markers now follow actual persisted job removal, including
+  deferred/cleanup paths; failed/active/scope-changed entries retain state.
+  Four RED/six pass →74related/native10/independent10; full1,084passed156.41s,
+  five existing warnings/no skips. Historical console events are preserved.
+- B6 live console delivery uses the same filter predicate on one event instead
+  of scanning retained history.13RED/37pass →65related/native65/independent50.
+  Paired10k-buffer/100appends: history scans100→0, median1.522→.218ms,
+  burst169.23→23.61ms; text identical. CONSOLE_DELIVERY.md records limits.
+  Full1,133passed156.73s/five existing warnings/no skips. B5/B6 exact-source hosted
+  qualification pending; no whole-freeze/leak claim.
 
 - Development branch: `improvement/download-reliability`. Latest qualified source
   baseline: `b91faf2145b18d1c0995d369cc945d4b2c186c50`, run `42383941374`,

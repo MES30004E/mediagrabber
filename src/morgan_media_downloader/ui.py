@@ -33,7 +33,7 @@ from .display_format import human_bytes, human_duration
 from .history_presentation import HistoryRefreshState, history_row
 from .queue_model import JOB_ID_ROLE, QueueProgressDelegate, QueueTableModel
 from .queue_selection import QueueFilterProxyModel, STATUS_GROUPS, restore_ids, select_rows, status_matches, visible_rows
-from .console import ConsoleEvent, ConsoleStore
+from .console import ConsoleEvent, ConsoleStore, console_event_matches
 from .diagnostics import run_checks
 from .downloader import analyse_with_authentication, download_job
 from .file_ownership import (delete_owned_files,
@@ -614,7 +614,9 @@ class MainWindow(QMainWindow):
         return widget
 
     def _console_event_added(self, event: ConsoleEvent):
-        if event not in self.console_store.events(self.console_filter.currentText(), self.console_job_filter): return
+        # ConsoleStore emits synchronously on the GUI thread after insertion.
+        # Filter this event, not the entire retained history on every message.
+        if not console_event_matches(event, self.console_filter.currentText(), self.console_job_filter): return
         self.console_view.appendPlainText(event.line)
         if self.console_autoscroll.isChecked():
             bar = self.console_view.verticalScrollBar(); bar.setValue(bar.maximum())
@@ -1653,8 +1655,14 @@ class MainWindow(QMainWindow):
 
     def _remove_job(self, job: DownloadJob, delete_files: bool):
         if delete_files: delete_owned_files(job)
-        self.database.remove_job(job.id); self._history_refresh_state.invalidate(); self.jobs.pop(job.id, None)
+        self.database.remove_job(job.id); self._history_refresh_state.invalidate(); self._forget_removed_job(job.id)
         self._removal_eligibility.pop(job.id,None)
+
+    def _forget_removed_job(self, key):
+        # Call only after persistence succeeds; retained/active jobs still need
+        # their dedup state. Historical console events have their own bound.
+        self.jobs.pop(key, None)
+        getattr(self, "_last_aria_console", {}).pop(key, None)
 
     def _removal_allowed(self, key):
         job=self.jobs.get(key); predicate=self._removal_eligibility.get(key)
@@ -1677,7 +1685,7 @@ class MainWindow(QMainWindow):
                 error="Could not request active task stop; files and entries retained" if failed else "")
         self.database.remove_jobs(job.id for job in inactive)
         if inactive: self._history_refresh_state.invalidate()
-        for job in inactive: self.jobs.pop(job.id, None); self._removal_eligibility.pop(job.id,None)
+        for job in inactive: self._forget_removed_job(job.id); self._removal_eligibility.pop(job.id,None)
         waiting = []; failed = 0
         for job in active:
             if self.task_manager.cancel(self.active[job.id]):
@@ -1719,7 +1727,7 @@ class MainWindow(QMainWindow):
             errors.update((key, detail) for key in successful)
         else:
             if successful: self._history_refresh_state.invalidate()
-            for key in successful: self.jobs.pop(key, None)
+            for key in successful: self._forget_removed_job(key)
         for key in ids:
             self.pending_removals.pop(key, None)
             self._removal_eligibility.pop(key,None)

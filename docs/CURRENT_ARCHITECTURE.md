@@ -238,6 +238,12 @@ action bindings while releasing captured jobs. TaskManager finalizes stopped
 threads and emits completion signals in `finally` if a finished callback raises;
 errors remain visible through Qt/Python reporting. EPHEMERAL_LIFECYCLE.md records
 repeat-cycle weak-reference tests and the distinction from debugger traceback roots.
+Torrent dedup markers now expire per ID only after successful persisted removal,
+alongside live-job ownership; retained/active/failed entries keep their markers.
+ConsoleStore's shared `console_event_matches` predicate filters a single incoming
+GUI-thread event without scanning the retained history. Explicit filter refresh
+still reads the bounded event snapshot; redaction, ordering and text-block bounds
+are unchanged. See CONSOLE_DELIVERY.md for measured work removed and limitations.
 
 `settings.SettingsStore` atomically writes schema-6 mode-0600 settings, migrates
 legacy preferences, and recovers corrupt JSON. `keychain.py` calls macOS security

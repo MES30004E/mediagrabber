@@ -43,6 +43,14 @@ protocol9 and pipcheck pass. EPHEMERAL_LIFECYCLE.md documents debugger traceback
 roots separately from app ownership. Exact-source hosted qualification pending;
 these object-lifetime assertions do not establish total RSS/leak acceptance.
 
+B5 torrent marker lifecycle:4RED/6pass →74related/native10/independent10;
+full isolated1,084passed156.41s/five existing warnings/no skips. B6 incremental
+console delivery:13RED/37pass →65related/native65/independent50. Paired10k-buffer
+delivery eliminated100full scans/1million inspected entries per100appends; final
+text identical. EPHEMERAL_LIFECYCLE.md and CONSOLE_DELIVERY.md define limits.
+B6 full isolated suite1,133passed156.73s/five existing warnings/no skips.
+B5/B6 exact-source hosted qualification pending.
+
 Latest frozen5000 on b91: original max GUI gap1.471686s; extra collection gaps
 3.469478/2.425419s; peak423.72MiB; post-removal313.77→351.59MiB. At800,
 original max.247639s and collection gaps.448779/.519612s. These include diagnostic
