@@ -5,9 +5,9 @@ Evidence below qualifies stated scopes, not entire roadmap features.
 
 | Area / IDs | Verified evidence | Remaining acceptance |
 | --- | --- | --- |
-| Baseline source | b91faf2145b18d1c0995d369cc945d4b2c186c50; run42383941374 attempt1 success, actual logs/reports inspected | New implementation needs its own reviewed tests and relevant hosted qualification |
-| Python / protocol | Hosted Linux1,063passed187.26s/six warnings; macOS backend60passed2.47s; nine protocol fixtures | Live media/account and platform matrix are separate |
-| Native UI / U02,U06 | Hosted178passed118.52s; prior e2f72 Cocoa frames across Light/Dark/System and actual900×650,1180×820,1440×900/fullscreen1920×1080; no new visual layout in b91 | History clipping, placeholder/decorative icon contrast, redesign, actualQt6.7, hardware/accessibility certification |
+| Baseline source | fc230cf870a78e40602fc3e9b7fbfb3d84b895f5; run42385548457 attempt1 success, actual logs/reports inspected | New implementation needs its own reviewed tests and relevant hosted qualification |
+| Python / protocol | Hosted Linux1,074passed305.59s/six warnings; macOS backend60passed2.24s; nine protocol fixtures | Live media/account and platform matrix are separate |
+| Native UI / U02,U06 | Hosted201passed149.99s; prior e2f72 Cocoa frames across Light/Dark/System and actual900×650,1180×820,1440×900/fullscreen1920×1080; no new visual layout in fc230 | History clipping, placeholder/decorative icon contrast, redesign, actualQt6.7, hardware/accessibility certification |
 | Swift preserved | Hosted build and25tests, including two actual Python worker tests | No new Swift work authorized |
 | Companion / AU01–AU02 | JS10/no skips; frozen native protocol5cases; extension identity retained | Manual browser Incognito, consent/Keychain/readiness and real authorized transfer |
 | Bundled tools / R03 | Provider1.3.1, Nodev24.22.0/Canvas PNG; nine synthetic offline media cases; Cocoa launch/clean shutdown | Real token generation, live downloads/torrents, supported OS/codec matrix |
@@ -40,7 +40,7 @@ callback failure RED;57focused/23Cocoa lifecycle tests passed. Expanded native
 group201passed50.17s and full isolated suite1,074passed150.24s, five existing
 deprecation warnings/no skips. Independent review11passed/no blocker; JS10,
 protocol9 and pipcheck pass. EPHEMERAL_LIFECYCLE.md documents debugger traceback
-roots separately from app ownership. Exact-source hosted qualification pending;
+roots separately from app ownership. Exact fc230/run42385548457 all jobs passed;
 these object-lifetime assertions do not establish total RSS/leak acceptance.
 
 B5 torrent marker lifecycle:4RED/6pass →74related/native10/independent10;
@@ -51,9 +51,9 @@ text identical. EPHEMERAL_LIFECYCLE.md and CONSOLE_DELIVERY.md define limits.
 B6 full isolated suite1,133passed156.73s/five existing warnings/no skips.
 B5/B6 exact-source hosted qualification pending.
 
-Latest frozen5000 on b91: original max GUI gap1.471686s; extra collection gaps
-3.469478/2.425419s; peak423.72MiB; post-removal313.77→351.59MiB. At800,
-original max.247639s and collection gaps.448779/.519612s. These include diagnostic
+Latest frozen5000 on fc230: original max GUI gap1.249333s; extra collection gaps
+2.256210/2.425474s; peak425.39MiB; post-removal319.72→362.69MiB. At800,
+original max.240066s and collection gaps.449864/.414151s. These include diagnostic
 verification costs and are not controlled paired improvements or proof of leaks.
 Keep the independent90s original/collection diagnostic budgets and all safety
 assertions. Longitudinal profiling and real production timers remain P0 work.

@@ -4,8 +4,8 @@ Updated 2026-11-07. Active programme: Full Product Completion Mission; scope and
 approval limits in PRODUCT_SPEC/FEATURE_BACKLOG/RELEASE_READINESS.
 
 - Branch: `improvement/download-reliability`.
-- Last qualified source: `b91faf2145b18d1c0995d369cc945d4b2c186c50`.
-- Hosted run42383941374 attempt1: all jobs passed; strict actual frozen reports
+- Last qualified source: `fc230cf870a78e40602fc3e9b7fbfb3d84b895f5`.
+- Hosted run42385548457 attempt1: all jobs passed; strict actual frozen reports
   revalidated. QA_MATRIX lists counts/limits. No release/installation.
 - Main remains6a024ec97d2521beed1c6cce2752aaa605425390; Swift bridge remains
   b603921f92dcf5238e6451ba46346ebe450bedfb; provider remains
@@ -44,14 +44,17 @@ approval limits in PRODUCT_SPEC/FEATURE_BACKLOG/RELEASE_READINESS.
    published fc230cf870a78e40602fc3e9b7fbfb3d84b895f5 after audit. EPHEMERAL_LIFECYCLE.md records RED proof/limits.
    Focused57/Cocoa23/expandednative201/full1,074passed150.24s, no skips; independent
    review11pass/no blocker; JS10/protocol9/pipcheck pass. Run42385548457: native201,
-   backend60/Swift25/protocol9 and Linux1,074/JS10 passed; package pending. These are
+   backend60/Swift25/protocol9 and Linux1,074/JS10 passed; package also passed,
+   actual reports revalidated. These are
    narrow ownership fixes, not total RSS/leak or original freeze acceptance.
-6. B5/B6 are newer local console ownership/filtering fixes. Torrent markers prune
+6. B5/B6 are committed locally as4dd309b3ad3a21e9a45930fa20ed0dd568601197
+   after history/provider/exact-index audit; not yet published. Torrent markers prune
    only after successful DB removal; full1,084passed156.41s. Live console filtering
    avoids100full scans/1million entries for100messages at10k-buffer occupancy.
    Thirteen UI RED regressions→65related/native65/independent50pass; final full
-   1,133passed156.73s/no skips, exact hosted pending. Audit/commit and do not push while the
-   preceding fc230 package is running. No whole progress-backlog/freeze claim.
+   1,133passed156.73s/no skips, exact hosted pending. Preceding fc230 package has
+   passed, so publish after final audit and verify exact hosted tip. No whole
+   progress-backlog/freeze claim.
 7. NATIVE_WORKFLOW_RESEARCH.md contains preliminary official source evidence,
    not an approved redesign. Refero subscription unavailable; no subscription
    changes. Continue mission milestones; real design proposals precede major UI,

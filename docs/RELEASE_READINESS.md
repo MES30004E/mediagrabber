@@ -5,13 +5,13 @@ asset, user installation or notarisation is implied by CI success.
 
 ## Qualified development source
 
-`b91faf2145b18d1c0995d369cc945d4b2c186c50`, development branch
-`improvement/download-reliability`; run42383941374 attempt1 passed all jobs.
+`fc230cf870a78e40602fc3e9b7fbfb3d84b895f5`, development branch
+`improvement/download-reliability`; run42385548457 attempt1 passed all jobs.
 Actual native/frozen/archive reports inspected and strict four-size validator
-rerun. See QA_MATRIX.md, HISTORY_DEFERRAL.md and RESTART_DESTINATIONS.md for scope.
+rerun. See QA_MATRIX.md and EPHEMERAL_LIFECYCLE.md for scope and limits.
 
-Disposable hosted archive:141,962,199bytes,
-SHA256 `06de6df190aff86ec04c56489ec611fedc0980bb40ddd4d55146860b172b9bc0`.
+Disposable hosted archive:141,965,906bytes,
+SHA256 `8bc92ef49a64818b671761818c32387846d6d05025e918a536a14c2cba936c75`.
 Strict signature and content/symlink/mode round-trip, extracted launch and owned
 replacement/backup passed. This is an ad-hoc development build, not Developer ID
 signing or notarisation. No artefact was published or installed.

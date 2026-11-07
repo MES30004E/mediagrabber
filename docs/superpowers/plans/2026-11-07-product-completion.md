@@ -23,9 +23,10 @@ product and branch; no speculative rewrite. FEATURE_BACKLOG is the status ledger
   five-call5000query5→0/cells175000→0. Full1,063pass153.09s/no skips;
   published b91faf2 after audit; run42383941374 all hosted gates passed.
   Visible rendering, first stale-cell release and total retention remain open.
-- [ ] B4: one-shot inspector/menu and failed-task-callback ownership fixed with
+- [x] B4: one-shot inspector/menu and failed-task-callback ownership fixed with
   RED→GREEN regressions;57focused/23Cocoa/201expanded native/full1,074passed
-  150.24s/no skips. Independent review11pass/no blocker. Exact hosted pending.
+  150.24s/no skips. Independent review11pass/no blocker. Published fc230cf;
+  run42385548457 all hosted gates passed, actual frozen reports revalidated.
   No total leak/freeze claim; keep normal exception reporting and deferred deletes.
 - [ ] B5/B6: prune only successfully removed torrent markers; constant-work live
   console event filter with unchanged explicit snapshots. Related/native/independent

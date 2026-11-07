@@ -33,7 +33,10 @@ Native Cocoa lifecycle/media/task23passed4.96s; expanded native group201passed
 50.17s/five existing test-only warnings. Independent review found no blocking
 issue and independently ran11tests1.94s. Full isolated local suite:1,074passed
 150.24s/five existing deprecation warnings/no skips. Exact-source hosted
-qualification remains pending. JS10/no skips, protocol9fixtures and pipcheck passed.
+qualification passed for fc230cf870a78e40602fc3e9b7fbfb3d84b895f5:
+run42385548457 attempt1, Linux1,074/native201/backend60/Swift25/protocol9/JS10.
+Actual four-size frozen reports passed strict validation; tools/protocol/launch,
+replacement/backup and strict archive round-trip passed. No release/installation.
 
 The first corrected task test still saw one payload: PySide's error reporting
 intentionally stores the most recent traceback in Python `sys.last_*` globals.

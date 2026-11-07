@@ -92,8 +92,9 @@ restrictions remain. Live account/media tests need explicit user participation.
   and completion signals finalize even when a callback raises (error preserved).
   Original8UI cases and stopped-task regression RED;57focused/23Cocoa lifecycle/
   201expanded native passed. Full1,074passed150.24s/5existing warnings/no skips;
-  independent11pass/no blocker; JS10/protocol9/pipcheck pass. Hosted qualification
-  pending. See EPHEMERAL_LIFECYCLE.md; broader Q11 memory acceptance remains open.
+  independent11pass/no blocker; JS10/protocol9/pipcheck pass. Published fc230cf;
+  run42385548457 passed all jobs. EPHEMERAL_LIFECYCLE.md records narrow scope;
+  broader Q11 memory acceptance remains open.
 - B5 torrent console markers now follow actual persisted job removal, including
   deferred/cleanup paths; failed/active/scope-changed entries retain state.
   Four RED/six pass →74related/native10/independent10; full1,084passed156.41s,
@@ -106,12 +107,12 @@ restrictions remain. Live account/media tests need explicit user participation.
   qualification pending; no whole-freeze/leak claim.
 
 - Development branch: `improvement/download-reliability`. Latest qualified source
-  baseline: `b91faf2145b18d1c0995d369cc945d4b2c186c50`, run `42383941374`,
-  attempt 1; all jobs passed. Linux 1,063 + JS 10; macOS native UI 178,
+  baseline: `fc230cf870a78e40602fc3e9b7fbfb3d84b895f5`, run `42385548457`,
+  attempt 1; all jobs passed. Linux 1,074 + JS 10; macOS native UI 201,
   backend 60, Swift 25 and protocol 9. Actual frozen four-size/two-cycle reports
   also passed the shipped strict verifier. Replacement/backup, extracted launch,
-  unchanged bundle and strict signatures passed. Archive 141,962,199 bytes,
-  SHA256 `06de6df190aff86ec04c56489ec611fedc0980bb40ddd4d55146860b172b9bc0`.
+  unchanged bundle and strict signatures passed. Archive 141,965,906 bytes,
+  SHA256 `8bc92ef49a64818b671761818c32387846d6d05025e918a536a14c2cba936c75`.
   Earlier380/e2f3ea3/9ed1082 remain rollback points. No release asset uploaded or installed.
 - Earlier Canvas failure (`40989481899`, extracted `ImageData.o`) was fixed by
   staging only the required `canvas.node` before normal signing (`9a06044`).
