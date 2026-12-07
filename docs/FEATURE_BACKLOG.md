@@ -122,6 +122,14 @@ restrictions remain. Live account/media tests need explicit user participation.
 - Q08 policy confirmed; user delegated structure, engineering chose independent
   indexed archive tables in existing SQLite. Proposed design awaiting approval:
   `superpowers/specs/2026-12-07-download-archive-design.md`. No archive code yet.
+- B8 History display reads now bypass full transfer-model construction for
+  complete records, retain Python JSON/SQL semantics and legacy decoder fallback.
+  No schema/cache changes. Initial19RED; review-requested malformed-status guard
+  regression also RED under mutation. Focused82/native82passed; JS10/protocol9/
+  pipcheck pass. Paired5000callback median221.74→52.51ms, reads217.59→49.37ms,
+  same3queries/1cell write per callback; no full-freeze claim. Full1,160passed
+  155.27s/five existing warnings/no skips; exact-source hosted QA pending.
+  See HISTORY_CELL_REUSE.md. Q01/Q11 remain In Progress.
 
 - Development branch: `improvement/download-reliability`. Latest qualified source
   baseline: `96a918040a81daf0d9bcf4d63aff3d7d42d99a92`, run `47795430893`,

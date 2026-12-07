@@ -76,6 +76,15 @@ No source/test/runner changes or hidden skips. Hosted Qt6.12.1 differs from loca
 6.11.2 and prior hosted6.12.0; cross-run timing is not a controlled comparison.
 See HISTORY_CELL_REUSE.md for attribution, failure recovery and limitations.
 
+B8 display-read follow-up:19initial RED cases; guarded complete-record projection
+with legacy fallback, unchanged SQL/full-record API. New malformed-status fast-path
+guard test fails under mutation. Focused82passed6.46s/native82passed7.68s; JS10,
+protocol9 and pipcheck passed. Independent review no blocking issue, coverage
+recommendation addressed. Full1,160passed155.27s/five existing warnings/no skips;
+exact-source hosted qualification pending. Isolated paired
+5000-row callbacks221.74→52.51ms median; fresh DB authority/selection preserved.
+This is not a constant-time History model or full responsive-UI acceptance.
+
 ## Repeatable local checks
 
 Use the repaired project `.venv`, isolated MORGAN_DATA_DIR/MORGAN_LOG_DIR/

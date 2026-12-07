@@ -89,9 +89,20 @@ approval limits in PRODUCT_SPEC/FEATURE_BACKLOG/RELEASE_READINESS.
     collection gaps and433.42MiB peak, not broad responsiveness/leak acceptance.
     HISTORY_CELL_REUSE.md adds isolated SQLite attribution: at5,000, full-job
     reconstruction125–128ms dominates fetch7–13ms; a lightweight persisted display
-    read path is a next candidate, not implemented. Preserve exact query semantics.
+    read path was the next candidate; B8 below implements it locally. Preserve exact query semantics.
     Qualification documentation may be locally newer than published product
     source; inspect status/HEAD/remote and retain the two unrelated October drafts.
+11. B8 read-path change is locally implemented after profiling: Database now has
+    search_history_rows using the same SQL/Python JSON decoder, complete records
+    project directly into immutable HistoryRow; legacy/nonstandard use existing
+    full decoder. No schema/cache/auth/queue recovery changes. SQLite JSON
+    prototype rejected for duplicate-key semantic differences. New19RED cases,
+    additional invalid-status mutation RED,82focused/native passed; independent
+    review no blocker. Paired5000callback221.74→52.51ms, no whole-freeze claim.
+    Full1,160passed155.27s/five existing warnings/no skips; hosted QA pending.
+    Inspect current status/HEAD/remote before committing or pushing. Include
+    qualification-doc commit410f9b8
+    with the next reviewed source push; don't overwrite the two October drafts.
 
 Use project Python, isolated test data and the standalone Git if Apple's Git is
 licence-gated. No local build/sign/admin tools. Security gates before every push;

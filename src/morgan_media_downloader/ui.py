@@ -2292,10 +2292,9 @@ class MainWindow(QMainWindow):
     def _render_pending_history(self, *_):
         if (self._closing or self.tabs.currentWidget() is not self.history_page or
                 not self._history_refresh_state.pending): return
-        jobs = self.database.search_history(self.history_search.text(), self.history_filter.currentText())
-        self.history_empty.setVisible(not jobs)
+        rows = self.database.search_history_rows(self.history_search.text(), self.history_filter.currentText())
+        self.history_empty.setVisible(not rows)
         self.history_empty.setText("No matching history. Try another search or status filter." if self.history_search.text() or self.history_filter.currentText() != "All" else "No history yet. Completed downloads will appear here.")
-        rows = [history_row(job) for job in jobs]
         previous = self._history_refresh_state.visible_rows
         same_order = (self.history_table.rowCount() == len(rows) == len(previous) and
                       all(old.job_id == new.job_id for old, new in zip(previous, rows)))

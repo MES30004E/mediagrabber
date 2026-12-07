@@ -26,11 +26,11 @@ def show_history(window):
 
 def test_startup_does_not_query_hidden_history(tmp_path, monkeypatch):
     calls = []
-    original = Database.search_history
+    original = Database.search_history_rows
     def query(database, *args, **kwargs):
         calls.append(True)
         return original(database, *args, **kwargs)
-    monkeypatch.setattr(Database, "search_history", query)
+    monkeypatch.setattr(Database, "search_history_rows", query)
     value = _window(tmp_path, monkeypatch)
     try:
         for timer in value.findChildren(QTimer): timer.stop()
@@ -105,7 +105,7 @@ def test_failed_deferred_presentation_retries_without_acknowledging_saved_change
     # a real pending display change, not an intentionally eliminated rewrite.
     changed = copy.deepcopy(job); changed.item.title = "Saved title awaiting render"
     window.database.save_job(changed)
-    target, attribute = (window.database, "search_history") if failure == "query" else (window.history_table, "setItem")
+    target, attribute = (window.database, "search_history_rows") if failure == "query" else (window.history_table, "setItem")
     original = getattr(target, attribute)
     def fail(*_args, **_kwargs): raise RuntimeError("synthetic deferred history failure")
     monkeypatch.setattr(target, attribute, fail)
@@ -125,6 +125,6 @@ def test_pending_history_never_queries_after_window_close(window, monkeypatch):
     jobs_in(window)
     window.close()
     def fail(*_args, **_kwargs): raise AssertionError("History queried a closed database")
-    monkeypatch.setattr(window.database, "search_history", fail)
+    monkeypatch.setattr(window.database, "search_history_rows", fail)
     window._refresh_history()
     show_history(window)

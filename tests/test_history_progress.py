@@ -30,10 +30,10 @@ def jobs_in(window):
 
 
 def watch_queries(window, monkeypatch):
-    calls = []; original = window.database.search_history
+    calls = []; original = window.database.search_history_rows
     def query(*args, **kwargs):
         calls.append((args, kwargs)); return original(*args, **kwargs)
-    monkeypatch.setattr(window.database, "search_history", query)
+    monkeypatch.setattr(window.database, "search_history_rows", query)
     return calls
 
 
@@ -150,7 +150,7 @@ def test_explicit_removal_refresh_clears_history_and_readded_id_is_new(window, m
 def test_failed_explicit_filter_refresh_retries_on_unchanged_callback(window, monkeypatch, failure):
     job = jobs_in(window)[0]
     window.history_search.blockSignals(True); window.history_search.setText("Video 0"); window.history_search.blockSignals(False)
-    target, attribute = (window.database, "search_history") if failure == "query" else (window.history_table, "setItem")
+    target, attribute = (window.database, "search_history_rows") if failure == "query" else (window.history_table, "setItem")
     original = getattr(target, attribute)
     def fail(*_args, **_kwargs): raise RuntimeError("synthetic explicit refresh failure")
     monkeypatch.setattr(target, attribute, fail)

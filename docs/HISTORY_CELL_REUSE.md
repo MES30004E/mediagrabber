@@ -84,8 +84,8 @@ actual `Database.search_history` corroborated the reconstruction cost. The timed
 samples did not use cProfile; there was no GUI, production DB, network or account
 access. Evidence: ignored `history-query-profile.json` and its probe script.
 
-A lighter persisted History read path is the next candidate, not an implemented
-optimization. Preserve SQL LIKE/status filtering, indexed-created_at ordering
+A lighter persisted History read path was the next candidate at B7; the local
+B8 implementation is documented below. Preserve SQL LIKE/status filtering, indexed-created_at ordering
 versus payload display values, backward-compatible defaults/error handling and
 explicit-refresh database authority. Do not substitute unsaved mutable jobs.
 
@@ -109,3 +109,41 @@ operations and zero Qt callback errors; owned workers drained and rows cleared.
 The hosted collection metric must continue to be described as whole-diagnostic
 latency. Real application admission, visible History, longer-lived progress and
 the original800-video freeze remain separate investigation/acceptance work.
+
+## B8 follow-up: display-only read path (local, hosted QA pending)
+
+`Database.search_history_rows` now returns immutable HistoryRows from the same
+locked SQL query and Python JSON decoder used by the unchanged full-job API.
+`history_row_from_record` projects complete string-valued display fields directly;
+legacy/nonstandard records use `DownloadJob.from_dict`, preserving its defaults
+and errors. Shared formatting prevents the callback and DB paths from diverging.
+No schema migration, new persistent cache, SQLite extension or auth/queue-recovery
+change. Explicit refresh still reads the database, including external commits.
+
+A throwaway SQLite JSON projection was rejected despite favorable speed: SQLite
+chooses the first duplicate object key while Python chooses the last. Retaining
+Python JSON decoding preserves existing saved-record interpretation. No prototype
+SQL projection was shipped. JSON decode and full result-list traversal remain O(N).
+
+Nineteen new cases failed before implementation, including the real800-row UI
+constructing800full jobs. New tests cover values/defaults, original LIKE columns
+and wildcards, status, indexed sort versus payload display date, duplicate keys,
+malformed records, external commits and transaction rollback. Existing History
+query spies/fault injection now target the display API without weakening assertions.
+Independent review found no blocking issue; its missing fast-path invalid-status
+case was added and proved RED by removing only the status guard, then restored.
+The UI regression now counts all three real model constructors, not just from_dict.
+Final focused82passed6.46s and native Cocoa82passed7.68s; JS10/protocol9/pipcheck
+passed. Full isolated suite1,160passed155.27s/five existing deprecation warnings,
+no skips. Exact-source hosted qualification remains pending.
+
+Paired guarded native5,000-row/three-status-update observation, isolated from test
+processes: full-record adapter median221.74ms callback/217.59ms read; projected
+reader median52.51ms callback/49.37ms read. The adapter invokes the unchanged real
+full-job API and shared formatter; this compares the read paths in the same UI,
+not two whole application revisions. Both made3fresh SQL reads and1cell write per
+callback, preserved selected identity, and recorded0external-I/O attempts/errors.
+Timers were stopped; setup, verification and processEvents repaint were excluded.
+Ignored `history-read-path-{before,after}.json` records all samples. An earlier
+baseline probe overlapped the tail of an offscreen test run and is not the paired
+measurement. These results do not establish whole-app or live-playlist acceptance.

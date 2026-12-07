@@ -8,6 +8,7 @@ from itertools import chain
 from pathlib import Path
 
 from .models import DownloadJob, JobStatus
+from .history_presentation import HistoryRow, history_row_from_record
 from .paths import application_support_dir
 
 
@@ -94,6 +95,15 @@ class Database:
             self._connection.executemany("DELETE FROM jobs WHERE id = ?", ((job_id,) for job_id in chain((first,), iterator)))
 
     def search_history(self, query: str = "", status: str = "All") -> list[DownloadJob]:
+        return [DownloadJob.from_dict(json.loads(row["payload"]))
+                for row in self._history_records(query, status)]
+
+    def search_history_rows(self, query: str = "", status: str = "All") -> list[HistoryRow]:
+        """Fresh immutable display records; no live-job cache or schema changes."""
+        return [history_row_from_record(json.loads(row["payload"]))
+                for row in self._history_records(query, status)]
+
+    def _history_records(self, query: str, status: str) -> list[sqlite3.Row]:
         clauses, values = [], []
         if query:
             clauses.append("(title LIKE ? OR source_url LIKE ? OR output_file LIKE ?)")
@@ -104,10 +114,9 @@ class Database:
             values.append(status)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         with self._lock:
-            rows = self._connection.execute(
+            return self._connection.execute(
                 "SELECT payload FROM jobs" + where + " ORDER BY created_at DESC", values
             ).fetchall()
-        return [DownloadJob.from_dict(json.loads(row["payload"])) for row in rows]
 
     def close(self) -> None:
         with self._lock:

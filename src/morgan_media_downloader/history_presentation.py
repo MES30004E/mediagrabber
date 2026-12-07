@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
+from typing import Any
 
-from .models import DownloadJob
+from .models import DownloadJob, JobStatus
 
 
 @dataclass(frozen=True)
@@ -15,12 +16,37 @@ class HistoryRow:
 
 
 def history_row(job: DownloadJob) -> HistoryRow:
-    return HistoryRow(job.id, job.created_at, (
-        job.created_at[:19].replace("T", " "), job.item.title, job.item.original_url,
-        job.item.source_url, job.output_file,
-        job.options.audio_format if job.options.audio_format != "Original/best audio" else job.options.quality,
-        job.status.value,
+    return _display_row(job.id, job.created_at, job.item.title, job.item.original_url,
+                        job.item.source_url, job.output_file, job.options.audio_format,
+                        job.options.quality, job.status.value)
+
+
+def _display_row(job_id: str, created_at: str, title: str, original_url: str,
+                 source_url: str, output_file: str, audio_format: str, quality: str,
+                 status: str) -> HistoryRow:
+    return HistoryRow(job_id, created_at, (
+        created_at[:19].replace("T", " "), title, original_url, source_url, output_file,
+        audio_format if audio_format != "Original/best audio" else quality, status,
     ))
+
+
+def history_row_from_record(value: Any) -> HistoryRow:
+    """Project current saved records without reconstructing transfer state.
+
+    Legacy/nonstandard records retain the full decoder's defaults and errors.
+    The caller uses Python JSON decoding, including its duplicate-key semantics.
+    """
+    if isinstance(value, dict):
+        item, options = value.get("item"), value.get("options")
+        if isinstance(item, dict) and isinstance(options, dict):
+            fields = (value.get("id"), value.get("created_at"), item.get("title"),
+                      item.get("original_url"), item.get("source_url"), value.get("output_file"),
+                      options.get("audio_format"), options.get("quality"), value.get("status"))
+            if all(isinstance(field, str) for field in fields):
+                # The full decoder rejects unknown status values too.
+                JobStatus(fields[-1])
+                return _display_row(*fields)
+    return history_row(DownloadJob.from_dict(value))
 
 
 class HistoryRefreshState:
