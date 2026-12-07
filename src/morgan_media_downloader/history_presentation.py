@@ -32,6 +32,7 @@ class HistoryRefreshState:
 
     def __init__(self) -> None:
         self._rows: dict[str, HistoryRow] = {}
+        self.visible_rows: tuple[HistoryRow, ...] = ()
         self._dirty = False
 
     def needs_refresh(self, row: HistoryRow) -> bool:
@@ -47,12 +48,15 @@ class HistoryRefreshState:
     def discard(self) -> None:
         """Release obsolete hidden snapshots without acknowledging a render."""
         self._rows.clear()
+        self.visible_rows = ()
         self._dirty = True
 
     def remember(self, row: HistoryRow) -> None:
         self._rows[row.job_id] = row
 
     def rendered(self, rows: Iterable[HistoryRow], existing_ids: Collection[str]) -> None:
+        rows = tuple(rows)
         self._rows = {key: row for key, row in self._rows.items() if key in existing_ids}
         self._rows.update((row.job_id, row) for row in rows)
+        self.visible_rows = rows
         self._dirty = False

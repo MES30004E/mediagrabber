@@ -64,6 +64,14 @@ documented in PROGRESS_DELIVERY_OBSERVATIONS.md. No measured live-site claim,
 coalescing implementation or broad leak acceptance follows. Q08 currently has a
 proposed design, not implemented archive behavior or passing archive tests.
 
+B7 visible History: allocation fix implemented, independent review issue
+resolved; focused55passed5.33s/native55passed9.08s. Paired5,000-row callback median271.67→210.37ms,
+cell replacements35,000→1. DB queries remain unchanged; no whole-freeze claim.
+First sandboxed full run1,118passed/21failed due native process/Keychain access;
+final approved full1,140passed180.57s/five existing warnings/no skips. JS10/protocol9/
+pipcheck pass. Exact-source hosted qualification pending.
+See HISTORY_CELL_REUSE.md for attribution, failure recovery and limitations.
+
 ## Repeatable local checks
 
 Use the repaired project `.venv`, isolated MORGAN_DATA_DIR/MORGAN_LOG_DIR/

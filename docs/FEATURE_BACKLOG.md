@@ -107,6 +107,15 @@ restrictions remain. Live account/media tests need explicit user participation.
   8d799de and qualified by run42387405469 attempt1; no whole-freeze/leak claim.
 - Real-hook and eight-cycle ownership evidence: PROGRESS_DELIVERY_OBSERVATIONS.md.
   No coalescing was introduced from these small positive synthetic probes.
+- B7 visible History cell reuse is locally implemented, not yet qualified:
+  unchanged row identities/order retain cells, changed fields replace only their
+  cells, partial render failure discards snapshots, hidden invalidation releases
+  them. History is explicitly read-only. Three allocation regressions and one
+  actual-editor regression were RED; independent review issue resolved.
+  HISTORY_CELL_REUSE.md records paired5,000-row writes35,000→1 and median callback
+  271.67→210.37ms; full DB-read cost remains. Focused55/native55/full1,140passed
+  180.57s/five existing warnings/no skips; JS10/protocol9/pipcheck pass. Exact-source
+  hosted QA pending; first sandbox-only access failures are documented, not hidden.
 - Q08 policy confirmed; user delegated structure, engineering chose independent
   indexed archive tables in existing SQLite. Proposed design awaiting approval:
   `superpowers/specs/2026-12-07-download-archive-design.md`. No archive code yet.

@@ -101,6 +101,10 @@ def test_hidden_load_clear_cycles_release_stale_cells_and_snapshot_cache(window,
 def test_failed_deferred_presentation_retries_without_acknowledging_saved_change(window, monkeypatch, failure):
     job, _ = jobs_in(window)
     show_history(window)
+    # An unchanged explicit refresh now reuses cells. Inject the failure into
+    # a real pending display change, not an intentionally eliminated rewrite.
+    changed = copy.deepcopy(job); changed.item.title = "Saved title awaiting render"
+    window.database.save_job(changed)
     target, attribute = (window.database, "search_history") if failure == "query" else (window.history_table, "setItem")
     original = getattr(target, attribute)
     def fail(*_args, **_kwargs): raise RuntimeError("synthetic deferred history failure")
@@ -111,6 +115,8 @@ def test_failed_deferred_presentation_retries_without_acknowledging_saved_change
     calls = watch_queries(window, monkeypatch)
     window.tabs.setCurrentIndex(1); show_history(window)
     assert len(calls) == 1 and window.history_table.rowCount() == 2
+    assert any(window.history_table.item(row,1).text()=="Saved title awaiting render" for row in range(2))
+    job.item.title = changed.item.title
     job.progress = 25; window._job_changed(job)
     assert len(calls) == 1, "A successful retry must acknowledge the rendered snapshot"
 

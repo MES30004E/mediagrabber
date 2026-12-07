@@ -70,6 +70,18 @@ approval limits in PRODUCT_SPEC/FEATURE_BACKLOG/RELEASE_READINESS.
    Main proposals to highlight: content-level duplicate defaults across formats,
    unique fresh-attempt directories, full hash once then unchanged-stat fast path,
    explicit hold on uncertain/changed files. No archive product code exists.
+10. While Q08 awaits user approval, independent P0 work found that the frozen
+    collection diagnostic includes expensive validation itself. Guarded cProfile
+    at5,000:17.20s total/10.46s verified_reload; never add overlapping cumulative
+    values or equate these with production latency. No diagnostic gates changed.
+    B7 visible History allocation fix is implemented: cached visible rows,
+    same-order changed-cell replacement, failure invalidation and read-only cells.
+    New test_history_incremental.py plus deferred fault fixture adjustment and
+    native CI inclusion. Focused55/native55pass, independent reviewer blocker
+    resolved. First full sandbox run1,118pass/21native-access failures; approved
+    final full1,140passed180.57s/five existing warnings/no skips, JS10/protocol9/
+    pipcheck pass. Exact-source hosted validation still required. Inspect actual
+    status/HEAD/remote before continuing; do not assume the prior run qualifies B7.
 
 Use project Python, isolated test data and the standalone Git if Apple's Git is
 licence-gated. No local build/sign/admin tools. Security gates before every push;

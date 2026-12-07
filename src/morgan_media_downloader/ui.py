@@ -638,6 +638,7 @@ class MainWindow(QMainWindow):
         filters.addWidget(self.history_search); filters.addWidget(self.history_filter); layout.addLayout(filters)
         self.history_table = QTableWidget(0, 7); self.history_table.setHorizontalHeaderLabels(["Date", "Title", "Original URL", "Downloaded source", "Output file", "Format", "Status"])
         polish_table(self.history_table)
+        self.history_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.history_empty = QLabel("No history yet."); self.history_empty.setObjectName("muted"); layout.addWidget(self.history_empty)
         self.history_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.history_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu); self.history_table.customContextMenuRequested.connect(self._history_context_menu)
@@ -2294,13 +2295,24 @@ class MainWindow(QMainWindow):
         jobs = self.database.search_history(self.history_search.text(), self.history_filter.currentText())
         self.history_empty.setVisible(not jobs)
         self.history_empty.setText("No matching history. Try another search or status filter." if self.history_search.text() or self.history_filter.currentText() != "All" else "No history yet. Completed downloads will appear here.")
-        self.history_table.setRowCount(len(jobs))
         rows = [history_row(job) for job in jobs]
-        for index, row in enumerate(rows):
-            for column, value in enumerate(row.cells):
-                item = QTableWidgetItem(value)
-                if column == 0: item.setData(Qt.ItemDataRole.UserRole, row.job_id)
-                self.history_table.setItem(index, column, item)
+        previous = self._history_refresh_state.visible_rows
+        same_order = (self.history_table.rowCount() == len(rows) == len(previous) and
+                      all(old.job_id == new.job_id for old, new in zip(previous, rows)))
+        try:
+            if not same_order: self.history_table.setRowCount(len(rows))
+            for index, row in enumerate(rows):
+                for column, value in enumerate(row.cells):
+                    if same_order and previous[index].cells[column] == value: continue
+                    item = QTableWidgetItem(value)
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                    if column == 0: item.setData(Qt.ItemDataRole.UserRole, row.job_id)
+                    self.history_table.setItem(index, column, item)
+        except Exception:
+            # Partial widget writes no longer match the last complete snapshot.
+            # Retry must rebuild even if the database reverts to older values.
+            self._history_refresh_state.discard()
+            raise
         self._history_refresh_state.rendered(rows, self.jobs.keys())
 
     def choose_folder(self):
