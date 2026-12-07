@@ -1,17 +1,17 @@
 # Release readiness
 
-Updated 2026-11-07. **Not ready for stable public release.** No release, uploaded
+Updated 2026-12-07. **Not ready for stable public release.** No release, uploaded
 asset, user installation or notarisation is implied by CI success.
 
 ## Qualified development source
 
-`fc230cf870a78e40602fc3e9b7fbfb3d84b895f5`, development branch
-`improvement/download-reliability`; run42385548457 attempt1 passed all jobs.
+`8d799de1ff2567e2f76065e0e832fb3758fede40`, development branch
+`improvement/download-reliability`; run42387405469 attempt1 passed all jobs.
 Actual native/frozen/archive reports inspected and strict four-size validator
 rerun. See QA_MATRIX.md and EPHEMERAL_LIFECYCLE.md for scope and limits.
 
-Disposable hosted archive:141,965,906bytes,
-SHA256 `8bc92ef49a64818b671761818c32387846d6d05025e918a536a14c2cba936c75`.
+Disposable hosted archive:141,964,955bytes,
+SHA256 `199651ae26612368bc0d297b3ead43c78d63e75c43b6a7b0261f05023900149d`.
 Strict signature and content/symlink/mode round-trip, extracted launch and owned
 replacement/backup passed. This is an ad-hoc development build, not Developer ID
 signing or notarisation. No artefact was published or installed.

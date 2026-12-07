@@ -1,6 +1,6 @@
 # MediaGrabber product specification
 
-Updated 2026-11-07 from the Full Product Completion Mission. The authoritative
+Updated 2026-12-07 from the Full Product Completion Mission. The authoritative
 feature/status/evidence ledger is [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md);
 this document defines product acceptance, not a second status ledger.
 
@@ -27,6 +27,12 @@ Advanced diagnostics remain available but do not dominate ordinary navigation.
   default. Explicit deletion only of verified owned paths. Resume differs from
   Restart. Dedup/archive and queued edits must survive relaunch and failures.
   Repeated restart must not grow nested attempts or endanger retained outputs.
+  Duplicate policy: skip verified existing files by default, with explicit Force
+  Re-download; include genuinely missing prior downloads in a new batch, but hold
+  unavailable storage. Offer read-only user-selected Locate/Relink, retain useful
+  history and use stable platform/media IDs. Summarize existing/missing/unavailable/
+  new entries once for large batches. Never infer existence from history, scan the
+  computer for moved files, or unexpectedly overwrite outputs.
 - **Library (V01–V02):** browse/filter/sort local files, metadata/thumbnails and
   missing-file states; actual audio/video playback, seek, volume, fullscreen,
   supported tracks/subtitles and truthful external-player fallback. Inspect Video

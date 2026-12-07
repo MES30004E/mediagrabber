@@ -1,6 +1,6 @@
 # MediaGrabber feature backlog and qualification ledger
 
-Updated 2026-11-07. This extends, rather than replaces, the Reliable Downloads,
+Updated 2026-12-07. This extends, rather than replaces, the Reliable Downloads,
 Better UX and Public Releases master goal. The Critical UX, Scalability and
 Architecture Addendum changes the implementation order below. An existing helper,
 passing unit test or metadata inspector is not evidence of a finished feature.
@@ -103,16 +103,21 @@ restrictions remain. Live account/media tests need explicit user participation.
   of scanning retained history.13RED/37pass →65related/native65/independent50.
   Paired10k-buffer/100appends: history scans100→0, median1.522→.218ms,
   burst169.23→23.61ms; text identical. CONSOLE_DELIVERY.md records limits.
-  Full1,133passed156.73s/five existing warnings/no skips. B5/B6 exact-source hosted
-  qualification pending; no whole-freeze/leak claim.
+  Full1,133passed156.73s/five existing warnings/no skips. B5/B6 published in
+  8d799de and qualified by run42387405469 attempt1; no whole-freeze/leak claim.
+- Real-hook and eight-cycle ownership evidence: PROGRESS_DELIVERY_OBSERVATIONS.md.
+  No coalescing was introduced from these small positive synthetic probes.
+- Q08 policy confirmed; user delegated structure, engineering chose independent
+  indexed archive tables in existing SQLite. Proposed design awaiting approval:
+  `superpowers/specs/2026-12-07-download-archive-design.md`. No archive code yet.
 
 - Development branch: `improvement/download-reliability`. Latest qualified source
-  baseline: `fc230cf870a78e40602fc3e9b7fbfb3d84b895f5`, run `42385548457`,
-  attempt 1; all jobs passed. Linux 1,074 + JS 10; macOS native UI 201,
+  baseline: `8d799de1ff2567e2f76065e0e832fb3758fede40`, run `42387405469`,
+  attempt 1; all jobs passed. Linux 1,133 + JS 10; macOS native UI 261,
   backend 60, Swift 25 and protocol 9. Actual frozen four-size/two-cycle reports
   also passed the shipped strict verifier. Replacement/backup, extracted launch,
-  unchanged bundle and strict signatures passed. Archive 141,965,906 bytes,
-  SHA256 `8bc92ef49a64818b671761818c32387846d6d05025e918a536a14c2cba936c75`.
+  unchanged bundle and strict signatures passed. Archive 141,964,955 bytes,
+  SHA256 `199651ae26612368bc0d297b3ead43c78d63e75c43b6a7b0261f05023900149d`.
   Earlier380/e2f3ea3/9ed1082 remain rollback points. No release asset uploaded or installed.
 - Earlier Canvas failure (`40989481899`, extracted `ImageData.o`) was fixed by
   staging only the required `canvas.node` before normal signing (`9a06044`).
@@ -353,7 +358,7 @@ Paths below are repository-relative; each row retains its own remaining QA.
 | Q05 In Progress | Pause/resume, cancel selected/collection, retry failed/selected, safe restart and removal remain asynchronous/bounded; report completed/failed/pending counts | `queue_batch.py`, `queue_restart.py`, `file_removal.py`, `ui.py`, `tasks.py`; batch/bulk/restart/destination tests | Exact034/run41289264510 bounded controller gates pass; bd17a36 sibling-anchor fix local1,055/native39pass, exact hosted pending. Real transfers and broad shutdown/freeze qualification remain | Q03, Q09 |
 | Q06 QA Pending | Clear collection, completed/cancelled and failed entries with safe default and one confirmation | `collection_controls.py`, `ui.py`, shared QueueBatch/FileRemoval; collection UI/native probe tests; QUEUE_COLLECTIONS.md | Exact9ed/run41385802502 confirms primary Clear Completed/current or All scope, actual counts/one keep-default choice, eligibility/atomicity/deferred errors; e2f native theme visibility now passes; realistic file/transfer QA remains | Q03, Q04 |
 | Q07 In Progress | Collection grouping, group progress/status totals and bulk controls remain responsive | `queue_collections.py`, `collection_model.py`, `collection_controls.py`, immutable queue roles; pure/randomized/model/UI/frozen tests | Exact9ed native identities/aggregates/primary/actions/restart gates pass; uncertain denominator explicit. Bulk totals defer. Latest e2f native5,000extra gap2.472s and retention remain blockers; real transfer/visual acceptance pending. Minor name-only label refresh deferred | Q01, Q05, Q06 |
-| Q08 Not Started | Stable extractor/media identity deduplicates queue/download archive; completed outputs are not accidentally redownloaded or destroyed | `models.py`, `downloader.py`, `database.py`, `organisation.py` | Explicit duplicate/archive policy, cross-URL identities, missing outputs, retries and deliberate restart tests; no assumed guarantee from UUID job IDs | Q09 |
+| Q08 In Progress | Stable content identity: verified existing skips, missing recovers, unavailable storage holds; Force/Relink preserve files/history | `models.py`, `downloader.py`, `database.py`, `organisation.py`; proposed `superpowers/specs/2026-12-07-download-archive-design.md` | Policy confirmed and shared-DB structure selected; design approval, implementation and fault/native/frozen/scalability qualification required; job UUID is not content identity | Q09 |
 | Q09 QA Pending | Interrupted jobs restore accurately; resume preserves compatible partials and completed outputs | `Database.load_jobs`, `downloader.py`, `file_ownership.py`; `test_database.py`, `test_downloader_policy.py` | Scale/relaunch tests, transactional bulk persistence and fault injection across cancellation/removal/shutdown | A01 |
 | Q10 In Progress | Batch quality/container/audio/subtitle defaults plus per-item overrides survive queueing/restart | `models.py`, `media_details.py`, `ui.py`; `test_media_details.py`, `test_media_details_ui.py`, `test_formats.py` | Existing media-selection coverage is not queue-wide batch edit; test mixed sources, unsupported requirements and large selected sets | U05, Q05 |
 | Q11 In Progress | Memory/worker/network queues stay bounded and UI interactive under 800 jobs; rate-aware retries, no retry storm | `tasks.py`, `ui.py:_dispatch`, `_refresh_queue`, downloader callbacks, thumbnails | Instrument before changing architecture; model/view where justified, dirty-ID updates, signal coalescing, bounded work and batch DB transactions; report measured deltas | Q01 |
@@ -434,9 +439,9 @@ whole-app rewrite.
 
 ## Next checkpoints and reporting contract
 
-1. Baseline, scheduler380e62b, sibling restart bd17a36 and hidden-History b91faf2
-   pass exact hosted Linux/macOS/Swift/frozen/archive gates. Qualify the new
-   one-shot ownership fixes before advancing acceptance; wider P0 remains open.
+1. Baseline, scheduler, sibling restart, hidden History, one-shot ownership and
+   console fixes through8d799de pass exact hosted gates. Wider P0 remains open;
+   the successful frozen run still records multi-second collection delays.
 2. Continue P0 history/playlist progress, persistence recovery/retention, duplicate/
    archive policy, queued edits and the reported window-stayed-open freeze.
    Repeated restart now uses validated fresh siblings locally; retain all ownership

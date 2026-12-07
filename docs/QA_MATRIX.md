@@ -1,13 +1,13 @@
 # Product QA matrix
 
-Updated 2026-11-07. Feature statuses/dependencies live in FEATURE_BACKLOG.md.
+Updated 2026-12-07. Feature statuses/dependencies live in FEATURE_BACKLOG.md.
 Evidence below qualifies stated scopes, not entire roadmap features.
 
 | Area / IDs | Verified evidence | Remaining acceptance |
 | --- | --- | --- |
-| Baseline source | fc230cf870a78e40602fc3e9b7fbfb3d84b895f5; run42385548457 attempt1 success, actual logs/reports inspected | New implementation needs its own reviewed tests and relevant hosted qualification |
-| Python / protocol | Hosted Linux1,074passed305.59s/six warnings; macOS backend60passed2.24s; nine protocol fixtures | Live media/account and platform matrix are separate |
-| Native UI / U02,U06 | Hosted201passed149.99s; prior e2f72 Cocoa frames across Light/Dark/System and actual900×650,1180×820,1440×900/fullscreen1920×1080; no new visual layout in fc230 | History clipping, placeholder/decorative icon contrast, redesign, actualQt6.7, hardware/accessibility certification |
+| Baseline source | 8d799de1ff2567e2f76065e0e832fb3758fede40; run42387405469 attempt1 success, actual logs/reports inspected | New implementation needs its own reviewed tests and relevant hosted qualification |
+| Python / protocol | Hosted Linux1,133passed309.47s/six warnings; macOS backend60passed3.22s; nine protocol fixtures | Live media/account and platform matrix are separate |
+| Native UI / U02,U06 | Hosted261passed160.49s; prior e2f72 Cocoa frames across Light/Dark/System and actual900×650,1180×820,1440×900/fullscreen1920×1080; no new visual layout in8d799 | History clipping, placeholder/decorative icon contrast, redesign, actualQt6.7, hardware/accessibility certification |
 | Swift preserved | Hosted build and25tests, including two actual Python worker tests | No new Swift work authorized |
 | Companion / AU01–AU02 | JS10/no skips; frozen native protocol5cases; extension identity retained | Manual browser Incognito, consent/Keychain/readiness and real authorized transfer |
 | Bundled tools / R03 | Provider1.3.1, Nodev24.22.0/Canvas PNG; nine synthetic offline media cases; Cocoa launch/clean shutdown | Real token generation, live downloads/torrents, supported OS/codec matrix |
@@ -49,14 +49,20 @@ console delivery:13RED/37pass →65related/native65/independent50. Paired10k-buf
 delivery eliminated100full scans/1million inspected entries per100appends; final
 text identical. EPHEMERAL_LIFECYCLE.md and CONSOLE_DELIVERY.md define limits.
 B6 full isolated suite1,133passed156.73s/five existing warnings/no skips.
-B5/B6 exact-source hosted qualification pending.
+B5/B6 exact-source run42387405469 attempt1 passed all jobs. Swift25 included
+two actual worker tests; all four actual frozen reports passed `validate_queue`.
 
-Latest frozen5000 on fc230: original max GUI gap1.249333s; extra collection gaps
-2.256210/2.425474s; peak425.39MiB; post-removal319.72→362.69MiB. At800,
-original max.240066s and collection gaps.449864/.414151s. These include diagnostic
+Latest frozen5000 on8d799: original max GUI gap1.612478s; extra collection gaps
+2.890476/4.114996s; peak423.72MiB. At800,
+original max.348362s and collection gaps.593660/.663259s. These include diagnostic
 verification costs and are not controlled paired improvements or proof of leaks.
 Keep the independent90s original/collection diagnostic budgets and all safety
 assertions. Longitudinal profiling and real production timers remain P0 work.
+
+Real download-hook synthetic probes and8×800 one-window ownership checks are
+documented in PROGRESS_DELIVERY_OBSERVATIONS.md. No measured live-site claim,
+coalescing implementation or broad leak acceptance follows. Q08 currently has a
+proposed design, not implemented archive behavior or passing archive tests.
 
 ## Repeatable local checks
 

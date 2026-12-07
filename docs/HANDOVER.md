@@ -1,11 +1,11 @@
 # Durable development handover
 
-Updated 2026-11-07. Active programme: Full Product Completion Mission; scope and
+Updated 2026-12-07. Active programme: Full Product Completion Mission; scope and
 approval limits in PRODUCT_SPEC/FEATURE_BACKLOG/RELEASE_READINESS.
 
 - Branch: `improvement/download-reliability`.
-- Last qualified source: `fc230cf870a78e40602fc3e9b7fbfb3d84b895f5`.
-- Hosted run42385548457 attempt1: all jobs passed; strict actual frozen reports
+- Last qualified source: `8d799de1ff2567e2f76065e0e832fb3758fede40`.
+- Hosted run42387405469 attempt1: all jobs passed; strict actual frozen reports
   revalidated. QA_MATRIX lists counts/limits. No release/installation.
 - Main remains6a024ec97d2521beed1c6cce2752aaa605425390; Swift bridge remains
   b603921f92dcf5238e6451ba46346ebe450bedfb; provider remains
@@ -47,18 +47,29 @@ approval limits in PRODUCT_SPEC/FEATURE_BACKLOG/RELEASE_READINESS.
    backend60/Swift25/protocol9 and Linux1,074/JS10 passed; package also passed,
    actual reports revalidated. These are
    narrow ownership fixes, not total RSS/leak or original freeze acceptance.
-6. B5/B6 are committed locally as4dd309b3ad3a21e9a45930fa20ed0dd568601197
-   after history/provider/exact-index audit; not yet published. Torrent markers prune
+6. B5/B6 are published as4dd309b3ad3a21e9a45930fa20ed0dd568601197, followed by
+   documentation8d799de, after history/provider/exact-index audit. Torrent markers prune
    only after successful DB removal; full1,084passed156.41s. Live console filtering
    avoids100full scans/1million entries for100messages at10k-buffer occupancy.
    Thirteen UI RED regressions→65related/native65/independent50pass; final full
-   1,133passed156.73s/no skips, exact hosted pending. Preceding fc230 package has
-   passed, so publish after final audit and verify exact hosted tip. No whole
-   progress-backlog/freeze claim.
+   1,133passed156.73s/no skips. Exact8d799/run42387405469 attempt1 now verified:
+   Linux1,133/JS10; macnative261/backend60/Swift25/protocol9; final package passed.
+   Actual four-size/two-cycle reports revalidated; replacement/archive/signature
+   gates passed, publication_approved false. No whole progress-backlog/freeze claim.
 7. NATIVE_WORKFLOW_RESEARCH.md contains preliminary official source evidence,
    not an approved redesign. Refero subscription unavailable; no subscription
    changes. Continue mission milestones; real design proposals precede major UI,
    actual playback precedes Viewer acceptance, live private QA needs the user.
+8. PROGRESS_DELIVERY_OBSERVATIONS.md records real-hook synthetic delivery and
+   eight800-item ownership cycles. No coalescing implemented or live-freeze closure.
+9. User confirmed duplicate policy and delegated archive structure. Engineering
+   chose independent indexed tables in current SQLite. Proposed design:
+   `superpowers/specs/2026-12-07-download-archive-design.md`; independent builder
+   review found only the changed-file mismatch case, now resolved conservatively.
+   Await user approval before implementation/writing the implementation plan.
+   Main proposals to highlight: content-level duplicate defaults across formats,
+   unique fresh-attempt directories, full hash once then unchanged-stat fast path,
+   explicit hold on uncertain/changed files. No archive product code exists.
 
 Use project Python, isolated test data and the standalone Git if Apple's Git is
 licence-gated. No local build/sign/admin tools. Security gates before every push;

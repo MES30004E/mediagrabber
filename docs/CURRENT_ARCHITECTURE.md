@@ -4,6 +4,12 @@ This source map describes the current Python product, not a proposed rewrite.
 See `../ARCHITECTURE.md` for the longer runtime/lifecycle narrative and
 `CODEX_CONTEXT.md` for test prerequisites and development restrictions.
 
+Proposed, not implemented: Q08 download archive design is in
+`superpowers/specs/2026-12-07-download-archive-design.md`. It chooses independent
+indexed tables in the existing SQLite store, stable content IDs and asynchronous
+file/storage verification. Current queue/history code must not be described as
+already providing these guarantees. Design approval precedes implementation.
+
 ## Entry and UI
 
 `launcher.py`, package `__main__.py`, and the console entry point call
