@@ -5,9 +5,9 @@ Evidence below qualifies stated scopes, not entire roadmap features.
 
 | Area / IDs | Verified evidence | Remaining acceptance |
 | --- | --- | --- |
-| Baseline source | 8d799de1ff2567e2f76065e0e832fb3758fede40; run42387405469 attempt1 success, actual logs/reports inspected | New implementation needs its own reviewed tests and relevant hosted qualification |
-| Python / protocol | Hosted Linux1,133passed309.47s/six warnings; macOS backend60passed3.22s; nine protocol fixtures | Live media/account and platform matrix are separate |
-| Native UI / U02,U06 | Hosted261passed160.49s; prior e2f72 Cocoa frames across Light/Dark/System and actual900×650,1180×820,1440×900/fullscreen1920×1080; no new visual layout in8d799 | History clipping, placeholder/decorative icon contrast, redesign, actualQt6.7, hardware/accessibility certification |
+| Baseline source | 96a918040a81daf0d9bcf4d63aff3d7d42d99a92; run47795430893 attempt2 success, actual logs/reports inspected | New implementation needs its own reviewed tests and relevant hosted qualification |
+| Python / protocol | Hosted Linux1,140passed212.94s/six warnings; macOS backend60passed2.15s; nine protocol fixtures | Live media/account and platform matrix are separate |
+| Native UI / U02,U06 | Hosted268passed147.46s; prior e2f72 Cocoa frames across Light/Dark/System and actual900×650,1180×820,1440×900/fullscreen1920×1080; no new visual layout in96a9180 | History clipping, placeholder/decorative icon contrast, redesign, actualQt6.7, hardware/accessibility certification |
 | Swift preserved | Hosted build and25tests, including two actual Python worker tests | No new Swift work authorized |
 | Companion / AU01–AU02 | JS10/no skips; frozen native protocol5cases; extension identity retained | Manual browser Incognito, consent/Keychain/readiness and real authorized transfer |
 | Bundled tools / R03 | Provider1.3.1, Nodev24.22.0/Canvas PNG; nine synthetic offline media cases; Cocoa launch/clean shutdown | Real token generation, live downloads/torrents, supported OS/codec matrix |
@@ -52,9 +52,9 @@ B6 full isolated suite1,133passed156.73s/five existing warnings/no skips.
 B5/B6 exact-source run42387405469 attempt1 passed all jobs. Swift25 included
 two actual worker tests; all four actual frozen reports passed `validate_queue`.
 
-Latest frozen5000 on8d799: original max GUI gap1.612478s; extra collection gaps
-2.890476/4.114996s; peak423.72MiB. At800,
-original max.348362s and collection gaps.593660/.663259s. These include diagnostic
+Latest frozen5000 on96a9180: original max GUI gap2.025494s; extra collection gaps
+3.131729/3.629871s; peak433.42MiB. At800,
+original max.246795s and collection gaps.633176/.445170s. These include diagnostic
 verification costs and are not controlled paired improvements or proof of leaks.
 Keep the independent90s original/collection diagnostic budgets and all safety
 assertions. Longitudinal profiling and real production timers remain P0 work.
@@ -69,7 +69,11 @@ resolved; focused55passed5.33s/native55passed9.08s. Paired5,000-row callback med
 cell replacements35,000→1. DB queries remain unchanged; no whole-freeze claim.
 First sandboxed full run1,118passed/21failed due native process/Keychain access;
 final approved full1,140passed180.57s/five existing warnings/no skips. JS10/protocol9/
-pipcheck pass. Exact-source hosted qualification pending.
+pipcheck pass. Exact-source run47795430893 attempt2 passed all jobs; strict actual
+four-size reports revalidated. Attempt1's unacquired package job was cancelled by
+GitHub infrastructure, with no executed steps; unsuccessful-job retry passed.
+No source/test/runner changes or hidden skips. Hosted Qt6.12.1 differs from local
+6.11.2 and prior hosted6.12.0; cross-run timing is not a controlled comparison.
 See HISTORY_CELL_REUSE.md for attribution, failure recovery and limitations.
 
 ## Repeatable local checks

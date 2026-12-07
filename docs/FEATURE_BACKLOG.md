@@ -107,7 +107,7 @@ restrictions remain. Live account/media tests need explicit user participation.
   8d799de and qualified by run42387405469 attempt1; no whole-freeze/leak claim.
 - Real-hook and eight-cycle ownership evidence: PROGRESS_DELIVERY_OBSERVATIONS.md.
   No coalescing was introduced from these small positive synthetic probes.
-- B7 visible History cell reuse is locally implemented, not yet qualified:
+- B7 visible History cell reuse is published and narrowly qualified in96a9180:
   unchanged row identities/order retain cells, changed fields replace only their
   cells, partial render failure discards snapshots, hidden invalidation releases
   them. History is explicitly read-only. Three allocation regressions and one
@@ -115,18 +115,21 @@ restrictions remain. Live account/media tests need explicit user participation.
   HISTORY_CELL_REUSE.md records paired5,000-row writes35,000→1 and median callback
   271.67→210.37ms; full DB-read cost remains. Focused55/native55/full1,140passed
   180.57s/five existing warnings/no skips; JS10/protocol9/pipcheck pass. Exact-source
-  hosted QA pending; first sandbox-only access failures are documented, not hidden.
+  hosted run47795430893 attempt2 passed all jobs: Linux1,140/JS10, native268,
+  backend60/Swift25/protocol9 and strict frozen/archive gates. Attempt1's package
+  job failed to acquire a hosted runner; only unsuccessful jobs were retried.
+  First sandbox-only access failures are documented, not hidden.
 - Q08 policy confirmed; user delegated structure, engineering chose independent
   indexed archive tables in existing SQLite. Proposed design awaiting approval:
   `superpowers/specs/2026-12-07-download-archive-design.md`. No archive code yet.
 
 - Development branch: `improvement/download-reliability`. Latest qualified source
-  baseline: `8d799de1ff2567e2f76065e0e832fb3758fede40`, run `42387405469`,
-  attempt 1; all jobs passed. Linux 1,133 + JS 10; macOS native UI 261,
+  baseline: `96a918040a81daf0d9bcf4d63aff3d7d42d99a92`, run `47795430893`,
+  attempt 2; all jobs passed. Linux 1,140 + JS 10; macOS native UI 268,
   backend 60, Swift 25 and protocol 9. Actual frozen four-size/two-cycle reports
   also passed the shipped strict verifier. Replacement/backup, extracted launch,
-  unchanged bundle and strict signatures passed. Archive 141,964,955 bytes,
-  SHA256 `199651ae26612368bc0d297b3ead43c78d63e75c43b6a7b0261f05023900149d`.
+  unchanged bundle and strict signatures passed. Archive 142,152,360 bytes,
+  SHA256 `8f7e4124330de2871370317f795ec179a2239ba7d71394ae58b5c4cf3ffe4254`.
   Earlier380/e2f3ea3/9ed1082 remain rollback points. No release asset uploaded or installed.
 - Earlier Canvas failure (`40989481899`, extracted `ImageData.o`) was fixed by
   staging only the required `canvas.node` before normal signing (`9a06044`).

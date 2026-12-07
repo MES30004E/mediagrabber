@@ -4,8 +4,8 @@ Updated 2026-12-07. Active programme: Full Product Completion Mission; scope and
 approval limits in PRODUCT_SPEC/FEATURE_BACKLOG/RELEASE_READINESS.
 
 - Branch: `improvement/download-reliability`.
-- Last qualified source: `8d799de1ff2567e2f76065e0e832fb3758fede40`.
-- Hosted run42387405469 attempt1: all jobs passed; strict actual frozen reports
+- Last qualified/published product source: `96a918040a81daf0d9bcf4d63aff3d7d42d99a92`.
+- Hosted run47795430893 attempt2: all jobs passed; strict actual frozen reports
   revalidated. QA_MATRIX lists counts/limits. No release/installation.
 - Main remains6a024ec97d2521beed1c6cce2752aaa605425390; Swift bridge remains
   b603921f92dcf5238e6451ba46346ebe450bedfb; provider remains
@@ -80,8 +80,18 @@ approval limits in PRODUCT_SPEC/FEATURE_BACKLOG/RELEASE_READINESS.
     native CI inclusion. Focused55/native55pass, independent reviewer blocker
     resolved. First full sandbox run1,118pass/21native-access failures; approved
     final full1,140passed180.57s/five existing warnings/no skips, JS10/protocol9/
-    pipcheck pass. Exact-source hosted validation still required. Inspect actual
-    status/HEAD/remote before continuing; do not assume the prior run qualifies B7.
+    pipcheck pass. Published96a9180 is now qualified by run47795430893 attempt2:
+    Linux1,140/JS10; macnative268/backend60/Swift25/protocol9; full package gates.
+    Attempt1 package job cancelled after15minutes without acquiring a runner,
+    GitHub internal-server/runner-acquisition errors. Failed-job-only retry
+    succeeded unchanged. Actual reports/logs inspected; no test skips or local build.
+    Latest5,000 frozen diagnostic still has2.025494s original/3.131729–3.629871s
+    collection gaps and433.42MiB peak, not broad responsiveness/leak acceptance.
+    HISTORY_CELL_REUSE.md adds isolated SQLite attribution: at5,000, full-job
+    reconstruction125–128ms dominates fetch7–13ms; a lightweight persisted display
+    read path is a next candidate, not implemented. Preserve exact query semantics.
+    Qualification documentation may be locally newer than published product
+    source; inspect status/HEAD/remote and retain the two unrelated October drafts.
 
 Use project Python, isolated test data and the standalone Git if Apple's Git is
 licence-gated. No local build/sign/admin tools. Security gates before every push;

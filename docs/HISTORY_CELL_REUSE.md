@@ -1,7 +1,8 @@
 # Visible History cell reuse
 
-Local implementation checkpoint, 2026-12-07. Exact-source hosted qualification
-is pending. This is not a History model/view migration or full P0 acceptance.
+Qualified development checkpoint, 2026-12-07, source `96a9180`; hosted run
+47795430893 attempt2 passed. This is not a History model/view migration or full
+P0 acceptance.
 
 ## Confirmed work and regression
 
@@ -39,7 +40,16 @@ and no skips; JS10/protocol9/pipcheck also passed. The first sandboxed full run
 had1,118passes/21failures: existing process
 measurement was denied and a unique synthetic Keychain write failed. It is not
 a passing suite. The separately approved unsandboxed final run retained every test.
-Exact-source hosted qualification remains pending.
+Exact-source hosted qualification passed: Linux1,140tests/6warnings/212.94s,
+JS10/no skips; native Cocoa268tests/5warnings/147.46s; backend60/2.15s;
+Swift build and25tests/3.019s including both actual-worker tests; protocol9match.
+Hosted Qt was6.12.1, not the local6.11.2. Attempt1's package job never acquired
+a runner and was cancelled with GitHub internal-server/runner-acquisition errors.
+Retrying only unsuccessful jobs produced a passing package job on attempt2,
+without source, test or runner changes. Successful source results were retained.
+All four actual frozen two-cycle reports passed the shipped strict validator;
+startup, dependency/protocol/media checks, signatures, replacement/backup and
+archive/extracted launch passed. No release or user installation occurred.
 
 ## Paired native observation
 
@@ -62,6 +72,22 @@ verification and processEvents repaint are outside the timed callback.
 Ignored evidence: `collection_profile_probe.py` history mode and
 `history-incremental-{before,after}.json` under the UI-correctness diagnostic folder.
 No final installation or new visual layout was exercised.
+
+## Remaining read-path attribution
+
+An isolated synthetic SQLite probe measured fetch, JSON decoding, DownloadJob
+reconstruction and HistoryRow projection separately at100/800/1,000/5,000 records,
+three samples each. Projected values/order matched the saved fixtures. At5,000,
+SQL fetch took6.62–12.52ms, JSON76.56–119.11ms, full object reconstruction
+125.27–127.60ms and display projection4.77–5.44ms. A separate cProfile run of the
+actual `Database.search_history` corroborated the reconstruction cost. The timed
+samples did not use cProfile; there was no GUI, production DB, network or account
+access. Evidence: ignored `history-query-profile.json` and its probe script.
+
+A lighter persisted History read path is the next candidate, not an implemented
+optimization. Preserve SQL LIKE/status filtering, indexed-created_at ordering
+versus payload display values, backward-compatible defaults/error handling and
+explicit-refresh database authority. Do not substitute unsaved mutable jobs.
 
 ## Collection diagnostic attribution
 
