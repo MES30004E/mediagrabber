@@ -19,6 +19,8 @@ def analyse(value, *_args, **_kwargs):
     if os.environ.get("MEDIAGRABBER_FIXTURE_BATCH") == "1":
         return [MediaItem(value, "Reviewed fixture", media_identity=f"v1:youtube:{key}")
                 for key in ("AbCdEF123_-", "AbCdEF123_-", "BBCDEFGHIJK")], "None"
+    if os.environ.get("MEDIAGRABBER_FIXTURE_WITHOUT_IDENTITY") == "1":
+        return [MediaItem(value, "Reviewed fixture")], "None"
     return [MediaItem(value, "Reviewed fixture", media_identity="v1:youtube:AbCdEF123_-")], "None"
 
 

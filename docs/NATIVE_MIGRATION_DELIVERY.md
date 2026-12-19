@@ -843,8 +843,10 @@ launch. Its media probe requires the binaries inside the frozen worker's
 extraction root, not adjacent tools or Homebrew executables.
 The media-enabled smoke also serves one generated MP4 on an ephemeral
 loopback port and runs normal analyse → reviewed transfer → History through
-the signed preview and frozen worker. It checks retained source bytes and
-actual playback of the downloaded output, even if metadata is remuxed.
+the signed preview and frozen worker. It checks retained source bytes,
+actual playback even if metadata is remuxed, and verified import of the
+downloaded output from History into Library. An unrecognized extractor can
+produce verified local file evidence but still gains no duplicate identity.
 No accounts, proxy, public site, or user data are used. This is not a
 public-site, archive identity, or release qualification.
 Download Readiness uses the same worker hello/ping/shutdown path as hosted

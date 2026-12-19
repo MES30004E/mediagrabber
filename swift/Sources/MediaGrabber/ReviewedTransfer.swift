@@ -223,7 +223,9 @@ enum ReviewedTransfer {
                                     stop: stop, timeoutNanoseconds: timeoutNanoseconds, progress: progress)
             await stop?.finish()
             try destination.validateOutputs(result.output.finalFiles)
-            let evidence = identity == nil ? nil : destination.captureEvidence(for: result.output.finalFiles)
+            // A stable extractor ID is needed for duplicate admission, not
+            // for proving that this attempt still has its own output files.
+            let evidence = destination.captureEvidence(for: result.output.finalFiles)
             try destination.validateOutputs(result.output.finalFiles)
             try await journal.complete(record, files: result.output.finalFiles, fileEvidence: evidence, archiveAttempt: result.attempt)
             return result.output

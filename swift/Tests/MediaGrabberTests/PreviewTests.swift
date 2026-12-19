@@ -248,6 +248,37 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(Set(records.map(\.directory)).count, records.count)
     }
 
+    func testNonArchiveTransferCanBeVerifiedAndImportedWithoutGainingDuplicateIdentity() async throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: output) }
+        let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
+        var environment = ProcessInfo.processInfo.environment
+        environment["PYTHONPATH"] = root.appendingPathComponent("src").path
+        environment["MEDIAGRABBER_FIXTURE_WITHOUT_IDENTITY"] = "1"
+        let journal = TransferJournal(directory: output.appendingPathComponent("journal"))
+        let service = PreviewService(configuration: WorkerConfiguration(executable: URL(fileURLWithPath: python),
+            arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
+            workingDirectory: root, environment: environment))
+        let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
+            try await ReviewedTransfer.one(selection: preview.state, sourceID: XCTUnwrap(preview.state.selected.first),
+                preview: preview, owner: owner, parent: output, journal: journal)
+        }
+        let records = try await journal.recover()
+        let record = try XCTUnwrap(records.first)
+        XCTAssertNil(record.mediaIdentity)
+        XCTAssertEqual(record.fileEvidence?.map(\.path), result.finalFiles)
+        let checked = try await journal.checkedCompletedFiles(record.id)
+        XCTAssertEqual(checked.status, .verified)
+        let imported = try await MainActor.run {
+            try HistoryLibraryImport.addVerified(checked, to: LibraryStore(file: nil))
+        }
+        XCTAssertEqual(imported, .added(result.finalFiles.map { URL(fileURLWithPath: $0) }))
+    }
+
     func testReviewedItemTransfersThroughSameActualWorker() async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()

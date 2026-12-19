@@ -116,7 +116,7 @@ enum NativeWindowSmoke {
             var libraryPlayback = fixture
             if let source = conversionFixture() {
                 guard let worker = conversionWorker() else { throw Failure.worker }
-                try await verifyLoopbackDownload(state: state, worker: worker, journal: journal)
+                try await verifyLoopbackDownload(state: state, worker: worker, journal: journal, library: library)
                 do {
                     let original = try Data(contentsOf: source)
                     let output = try await NativeLocalConversion.convert(source, in: state, worker: worker)
@@ -173,7 +173,8 @@ enum NativeWindowSmoke {
         }
     }
 
-    private static func verifyLoopbackDownload(state: URL, worker: WorkerConfiguration, journal: TransferJournal) async throws {
+    private static func verifyLoopbackDownload(state: URL, worker: WorkerConfiguration, journal: TransferJournal,
+                                               library: LibraryStore) async throws {
         guard let rawPort = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_DOWNLOAD_PORT"],
               let port = UInt16(rawPort), port > 0, String(port) == rawPort else { throw Failure.download }
         let input = "http://127.0.0.1:\(port)/synthetic-download.mp4"
@@ -195,12 +196,16 @@ enum NativeWindowSmoke {
             }
             // yt-dlp can remux the file to add metadata. Verify actual decode
             // and duration rather than requiring identical container bytes.
-            let asset = try await LocalPlayback.asset(at: URL(fileURLWithPath: path))
+            let downloaded = URL(fileURLWithPath: path)
+            let asset = try await LocalPlayback.asset(at: downloaded)
             let duration = try await asset.load(.duration).seconds
             let expectedDuration = try await AVURLAsset(url: original).load(.duration).seconds
             guard duration.isFinite, expectedDuration.isFinite,
                   abs(duration - expectedDuration) < 0.15 else { throw Failure.download }
             try await LocalPlayback.verifyMutedPlayback(asset, seekTarget: 0.2)
+            guard record.mediaIdentity == nil,
+                  try await HistoryLibraryImport.run(record.id, journal: journal, library: library) == .added([downloaded]),
+                  library.catalog.entries.contains(where: { $0.url == downloaded }) else { throw Failure.download }
             print("NATIVE_DOWNLOAD loopback media verified through packaged worker and History")
         } catch {
             throw Failure.download
