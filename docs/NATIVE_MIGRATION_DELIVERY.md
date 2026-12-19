@@ -227,3 +227,13 @@ Source-mode Python paths are debug-only. The bundle smoke requires the actual
 embedded worker to complete hello/ping/shutdown before testing captures; it
 does not try a live download. Provider/media binaries, native durable queue,
 and frozen extraction behavior are not qualified by this check.
+
+On `b13fb4d`, [run 50503185250](https://github.com/MES30004E/mediagrabber/actions/runs/50503185250)
+built the native Swift target. The catalog search/filter/order and worker locator
+tests passed, but the first-launch catalog round trip failed. Hosted
+`FileHandle(forReadingFrom:)` returned Cocoa code 4 (`fileNoSuchFile`), whereas
+the loader only recognized `fileReadNoSuchFile`. The narrow fix accepts either
+missing-file code without suppressing corrupt or inaccessible catalog errors.
+The original round-trip regression is unchanged; a missing-parent test ensures
+first launch does not create an empty file or directory. The bundle launch step
+did not run on the failing commit.

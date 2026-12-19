@@ -16,7 +16,7 @@ struct LibraryFile {
         let handle: FileHandle
         do {
             handle = try FileHandle(forReadingFrom: url)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return LocalMediaCatalog()
         }
         defer { try? handle.close() }

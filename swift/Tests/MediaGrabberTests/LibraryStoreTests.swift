@@ -21,6 +21,16 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(LibraryStore(file: file).catalog.entries.map(\.url), items)
     }
 
+    func testFirstLaunchDoesNotCreateCatalogOrParentUntilAnImportIsSaved() throws {
+        let root = try fixture()
+        let nested = LibraryFile(url: root.url.deletingLastPathComponent()
+            .appendingPathComponent("new-support").appendingPathComponent("catalog.json"))
+        let store = LibraryStore(file: nested)
+        XCTAssertNil(store.message)
+        XCTAssertTrue(store.catalog.entries.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: nested.url.deletingLastPathComponent().path))
+    }
+
     func testUnreadableDocumentIsNeverClobbered() throws {
         let file = try fixture()
         let bytes = Data(#"{"version":2,"urls":[]}"#.utf8)
