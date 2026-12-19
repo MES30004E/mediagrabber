@@ -296,18 +296,15 @@ private struct PreviewWorkspace: View {
                 }
                 if !transferring {
                     DisclosureGroup("Download Readiness") {
+                        Text(DownloadReadiness.scope(workerAvailable: service != nil, transfersEnabled: journal != nil))
+                            .foregroundColor(.secondary)
                         if service != nil {
-                            Text("Check the media worker without contacting a site or reading browser cookies.")
-                                .foregroundColor(.secondary)
                             Button(runtimeCheck == nil ? "Check Media Worker" : "Cancel Worker Check") {
                                 if let runtimeCheck { runtimeCheck.cancel() }
                                 else { checkRuntime() }
                             }
                             .disabled(work != nil)
                             if let runtimeMessage { Text(runtimeMessage).foregroundColor(.secondary) }
-                        } else {
-                            Text("This copy can still open local Library files. For downloads, open a complete MediaGrabber bundle with its media worker.")
-                                .foregroundColor(.secondary)
                         }
                     }
                 }
@@ -373,6 +370,10 @@ private struct PreviewWorkspace: View {
                 }
                 .disabled(work != nil)
                 Text(service == nil ? "The analysis worker is not configured." : status)
+                if service != nil, journal == nil {
+                    Text("Analysis only — downloads are disabled in this build.")
+                        .font(.callout).foregroundColor(.secondary)
+                }
                 if let mediaToolNotice { Text(mediaToolNotice).foregroundColor(.secondary) }
                 if service != nil, work == nil, let inputIssue, inputIssue != .empty {
                     Text(inputIssue.message).foregroundColor(.secondary)
@@ -801,13 +802,7 @@ private struct PreviewWorkspace: View {
             do {
                 let capabilities = try await service.checkRuntime()
                 try Task.checkCancellation()
-                if let tools = capabilities.mediaToolsPresent {
-                    runtimeMessage = tools["ffmpeg"] == true && tools["ffprobe"] == true
-                        ? "Media worker responds. FFmpeg and FFprobe were found. Codecs and online access were not tested."
-                        : "Media worker responds, but FFmpeg or FFprobe wasn’t found. Conversion and subtitle embedding may be unavailable."
-                } else {
-                    runtimeMessage = "Media worker responds. This worker does not report whether media tools are available."
-                }
+                runtimeMessage = DownloadReadiness.workerResult(capabilities)
             } catch {
                 runtimeMessage = Task.isCancelled ? "Worker check cancelled." :
                     "The media worker didn’t respond. Try a complete, compatible MediaGrabber bundle."

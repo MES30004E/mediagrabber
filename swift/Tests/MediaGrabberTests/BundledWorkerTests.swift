@@ -16,6 +16,16 @@ final class BundledWorkerTests: XCTestCase {
         let result = try await service.checkRuntime()
         XCTAssertEqual(result.mediaToolsPresent, ["ffmpeg": true, "ffprobe": true])
         XCTAssertFalse(result.durableJobs)
+        XCTAssertTrue(DownloadReadiness.workerResult(result).contains("Codecs and online access were not tested"))
+    }
+
+    func testDownloadReadinessDoesNotMistakeAnalysisForTransferPermission() {
+        XCTAssertTrue(DownloadReadiness.scope(workerAvailable: false, transfersEnabled: true)
+            .contains("Local Library playback is still available"))
+        XCTAssertTrue(DownloadReadiness.scope(workerAvailable: true, transfersEnabled: false)
+            .contains("downloads are disabled"))
+        XCTAssertTrue(DownloadReadiness.scope(workerAvailable: true, transfersEnabled: true)
+            .contains("Downloads are enabled"))
     }
 
     func testOnlyDirectExecutableInAuxiliaryDirectoryIsSelected() throws {

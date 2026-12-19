@@ -829,6 +829,9 @@ extraction root, not adjacent tools or Homebrew executables.
 Download Readiness uses the same worker hello/ping/shutdown path as hosted
 smoke. It sends no analysis request, URLs or authentication settings, and
 distinguishes tool presence from actual codec or online access.
+The Download workspace explicitly labels analysis-only builds, and the
+readiness panel distinguishes missing FFmpeg from missing FFprobe without
+enabling downloads for a preview-only configuration.
 The hosted gate independently requires each expected runtime result once,
 as well as the capture matrix. The capture checker decodes the full PNG,
 rejects blank views, and compares rendered pixels rather than PNG metadata.
