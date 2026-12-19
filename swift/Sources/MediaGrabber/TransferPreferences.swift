@@ -3,15 +3,15 @@ import MorganBackendClient
 
 /// Captured at confirmation. Default choices leave the worker's established
 /// download settings unchanged, rather than supplying a second set of defaults.
-struct TransferPreferences: Equatable, Sendable {
-    enum Quality: String, CaseIterable, Sendable { case best = "Best", hd = "1080p", compact = "720p", small = "480p" }
-    enum Output: String, CaseIterable, Sendable {
+struct TransferPreferences: Codable, Equatable, Sendable {
+    enum Quality: String, Codable, CaseIterable, Sendable { case best = "Best", hd = "1080p", compact = "720p", small = "480p" }
+    enum Output: String, Codable, CaseIterable, Sendable {
         case automatic = "Automatic", mp4 = "MP4", mkv = "MKV", m4a = "M4A audio", mp3 = "MP3 audio"
     }
-    enum SubtitleMode: String, CaseIterable, Sendable {
+    enum SubtitleMode: String, Codable, CaseIterable, Sendable {
         case off = "Off", sidecar = "Separate file", embed = "Embed in video"
     }
-    enum SubtitleSource: String, CaseIterable, Sendable {
+    enum SubtitleSource: String, Codable, CaseIterable, Sendable {
         case manual = "Normal subtitles", both = "Normal + automatic captions", automatic = "Automatic captions only"
     }
 
@@ -39,6 +39,26 @@ struct TransferPreferences: Equatable, Sendable {
     }
 
     var subtitlesAreValid: Bool { subtitles == .off || requestedSubtitleLanguage != nil }
+
+    // Do not retain arbitrary input (including accidental pasted URLs). Only
+    // a supported language tag and the small enum values may reach storage.
+    private var persistenceValue: TransferPreferences? {
+        guard subtitlesAreValid else { return nil }
+        var value = self
+        if value.subtitles == .off { value.subtitleLanguage = "en" }
+        return value
+    }
+
+    static func restore(_ data: Data) -> TransferPreferences {
+        guard data.count <= 1024, let saved = try? JSONDecoder().decode(Self.self, from: data),
+              let clean = saved.persistenceValue else { return .init() }
+        return clean
+    }
+
+    func savedData() -> Data? {
+        guard let value = persistenceValue else { return nil }
+        return try? JSONEncoder().encode(value)
+    }
 
     func options(downloadDir: String) -> DownloadOptions {
         var options = DownloadOptions(downloadDir: downloadDir)

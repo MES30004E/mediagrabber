@@ -30,6 +30,20 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(normal.options(downloadDir: "/fixture").embedSubtitles, true)
     }
 
+    func testNativePreferencesRestoreAndNeverPersistArbitrarySubtitleText() throws {
+        let configured = TransferPreferences(quality: .compact, output: .mkv, subtitles: .sidecar,
+                                             subtitleSource: .automatic, subtitleLanguage: "zh-Hant")
+        XCTAssertEqual(TransferPreferences.restore(try XCTUnwrap(configured.savedData())), configured)
+        let pasted = "https://example.test/private?token=fixture"
+        XCTAssertNil(TransferPreferences(subtitles: .sidecar, subtitleLanguage: pasted).savedData())
+        let inactive = TransferPreferences(subtitleLanguage: pasted)
+        let encoded = try XCTUnwrap(inactive.savedData())
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("example.test"))
+        XCTAssertEqual(TransferPreferences.restore(encoded), .init())
+        XCTAssertEqual(TransferPreferences.restore(Data(repeating: 32, count: 1025)), .init())
+        XCTAssertEqual(TransferPreferences.restore(Data("{bad".utf8)), .init())
+    }
+
     func testReviewedBatchFailureRetainsCompletedCountAndPartialHistory() async throws {
         try await checkReviewedBatch(failSecond: true)
     }

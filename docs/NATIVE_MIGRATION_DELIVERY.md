@@ -729,8 +729,9 @@ item, while the existing worker owns format selection and the reserved folder.
 The same panel can request one subtitle language and normal, automatic or
 combined sourcing, with separate-file or embedded video output. Audio outputs
 can request separate files but not embedding. Availability is determined by the
-existing worker at transfer time. Per-item overrides and option persistence
-are not included yet.
+existing worker at transfer time. Native format and validated subtitle choices
+are saved in a separate versioned preference key and can be reset. Destination,
+URLs, cookies and worker state are not stored there. Per-item overrides remain open.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

@@ -191,6 +191,8 @@ private struct PreviewWorkspace: View {
     @State private var batchReviewStatus: String?
     @State private var batchReviewTask: Task<Void, Never>?
     @State private var preferences = TransferPreferences()
+    @AppStorage("NativeDownloadPreferences-v1") private var savedPreferences = Data()
+    @State private var loadedPreferences = false
     @FocusState private var inputFocused: Bool
 
     private struct TransferIntent: Sendable {
@@ -325,6 +327,7 @@ private struct PreviewWorkspace: View {
                                     "Enter a language code such as en or zh-Hant. Audio outputs can use separate subtitle files only.")
                                     .foregroundColor(.secondary)
                             }
+                            Button("Reset Download Options") { preferences = .init() }
                         }
                         .disabled(transferring)
                         .onChange(of: preferences.output) { _ in
@@ -397,7 +400,17 @@ private struct PreviewWorkspace: View {
                 Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path). Format: \(intent.preferences.summary).")
             }
         }
-        .onAppear { inputFocused = true }
+        .onAppear {
+            inputFocused = true
+            if !loadedPreferences {
+                preferences = TransferPreferences.restore(savedPreferences)
+                loadedPreferences = true
+            }
+        }
+        .onChange(of: preferences) { value in
+            guard loadedPreferences, journal != nil, let data = value.savedData(), data != savedPreferences else { return }
+            savedPreferences = data
+        }
         .onChange(of: input) { updateInputs($0) }
         .onChange(of: previewQuery) { _ in updatePreviewFilter() }
         .onChange(of: preview.completedRequestID) { _ in updatePreviewFilter() }
