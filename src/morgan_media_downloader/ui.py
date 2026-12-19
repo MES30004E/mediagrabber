@@ -58,7 +58,7 @@ from .parsing import input_kind, split_input
 from .paths import application_support_dir, logs_dir
 from .provider import check_provider
 from .settings import AppSettings, SettingsStore
-from .scheduler_policy import DispatchCapacity, reconcile_stuck_job
+from .scheduler_policy import DispatchCapacity, interrupt_unowned_job, reconcile_stuck_job
 from .settings_window import SettingsWindow
 from .tasks import TaskManager
 from .thumbnail_cache import fetch_thumbnail
@@ -1460,24 +1460,16 @@ class MainWindow(QMainWindow):
                     if job := self.jobs.get(job_id): self._remove_job(job, delete_files)
                 except Exception as error:
                     detail = str(error) or type(error).__name__
-                    if job is not None and job.status in {JobStatus.DOWNLOADING, JobStatus.ANALYSING, JobStatus.CONVERTING,
-                            JobStatus.FETCHING_METADATA, JobStatus.SEEDING}:
-                        job.status = JobStatus.INTERRUPTED
-                        job.active_extractor_task = job.active_transfer_task = job.active_postprocess_task = False
+                    if job is not None and interrupt_unowned_job(job):
                         job.technical_details = "Worker stopped; queue removal failed and entry was retained."
                         try: self.database.save_job(job); self._history_refresh_state.invalidate()
                         except Exception: detail += "; stopped-state persistence also failed"
                     self.queue_batch.settle(job_id, detail)
                 else: self.queue_batch.settle(job_id)
             elif job := self.jobs.get(job_id): self._remove_job(job, delete_files)
-        elif (job := self.jobs.get(job_id)) and job.status in {
-            JobStatus.DOWNLOADING, JobStatus.ANALYSING, JobStatus.CONVERTING,
-            JobStatus.FETCHING_METADATA, JobStatus.SEEDING,
-        }:
+        elif (job := self.jobs.get(job_id)) and interrupt_unowned_job(job):
             # A stopped worker with no committed terminal result must not
             # remain visibly running or be dispatched automatically.
-            job.status = JobStatus.INTERRUPTED
-            job.active_extractor_task = job.active_transfer_task = job.active_postprocess_task = False
             try:
                 self.database.save_job(job)
             except (sqlite3.Error, OSError, TypeError, ValueError):

@@ -5,6 +5,20 @@ import time
 
 from .models import DownloadJob, JobStatus
 
+OWNED_JOB_STATES = frozenset({
+    JobStatus.ANALYSING, JobStatus.DOWNLOADING, JobStatus.CONVERTING,
+    JobStatus.FETCHING_METADATA, JobStatus.SEEDING,
+})
+
+
+def interrupt_unowned_job(job: DownloadJob) -> bool:
+    """Project a previously running job after its owner is known to be gone."""
+    if job.status not in OWNED_JOB_STATES:
+        return False
+    job.status = JobStatus.INTERRUPTED
+    job.active_extractor_task = job.active_transfer_task = job.active_postprocess_task = False
+    return True
+
 
 def reconcile_stuck_job(job: DownloadJob, *, now: float | None = None, timeout: float = 15.0) -> bool:
     """Fail a zero-byte zombie state while leaving genuine work alone."""

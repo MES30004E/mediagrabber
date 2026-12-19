@@ -1,5 +1,5 @@
 from morgan_media_downloader.models import DownloadJob, DownloadOptions, JobStatus, MediaItem
-from morgan_media_downloader.scheduler_policy import DispatchCapacity
+from morgan_media_downloader.scheduler_policy import DispatchCapacity, interrupt_unowned_job
 
 
 def job(kind, status=JobStatus.WAITING):
@@ -30,3 +30,11 @@ def test_slots_are_independent_and_rejected_routes_do_not_consume_capacity():
     assert list(waiting) == []
     capacity.consume(torrent.kind)
     assert not capacity.media and not capacity.torrents
+
+
+def test_interrupted_projection_does_not_rewrite_queued_or_terminal_jobs():
+    for status in (JobStatus.WAITING, JobStatus.FAILED, JobStatus.PAUSED, JobStatus.COMPLETED):
+        entry = job("media", status)
+        before = entry.to_dict()
+        assert not interrupt_unowned_job(entry)
+        assert entry.to_dict() == before

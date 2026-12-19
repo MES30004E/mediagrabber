@@ -12,6 +12,7 @@ from uuid import UUID
 from .models import DownloadJob, JobStatus
 from .history_presentation import HistoryRow, history_row_from_record
 from .paths import application_support_dir
+from .scheduler_policy import interrupt_unowned_job
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,9 +138,7 @@ class Database:
         for row in rows:
             try:
                 job = DownloadJob.from_dict(json.loads(row["payload"]))
-                if job.status in {JobStatus.DOWNLOADING, JobStatus.CONVERTING, JobStatus.ANALYSING,
-                                  JobStatus.FETCHING_METADATA, JobStatus.SEEDING}:
-                    job.status = JobStatus.INTERRUPTED
+                interrupt_unowned_job(job)
                 jobs.append(job)
             except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                 continue

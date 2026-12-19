@@ -37,10 +37,18 @@ def test_all_active_states_recover_as_interrupted(tmp_path: Path):
         job = DownloadJob(MediaItem(f"https://example.test/{status.value}", status.value),
                           DownloadOptions(download_dir=str(tmp_path)))
         job.status = status
+        job.active_extractor_task = job.active_transfer_task = job.active_postprocess_task = True
+        job.progress = 12.5
         database.save_job(job)
     database.close()
 
     restarted = Database(tmp_path / "downloads.sqlite3")
-    assert len(restarted.load_jobs()) == len(active_states)
-    assert {job.status for job in restarted.load_jobs()} == {JobStatus.INTERRUPTED}
+    restored = restarted.load_jobs()
+    assert len(restored) == len(active_states)
+    assert {job.status for job in restored} == {JobStatus.INTERRUPTED}
+    assert all(not job.active_extractor_task and not job.active_transfer_task and not job.active_postprocess_task
+               for job in restored)
+    assert all(job.progress == 12.5 for job in restored)
+    # Projection never rewrites the persisted history behind the caller.
+    assert {job.status for job in restarted.search_history()} == set(active_states)
     restarted.close()

@@ -618,6 +618,10 @@ until the usual terminal callback.
 Worker updates now persist before publication. A failed terminal write is
 not rendered as success; if the owner stops with only an active state saved,
 the fallback records an interrupted attempt instead of retrying automatically.
+Database reopen and live worker settlement now use the same interruption
+rule: retain saved progress, clear stale extractor/transfer flags, and leave
+queued and terminal jobs unchanged. Reopening projects the state in memory
+without rewriting the persisted history.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The
