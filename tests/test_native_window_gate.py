@@ -1,6 +1,7 @@
 from pathlib import Path
 import struct
 import sys
+import wave
 
 import pytest
 
@@ -21,20 +22,27 @@ def fake_png(width, height, marker):
     ("corrupt", "missing or invalid PNG"),
 ])
 def test_native_gate_requires_twelve_distinct_sized_captures(tmp_path, monkeypatch, problem, message):
-    monkeypatch.setenv("MEDIAGRABBER_SMOKE_OUTPUT", str(tmp_path))
+    state = tmp_path / "state"
+    state.mkdir()
+    output = tmp_path / "captures"
+    output.mkdir()
+    monkeypatch.setenv("MEDIAGRABBER_SMOKE_STATE", str(state))
+    monkeypatch.setenv("MEDIAGRABBER_SMOKE_OUTPUT", str(output))
     monkeypatch.setenv("MEDIAGRABBER_DEV_PYTHON", "/must-not-be-used")
 
     def launch(args, *, env, check, timeout):
         assert args == ["/fixture/MediaGrabber", "--native-window-smoke"]
         assert "MEDIAGRABBER_DEV_PYTHON" not in env
         assert check and timeout == 60
+        with wave.open(str(state / "Synthetic Library Fixture.wav"), "rb") as fixture:
+            assert (fixture.getnchannels(), fixture.getsampwidth(), fixture.getframerate(), fixture.getnframes()) == (1, 2, 8000, 8000)
         for screen in ("download", "library", "history"):
             for theme in ("light", "dark"):
                 for width, height in ((900, 650), (1180, 820)):
                     appearance = "light" if problem == "same appearance" else theme
                     workspace = "download" if problem == "same workspace" else screen
                     marker = f"{workspace}:{appearance}".encode()
-                    path = tmp_path / f"{screen}-{theme}-{width}x{height}.png"
+                    path = output / f"{screen}-{theme}-{width}x{height}.png"
                     if screen == "library" and theme == "dark" and width == 900:
                         if problem == "missing":
                             continue

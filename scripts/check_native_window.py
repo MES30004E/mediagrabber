@@ -6,6 +6,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import wave
 
 
 def check_capture(path: Path) -> tuple[int, int]:
@@ -43,9 +44,19 @@ def main(executable: str) -> None:
     output = Path(os.environ["MEDIAGRABBER_SMOKE_OUTPUT"])
     if not output.is_absolute() or not output.is_dir() or any(output.iterdir()):
         raise ValueError("Expected a fresh absolute capture directory")
+    prepare_library_fixture(Path(os.environ["MEDIAGRABBER_SMOKE_STATE"]))
     env = {key: value for key, value in os.environ.items() if not key.startswith("MEDIAGRABBER_DEV_")}
     subprocess.run([executable, "--native-window-smoke"], env=env, check=True, timeout=60)
     verify_captures(output)
+
+
+def prepare_library_fixture(state: Path) -> None:
+    """Create a tiny generated PCM file in disposable hosted state."""
+    if not state.is_absolute() or not state.is_dir() or any(state.iterdir()):
+        raise ValueError("Expected a fresh absolute smoke state directory")
+    with wave.open(str(state / "Synthetic Library Fixture.wav"), "wb") as output:
+        output.setparams((1, 2, 8_000, 0, "NONE", "not compressed"))
+        output.writeframes(bytes(16_000))
 
 
 if __name__ == "__main__":

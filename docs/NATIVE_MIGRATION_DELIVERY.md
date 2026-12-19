@@ -499,3 +499,11 @@ screens within each appearance differ, as well as requiring different Light
 and Dark renders. Captures use disposable state and are not uploaded. This
 adds rendering coverage for the empty workspaces; it does not replace human
 visual review, populated Library QA or interaction testing.
+
+[Run 50511951468](https://github.com/MES30004E/mediagrabber/actions/runs/50511951468)
+on `93352f7` passed the macOS build, 64 Swift tests, 288 Cocoa tests, the
+frozen worker lifecycle and 12 own-window captures. The wide request rendered
+at 1180×684 on that runner; the smaller one rendered at 900×650. The next
+smoke revision populates the isolated Library from a generated one-second
+PCM file and requires AVFoundation to accept it before capturing. It still
+does not prove transport controls, audio output, or human visual quality.

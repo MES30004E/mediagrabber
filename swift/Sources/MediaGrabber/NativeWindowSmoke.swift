@@ -10,6 +10,13 @@ enum NativeWindowSmoke {
     enum Screen: String, CaseIterable { case download, library, history }
     private static var started = false
 
+    static func fixtureURL() -> URL? {
+        guard CommandLine.arguments == [CommandLine.arguments[0], "--native-window-smoke"],
+              let state = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_STATE"],
+              state.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: state, isDirectory: true).appendingPathComponent("Synthetic Library Fixture.wav")
+    }
+
     static func runIfRequested(show: @MainActor (Screen) -> Void) async {
         guard !started, CommandLine.arguments == [CommandLine.arguments[0], "--native-window-smoke"],
               let output = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_OUTPUT"],
@@ -21,6 +28,9 @@ enum NativeWindowSmoke {
             guard let state = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_STATE"],
                   state.hasPrefix("/") else { throw Failure.worker }
             try await verifyBundledWorker(state: URL(fileURLWithPath: state, isDirectory: true))
+            guard let fixture = fixtureURL() else { throw Failure.library }
+            _ = try await LocalPlayback.asset(at: fixture)
+            print("NATIVE_LIBRARY synthetic PCM is playable")
             for (appearanceName, label) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
                 guard let appearance = NSAppearance(named: appearanceName) else { throw Failure.appearance }
                 // SwiftUI may propagate an explicit hosting-view appearance
@@ -98,6 +108,6 @@ enum NativeWindowSmoke {
         throw Failure.window
     }
 
-    private enum Failure: String, Error { case window, geometry, appearance, image, worker }
+    private enum Failure: String, Error { case window, geometry, appearance, image, worker, library }
 }
 #endif

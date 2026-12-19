@@ -49,9 +49,12 @@ final class LibraryStore: ObservableObject {
     private var writable = true
     private let file: LibraryFile?
 
-    init(file: LibraryFile?) {
+    init(file: LibraryFile?, previewFixture: URL? = nil) {
         self.file = file
-        guard let file else { return }
+        guard let file else {
+            if let previewFixture { _ = catalog.add([previewFixture]) }
+            return
+        }
         do { catalog = try file.load() }
         catch {
             writable = false

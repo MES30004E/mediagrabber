@@ -4,8 +4,15 @@ import UniformTypeIdentifiers
 
 @main
 struct MediaGrabberApp: App {
-    @StateObject private var library = LibraryStore(file: MediaGrabberApp.libraryFile())
+    @StateObject private var library = MediaGrabberApp.makeLibrary()
     @State private var journal = MediaGrabberApp.transferJournal()
+
+    private static func makeLibrary() -> LibraryStore {
+        #if DEBUG
+        if let fixture = NativeWindowSmoke.fixtureURL() { return LibraryStore(file: nil, previewFixture: fixture) }
+        #endif
+        return LibraryStore(file: libraryFile())
+    }
 
     private static func transferJournal() -> TransferJournal? {
         #if DEBUG

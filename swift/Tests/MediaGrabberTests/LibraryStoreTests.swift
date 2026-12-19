@@ -31,6 +31,14 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: nested.url.deletingLastPathComponent().path))
     }
 
+    func testSmokeFixtureNeverEntersAnOnDiskCatalog() throws {
+        let file = try fixture()
+        let candidate = URL(fileURLWithPath: "/fixture/synthetic.wav")
+        XCTAssertEqual(LibraryStore(file: nil, previewFixture: candidate).catalog.entries.map(\.url), [candidate])
+        XCTAssertTrue(LibraryStore(file: file, previewFixture: candidate).catalog.entries.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.url.path))
+    }
+
     func testUnreadableDocumentIsNeverClobbered() throws {
         let file = try fixture()
         let bytes = Data(#"{"version":2,"urls":[]}"#.utf8)
