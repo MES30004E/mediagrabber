@@ -75,6 +75,11 @@ final class TransferJournalTests: XCTestCase {
         let matched = try TransferJournal.Record.search(records, query: " recording ", state: .completed)
         XCTAssertEqual(matched.count, 500)
         XCTAssertEqual(matched, TransferJournal.Record.matching(records, query: "recording", state: .completed))
+        XCTAssertEqual(TransferJournal.Record.pageCount(for: records.count), 25)
+        XCTAssertEqual(TransferJournal.Record.page(24, of: records).last?.id, records.last?.id)
+        XCTAssertEqual(TransferJournal.Record.pageCount(for: matched.count), 3)
+        XCTAssertEqual(TransferJournal.Record.page(2, of: matched).count, 100)
+        XCTAssertTrue(TransferJournal.Record.page(3, of: matched).isEmpty)
         let stopped = Task {
             withUnsafeCurrentTask { $0?.cancel() }
             return try TransferJournal.Record.search(records, query: "recording")

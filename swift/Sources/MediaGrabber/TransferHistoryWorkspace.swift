@@ -16,6 +16,7 @@ struct TransferHistoryWorkspace: View {
     @State private var query = ""
     @State private var status = Status.loading
     @State private var selection: UUID?
+    @State private var page = 0
     @State private var relinkTarget: UUID?
     @State private var sharedRelinkTarget: SharedArchiveReader.HistoryEntry?
     @State private var pickingRelink = false
@@ -65,7 +66,9 @@ struct TransferHistoryWorkspace: View {
 
     var body: some View {
         let searchIsCurrent = resolvedSearch == searchKey
-        let selected = searchIsCurrent ? results.first { $0.id == selection } : nil
+        let visible = TransferJournal.Record.page(page, of: results)
+        let pageCount = TransferJournal.Record.pageCount(for: results.count)
+        let selected = searchIsCurrent ? visible.first { $0.id == selection } : nil
         let selectedShared = selected.flatMap { sharedEntries[$0.id] }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -120,7 +123,15 @@ struct TransferHistoryWorkspace: View {
                         Text("No transfer records match your search.")
                             .foregroundColor(.secondary)
                     } else {
-                        Table(results, selection: $selection) {
+                        if pageCount > 1 {
+                            HStack {
+                                Button("Previous Page") { changePage(to: page - 1) }.disabled(page == 0)
+                                Text("Page \(page + 1) of \(pageCount) · \(results.count) results").foregroundColor(.secondary)
+                                Button("Next Page") { changePage(to: page + 1) }.disabled(page + 1 >= pageCount)
+                            }
+                            .disabled(checking || importing || relinking)
+                        }
+                        Table(visible, selection: $selection) {
                             TableColumn("Item") { record in
                                 Text(record.itemLabel)
                                     .help(record.itemLabel)
@@ -299,12 +310,26 @@ struct TransferHistoryWorkspace: View {
     }
 
     @MainActor
+    private func changePage(to index: Int) {
+        guard index >= 0, index < TransferJournal.Record.pageCount(for: results.count),
+              !checking, !importing, !relinking else { return }
+        page = index
+        selection = nil
+        fileCheck = nil
+    }
+
+    @MainActor
     private func updateResults() {
         searchWork?.cancel()
         let snapshot = records
         let key = searchKey
         let term = key.query
         let targetFilter = key.filter
+        if key != resolvedSearch {
+            page = 0
+            selection = nil
+            fileCheck = nil
+        }
         if term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && targetFilter == .all {
             results = snapshot
             resolvedSearch = key

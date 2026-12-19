@@ -73,6 +73,18 @@ actor TransferJournal {
 
         var hasConfirmedFailure: Bool { state == .interrupted && failureKind != nil }
 
+        static let pageSize = 200
+
+        static func pageCount(for count: Int) -> Int {
+            count / pageSize + (count % pageSize == 0 ? 0 : 1)
+        }
+
+        static func page(_ index: Int, of records: [Self]) -> ArraySlice<Self> {
+            guard index >= 0, index < pageCount(for: records.count) else { return [] }
+            let start = index * pageSize
+            return records[start..<min(start + pageSize, records.count)]
+        }
+
         static func attemptOrdinals(_ records: [Self]) throws -> [UUID: Int] {
             // History is newest-first. Number retained native attempts from
             // the oldest without merging distinct outputs or relying on titles.
