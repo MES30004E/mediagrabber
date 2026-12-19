@@ -651,6 +651,30 @@ final class PreviewTests: XCTestCase {
         ]))
     }
 
+    func testAnalysisInactivityDeadlineRenewsOnlyWhileTheWorkerFindsNewItems() async throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
+        for pacing in ["progress", "stall"] {
+            var environment = ProcessInfo.processInfo.environment
+            environment["PYTHONPATH"] = root.appendingPathComponent("src").path
+            environment["MEDIAGRABBER_FIXTURE_ANALYSIS_PACING"] = pacing
+            let service = PreviewService(configuration: WorkerConfiguration(executable: URL(fileURLWithPath: python),
+                arguments: [root.appendingPathComponent("tests/backend_subprocess_fixture.py").path],
+                workingDirectory: root, environment: environment))
+            do {
+                let result = try await service.withReviewedPreview(Array(repeating: ":ytwatchlater", count: 4),
+                    inactivityNanoseconds: 2_500_000_000) { preview, _ in preview.state }
+                XCTAssertEqual(pacing, "progress")
+                XCTAssertEqual(result.stage, .ready)
+                XCTAssertEqual(result.tableRows.count, 4)
+            } catch BackendError.timeout {
+                XCTAssertEqual(pacing, "stall")
+            }
+        }
+    }
+
     func testWorkspaceAnalysisUsesActualWorkerWithSyntheticExtractor() async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()

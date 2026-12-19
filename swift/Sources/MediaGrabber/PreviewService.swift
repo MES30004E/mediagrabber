@@ -55,6 +55,7 @@ struct PreviewService {
     /// after the matching completion, before this worker is shut down.
     func withReviewedPreview<Result>(
         _ inputs: [String],
+        inactivityNanoseconds: UInt64 = 180_000_000_000,
         discovered: @escaping @MainActor @Sendable (Int) -> Void = { _ in },
         perform: (ReviewedPreview, BackendClient) async throws -> Result
     ) async throws -> Result {
@@ -67,6 +68,7 @@ struct PreviewService {
                 try Task.checkCancellation()
                 if let issue = PreviewState.inputIssue(inputs, limit: capabilities.maxAnalysisInputs) { throw issue }
                 let id = UUID()
+                let activity = ReviewedTransfer.Activity()
                 let result = try await withThrowingTaskGroup(of: PreviewState?.self) { group in
                     group.addTask {
                         let response = try await client.send(.analyse(AnalysePayload(inputs: inputs, config: config)), requestID: id)
@@ -76,12 +78,17 @@ struct PreviewService {
                     group.addTask {
                         var preview = PreviewState()
                         var published = 0
+                        var received = 0
                         var lastPublished: UInt64 = 0
                         preview.begin(id, maximumRows: capabilities.maxSessionItems)
                         for try await message in client.events {
                             preview.accept(message)
                             if preview.stage != .analysing { return preview }
                             let count = preview.discoveredCount
+                            if count > received {
+                                received = count
+                                await activity.observe(stage: "analysis", bytes: Int64(count), fragment: nil)
+                            }
                             let now = DispatchTime.now().uptimeNanoseconds
                             if count > published && (published == 0 || now - lastPublished >= 300_000_000) {
                                 published = count
@@ -92,7 +99,7 @@ struct PreviewService {
                         throw BackendError.workerEOF
                     }
                     group.addTask {
-                        try await Task.sleep(nanoseconds: 180_000_000_000)
+                        try await activity.waitForTimeout(idleLimit: inactivityNanoseconds)
                         throw BackendError.timeout
                     }
                     var result: PreviewState?

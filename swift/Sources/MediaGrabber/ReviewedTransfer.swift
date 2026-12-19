@@ -86,6 +86,15 @@ enum ReviewedTransfer {
             let elapsed = now >= last ? now - last : 0
             return elapsed >= idleLimit ? 0 : idleLimit - elapsed
         }
+
+        func waitForTimeout(idleLimit: UInt64) async throws {
+            while true {
+                try Task.checkCancellation()
+                let remaining = timeRemaining(idleLimit: idleLimit)
+                guard remaining > 0 else { throw BackendError.timeout }
+                try await Task.sleep(nanoseconds: remaining)
+            }
+        }
     }
 
     /// A scoped sequence, not a durable queue. Each item uses the same
@@ -304,12 +313,8 @@ enum ReviewedTransfer {
                 throw BackendError.workerEOF
             }
             group.addTask {
-                while true {
-                    try Task.checkCancellation()
-                    let remaining = await activity.timeRemaining(idleLimit: timeoutNanoseconds)
-                    guard remaining > 0 else { throw BackendError.timeout }
-                    try await Task.sleep(nanoseconds: remaining)
-                }
+                try await activity.waitForTimeout(idleLimit: timeoutNanoseconds)
+                throw BackendError.timeout
             }
             var acknowledged: JobIdentity?
             var finished: Submission?

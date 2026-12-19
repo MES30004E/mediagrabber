@@ -937,6 +937,9 @@ This does not split the remote contents of one oversized playlist URL.
 During analysis, Download shows an indeterminate indicator and a throttled
 count as the worker reports items. Partial results are not selectable and
 do not authorize a transfer. The count is not a playlist total or an ETA.
+Each new result renews the three-minute analysis inactivity deadline. A slow
+group can take longer when results keep arriving, but a stalled extractor is
+still stopped and incomplete results are discarded.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

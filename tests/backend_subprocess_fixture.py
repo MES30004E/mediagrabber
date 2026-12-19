@@ -2,6 +2,7 @@
 import sys
 import os
 import subprocess
+import time
 from morgan_media_downloader import downloader
 from morgan_media_downloader.backend.worker import main
 
@@ -13,6 +14,10 @@ class FixtureYDL:
     def extract_info(self, target, download=False):
         assert target == ':ytwatchlater'
         assert download is False
+        if os.environ.get('MEDIAGRABBER_FIXTURE_ANALYSIS_PACING') == 'progress':
+            time.sleep(0.85)
+        elif os.environ.get('MEDIAGRABBER_FIXTURE_ANALYSIS_PACING') == 'stall':
+            time.sleep(8)
         print('human output cookie=private-value')
         print('stderr cookie=private-value', file=sys.stderr)
         os.write(1, b'native stdout cookie=private-value\n')

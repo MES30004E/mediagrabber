@@ -868,7 +868,13 @@ private struct PreviewWorkspace: View {
                         status = "Transfer didn’t finish. Check the destination and see History for any saved attempt."
                     }
                 } else {
-                    status = Task.isCancelled ? "Analysis cancelled." : "Analysis couldn't finish. Check the worker setup and try again."
+                    if Task.isCancelled {
+                        status = "Analysis cancelled."
+                    } else if (error as? BackendError) == .timeout {
+                        status = "Analysis stopped reporting results. Check the connection or try a smaller group."
+                    } else {
+                        status = "Analysis couldn’t finish. Check the worker setup and try again."
+                    }
                 }
             }
         }
