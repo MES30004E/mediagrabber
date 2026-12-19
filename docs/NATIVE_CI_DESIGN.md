@@ -1,10 +1,10 @@
-# Native CI design and validation limits
+# Native CI and validation limits
 
-The candidate workflow is `.github/workflows/migration-validation.yml`.
-It continues deterministic Python tests and provides an independent hosted
-macOS Swift job. It does not build a nonexistent Swift app or require the
-owner's machine. Design approval and a future push are separate from executing
-this workflow. No hosted Actions run has been requested or observed here.
+The active workflow is [Migration validation](../.github/workflows/migration-validation.yml).
+It qualifies the Python fallback and the native Swift development build on
+hosted runners; no local Apple toolchain, personal account, or installed app
+is needed. Exact commit and run evidence lives in
+[Native migration delivery](NATIVE_MIGRATION_DELIVERY.md).
 
 ## Jobs
 
@@ -12,26 +12,24 @@ this workflow. No hosted Actions run has been requested or observed here.
    ffmpeg/ffprobe, wheels-only requirements, pip check and the full offscreen suite.
    Tests need binaries at resources/bin; symlinks use resolved installed Linux
    tools, never Mach-O assets. State is isolated under RUNNER_TEMP.
-2. Swift: macos-15 hosted runner, recursive checkout, records Swift version.
-   If no tracked Swift source/manifest exists, records an explicit not-run notice.
-   Once native source exists, requires swift/Package.swift, builds and runs tests.
-   This prevents a misplaced Swift file or missing manifest from silently skipping.
-   Phase 2 must introduce an executable package plus at least one meaningful test;
-   a zero-test run is not a readiness gate.
+2. Swift: `macos-15`, recursive checkout, recorded Swift version, shared
+   protocol fixtures, Python backend tests, and Cocoa fallback regressions.
+   Requires `swift/Package.swift`, runs `swift build` and `swift test`, and
+   runs XCTest against the real Python worker. On `codex/native-mediagrabber`
+   this job also signs and launches the analysis-only SwiftUI preview.
+3. Packaged runtime integration: starts only after both source jobs pass.
+   Builds the pinned provider and verified media tools. On the native branch,
+   it freezes the worker with the media tools, verifies the preview signature
+   and resource bytes after archive extraction, and launches the extracted
+   app. The fallback is also packaged and tested for queue handling at 100,
+   800, 1,000 and 5,000 items, replacement, and archive/signature integrity.
 
-The expected future layout is a Swift package at swift/ for domain/client tests
-and a minimal app executable. A later approved app-project workflow can add
-xcodebuild on the hosted runner for UI tests and bundle packaging; SwiftPM alone
-does not verify an installed .app, Info.plist, entitlements or Finder behavior.
-The macOS job is currently only CI structure, not a native validation result.
-
-Runner-provided toolchains are initially recorded, not claimed pinned. Before
-native work, qualify a specific supported Xcode/Swift toolchain and macOS 12
-deployment target on that runner, then pin its selection. macos-15 does not
-establish Intel/arm64 release coverage: later separate architecture jobs must
-prove bundled Python/Qt/native-tool compatibility. Add a macOS Python job when
-qualifying actual platform integrations/packaging; Linux tests alone do not prove
-Keychain/Finder/browser-cookie access.
+SwiftPM builds the actual executable in `swift/`. The workflow stages its
+`.app` metadata, original icon and worker using Python packaging scripts;
+the preview does not rely on an Xcode project. The hosted runner records its
+toolchain but does not qualify every supported OS/CPU combination. The
+media-enabled preview is staged for macOS 15; the package's macOS 12 minimum
+does not prove that bundle can run there.
 
 ## Trust and cache policy
 
@@ -51,20 +49,23 @@ does not invent hashes or disable package/TLS verification. Hosted Ubuntu apt
 uses its configured signed repositories. Media tests prove required encoders
 and local conversions; missing codecs must fail, not skip.
 
-Workflow fails on pip check/build/tests and preserves exit codes. Swift source
-absence is explicitly unrun, never reported as passing native tests. No automatic
-artifact upload can accidentally export histories/cookies. Add curated artifacts
-only after privacy review of exact paths. Local Cloud checks validate YAML and
-embedded shell/guard logic; they cannot prove hosted macOS builds, Actions token
-permissions, runner availability or native behavior.
+The workflow preserves test and build failure exit codes. No automatic artifact
+upload can export histories/cookies. Add curated artifacts only after privacy
+review of exact paths. Portable tests of a verifier do not prove that the native
+window or frozen worker actually ran; check the hosted job's logs for the exact
+commit.
 
-## Later packaging lane
+## Read the packaging results separately
 
-Add packaging only after a native app exists and its architecture is qualified.
-Run unsigned/ad-hoc internal smoke without certificate secrets first. Authorized
-release jobs may later sign/notarize with separately configured secure bindings.
-Do not invoke the baseline build_macos.sh during deterministic CI: it bundles,
-downloads architecture-specific tools and signs, beyond early source-test scope.
+The analysis-only smoke checks the running bundle revision, worker lifecycle,
+and own-window captures in three workspaces. A green Swift job does not prove
+the separate media-enabled run. That run additionally requires a frozen worker
+to download a generated loopback video, verify it through History and import it
+into Library, and exercise local conversion, playback and track selection.
+Neither job uploads screenshots or qualifies live accounts, normal Finder
+installation, human visual/accessibility review, signing with Developer ID,
+or notarisation. Local Apple tools and the installation destination remain
+outside these checks.
 
 
 ## Phase 2 workflow changes

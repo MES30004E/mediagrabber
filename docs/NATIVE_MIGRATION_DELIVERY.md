@@ -68,6 +68,15 @@ Hosted qualification checkpoints (development only):
   validation compares its bytes in the signed bundle and again after extracting
   the media-enabled preview archive. This is a development packaging check, not
   a substitute for the release source and notices review.
+- [Run 50530845106](https://github.com/MES30004E/mediagrabber/actions/runs/50530845106)
+  on `929a6c286bde5851dc556810353df97eeaa785ec` passed Linux (1,334
+  Python and 10 Companion tests), macOS backend (110 tests), Cocoa
+  regressions (300 tests), Swift build, all 141 Swift tests, and the nine
+  protocol fixtures. The signed analysis-only preview built and ran with
+  the pinned plugin, verified worker lifecycle, muted playback/seek and
+  History-to-Library import, and passed all 18 own-window captures. The
+  separate media-enabled and fallback package job had not finished when
+  this checkpoint was recorded.
 
 Playback direction: use AVFoundation and an
 [AVPlayerView](https://developer.apple.com/documentation/avkit/avplayerview) for
