@@ -161,6 +161,36 @@ def test_analysis_cancel_waits_for_legacy_extraction_and_discards_late_items(ser
     assert not events(messages, 'analysis.item') and not events(messages, 'analysis.completed')
 
 
+def test_analysis_cancellation_releases_sources_already_emitted(service, monkeypatch):
+    worker, messages = service
+    entered, release = threading.Event(), threading.Event()
+    calls = 0
+
+    def analyse(*args):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            entered.set()
+            assert release.wait(5)
+        return [MediaItem('https://example.test/item', 'Synthetic')], 'None'
+
+    monkeypatch.setattr('morgan_media_downloader.backend.service.analyse_with_authentication', analyse)
+    request = send(worker, 'analysis.start', {'inputs': ['first query', 'second query']})
+    try:
+        assert entered.wait(5)
+        rows = events(messages, 'analysis.item')
+        assert len(rows) == 1 and rows[0]['request_id'] == request
+        assert set(worker.sources) == {rows[0]['source_id']}
+        send(worker, 'analysis.cancel', {'target_request_id': request})
+    finally:
+        release.set()
+    assert worker.wait_idle(5)
+    assert events(messages, 'analysis.cancelled')[-1]['request_id'] == request
+    assert len(events(messages, 'analysis.item')) == 1
+    assert not worker.sources
+    assert request not in worker.completed_analyses
+
+
 def test_download_retains_job_identity_and_uses_existing_hooks(service, tmp_path):
     worker, messages = service
     analysis = send(worker, 'analysis.start', {'inputs': ['https://youtube.test/video']})
