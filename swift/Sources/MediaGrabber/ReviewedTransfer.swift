@@ -5,6 +5,7 @@ import MorganBackendClient
 /// This does not grant durable queue admission or overwrite permission.
 enum ReviewedTransfer {
     struct Held: Error { let reason: TransferJournal.Admission }
+    enum PreparationFailure: Error { case mediaToolsUnavailable }
     struct ConfirmedBatch: Sendable {
         let request: UUID
         let sources: [UUID]
@@ -58,6 +59,9 @@ enum ReviewedTransfer {
               overrides.values.allSatisfy(\.subtitlesAreValid) else {
             throw BackendError.malformedFrame
         }
+        guard !zip(rows, confirmed.review.decisions).contains(where: { row, decision in
+            decision == .ready && (overrides[row.id] ?? preferences).requiresUnavailableMediaTools(preview.mediaToolsPresent)
+        }) else { throw PreparationFailure.mediaToolsUnavailable }
         var result = BatchResult()
         if Task.isCancelled { throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: true) }
         result.existing = confirmed.review.existing
@@ -122,6 +126,9 @@ enum ReviewedTransfer {
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void
     ) async throws -> DownloadCompleted {
         guard preferences.subtitlesAreValid else { throw BackendError.malformedFrame }
+        guard !preferences.requiresUnavailableMediaTools(preview.mediaToolsPresent) else {
+            throw PreparationFailure.mediaToolsUnavailable
+        }
         let identity = TransferJournal.reviewedMediaIdentity(item.mediaIdentity)
         let admission: TransferJournal.Admission
         let destination: TransferDestination

@@ -40,6 +40,14 @@ struct TransferPreferences: Codable, Equatable, Sendable {
 
     var subtitlesAreValid: Bool { subtitles == .off || requestedSubtitleLanguage != nil }
 
+    func requiresUnavailableMediaTools(_ tools: [String: Bool]?) -> Bool {
+        // Older workers have no presence field. Leave their existing behavior
+        // unchanged. The default format may use the engine's combined stream.
+        guard let tools else { return false }
+        let explicitlyProcesses = output != .automatic || subtitles == .embed
+        return explicitlyProcesses && (tools["ffmpeg"] == false || tools["ffprobe"] == false)
+    }
+
     // Do not retain arbitrary input (including accidental pasted URLs). Only
     // a supported language tag and the small enum values may reach storage.
     private var persistenceValue: TransferPreferences? {

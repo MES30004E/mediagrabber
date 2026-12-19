@@ -198,6 +198,7 @@ private struct PreviewWorkspace: View {
     @State private var authentication = NativeAuthentication()
     @State private var showingAuthentication = false
     @State private var mediaToolNotice: String?
+    @State private var reviewedMediaTools: [String: Bool]?
     @State private var choosingCookieExport = false
     @State private var preferencesBySource: [UUID: TransferPreferences] = [:]
     @State private var editingOverride = false
@@ -384,9 +385,13 @@ private struct PreviewWorkspace: View {
                             if let batchReview { Text(batchReview.review.summary).foregroundColor(.secondary) }
                         }
                         Button("Choose Download Folder…") { pickingFolder = true }
-                            .disabled(preview.selected.isEmpty || transferring || batchReviewTask != nil || !preferences.subtitlesAreValid ||
+                            .disabled(preview.selected.isEmpty || transferring || batchReviewTask != nil || !preferences.subtitlesAreValid || selectionNeedsMediaTools ||
                                       (preview.selected.count > 1 && (batchReview?.review.readyCount ?? 0) == 0) ||
                                       (isFiltered && preview.selected.isDisjoint(with: visibleIDs)))
+                        if selectionNeedsMediaTools {
+                            Text("Some selected options need FFmpeg and FFprobe. Choose Automatic without embedded subtitles, or use a build with both tools.")
+                                .foregroundColor(.secondary)
+                        }
                         if let candidate = forceCandidate, preview.selected == [candidate.source],
                            !isFiltered || visibleIDs.contains(candidate.source) {
                             Button("Force Re-download…") {
@@ -396,7 +401,7 @@ private struct PreviewWorkspace: View {
                                 proposed = intent
                                 confirming = true
                             }
-                            .disabled(transferring || !preferences.subtitlesAreValid)
+                            .disabled(transferring || !preferences.subtitlesAreValid || selectionNeedsMediaTools)
                         }
                     }
                 } else {
@@ -407,7 +412,7 @@ private struct PreviewWorkspace: View {
             .frame(minWidth: 540, minHeight: 440)
         }
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
-            guard review != nil, !transferring, preferences.subtitlesAreValid else { return }
+            guard review != nil, !transferring, preferences.subtitlesAreValid, !selectionNeedsMediaTools else { return }
             switch result {
             case .success(let parent):
                 let selected = preview.selected
@@ -522,6 +527,7 @@ private struct PreviewWorkspace: View {
         authentication.importedFile = nil
         let inputs = parsedInputs
         mediaToolNotice = nil
+        reviewedMediaTools = nil
         preview = PreviewState()
         previewQuery = ""
         status = "Analysing…"
@@ -546,6 +552,7 @@ private struct PreviewWorkspace: View {
                 if let journal {
                     result = try await service.withReviewedPreview(inputs) { value, owner in
                         preview = value.state
+                        reviewedMediaTools = value.mediaToolsPresent
                         if let tools = value.mediaToolsPresent, tools["ffmpeg"] != true || tools["ffprobe"] != true {
                             mediaToolNotice = "The worker couldn’t find both FFmpeg and FFprobe. Conversion, merging, or subtitle embedding may be unavailable in this build."
                         }
@@ -638,6 +645,8 @@ private struct PreviewWorkspace: View {
                 if stopped.needsAuthentication { showingAuthentication = true }
             } catch let issue as PreviewState.InputIssue {
                 status = issue.message
+            } catch ReviewedTransfer.PreparationFailure.mediaToolsUnavailable {
+                status = "The requested format needs FFmpeg and FFprobe. No download was started."
             } catch BackendError.authenticationRequired {
                 showingAuthentication = true
                 status = "Authentication was not accepted. Choose an authorized signed-in browser and analyse again. Files from any started attempt were kept."
@@ -660,6 +669,17 @@ private struct PreviewWorkspace: View {
         if runningBatch { return "Stop Batch" }
         if transferring { return stopControl == nil ? "Cancel Check" : "Stop Transfer" }
         return review == nil ? "Cancel" : "Discard Review"
+    }
+
+    private var selectionNeedsMediaTools: Bool {
+        if let batchReview, Set(batchReview.sources) == preview.selected {
+            return zip(batchReview.sources, batchReview.review.decisions).contains { id, decision in
+                decision == .ready && (preferencesBySource[id] ?? preferences).requiresUnavailableMediaTools(reviewedMediaTools)
+            }
+        }
+        return preview.selected.contains { id in
+            (preferencesBySource[id] ?? preferences).requiresUnavailableMediaTools(reviewedMediaTools)
+        }
     }
 
     @MainActor

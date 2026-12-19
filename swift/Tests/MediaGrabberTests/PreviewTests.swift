@@ -5,6 +5,26 @@ import XCTest
 @testable import MediaGrabber
 
 final class PreviewTests: XCTestCase {
+    func testMissingWorkerToolsRejectExplicitConversionBeforeReservation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let request = UUID(), source = UUID()
+        var state = PreviewState()
+        state.begin(request)
+        state.accept(try item(request, source: source, origin: "https://example.test/item"))
+        state.accept(try completion(request, count: 1))
+        let preview = ReviewedPreview(state: state, requestID: request, mediaToolsPresent: ["ffmpeg": false, "ffprobe": true])
+        let journal = TransferJournal(directory: root.appendingPathComponent("journal"))
+        do {
+            _ = try await ReviewedTransfer.one(selection: state, sourceID: source, preview: preview, owner: BackendClient(),
+                parent: root, journal: journal, preferences: .init(output: .mp3))
+            XCTFail("Explicit conversion should be held before creating any destination")
+        } catch ReviewedTransfer.PreparationFailure.mediaToolsUnavailable {}
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
+        XCTAssertFalse(TransferPreferences().requiresUnavailableMediaTools(preview.mediaToolsPresent))
+        XCTAssertFalse(TransferPreferences(output: .mp3).requiresUnavailableMediaTools(nil))
+    }
     func testNativeAuthenticationIsExplicitAndClearsFileAndProfileReferences() {
         var config = AnalysisConfiguration()
         config.cookiesFile = "/fixture/stale.txt"

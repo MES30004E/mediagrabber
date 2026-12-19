@@ -774,6 +774,10 @@ This preview advertises macOS 15 when it includes media tools built for that tar
 The native download screen also warns if worker startup finds either media tool
 missing. This is a presence signal, not a claim that installed codecs or dylibs
 are usable; that requires the separate frozen-worker qualification.
+When the worker explicitly reports a missing tool, native review prevents
+requested conversion/container output or embedded subtitles from reserving a
+destination. Automatic output and workers without the new presence field retain
+their existing behavior.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers
