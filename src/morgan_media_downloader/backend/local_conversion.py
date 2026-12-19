@@ -19,6 +19,10 @@ NATIVE_PRESETS = {
 NATIVE_RESOLUTIONS = {"original": "Keep Original", "1080p": "1080p", "720p": "720p"}
 
 
+class ReservationChanged(ValueError):
+    """The selected output location is no longer the reserved directory."""
+
+
 def _publish_exclusively(directory: int, pending: str, output: str) -> None:
     if sys.platform == "darwin":
         # Darwin <sys/stdio.h>: RENAME_EXCL. Use names relative to the
@@ -65,10 +69,19 @@ def convert_in_reserved_folder(source_path: str, destination_path: str, device: 
 
     def check_destination(entry):
         if not stat.S_ISDIR(entry.st_mode) or (entry.st_dev, entry.st_ino) != (device, inode):
-            raise ValueError('The reserved output folder changed')
+            raise ReservationChanged('The reserved output folder changed')
 
-    check_destination(destination.lstat())
-    directory = os.open(destination, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    def check_path():
+        try:
+            check_destination(destination.lstat())
+        except FileNotFoundError:
+            raise ReservationChanged('The reserved output folder changed') from None
+
+    check_path()
+    try:
+        directory = os.open(destination, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except (FileNotFoundError, NotADirectoryError):
+        raise ReservationChanged('The reserved output folder changed') from None
     try:
         check_destination(os.fstat(directory))
         if os.listdir(directory):
@@ -76,7 +89,7 @@ def convert_in_reserved_folder(source_path: str, destination_path: str, device: 
         pending = destination / f'.native-conversion-{uuid4().hex}.mp4'
         try:
             convert_local_video(str(source), str(pending), options, cancelled=cancelled, progress=progress)
-            check_destination(destination.lstat())
+            check_path()
             entry = os.stat(pending.name, dir_fd=directory, follow_symlinks=False)
             if not stat.S_ISREG(entry.st_mode) or entry.st_size <= 0:
                 raise ValueError('Expected a verified conversion output')

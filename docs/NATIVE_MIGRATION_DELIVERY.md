@@ -788,7 +788,10 @@ and non-MP4 output before converting. On macOS the worker publishes using
 Darwin's exclusive rename relative to the verified destination directory,
 without requiring hard links or falling back to a replacing rename.
 It publishes a verified MP4 copy without overwriting
-the original or an output that appears while it runs. This path requires the
+the original or an output that appears while it runs. The worker returns
+safe categorical errors for an output collision, known
+space or quota errors, or a changed destination. The UI offers a next step
+without displaying private paths or raw diagnostics. This path requires the
 bundled worker and media tools. The native workspace shows bounded, increasing
 progress without exposing media paths or raw diagnostics; it only reports
 completion after validating the published output. The source-engine tests

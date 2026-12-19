@@ -1,4 +1,5 @@
 """Console entry point for the native app's isolated JSONL worker."""
+import errno
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,7 @@ import subprocess
 from threading import Event, Thread
 
 from morgan_media_downloader.backend.worker import main
-from morgan_media_downloader.backend.local_conversion import convert_in_reserved_folder
+from morgan_media_downloader.backend.local_conversion import ReservationChanged, convert_in_reserved_folder
 from morgan_media_downloader.local_converter import ConversionCancelled, InvalidConversionPlan
 from morgan_media_downloader.paths import bundle_root, find_binary
 
@@ -99,6 +100,12 @@ if __name__ == "__main__":
             raise SystemExit(2) from None
         except InvalidConversionPlan:
             raise SystemExit(3) from None
+        except FileExistsError:
+            raise SystemExit(4) from None
+        except ReservationChanged:
+            raise SystemExit(6) from None
+        except OSError as error:
+            raise SystemExit(5 if error.errno in {errno.ENOSPC, errno.EDQUOT} else 1) from None
         except Exception:
             # Paths and media metadata must not spill into captured logs.
             raise SystemExit(1) from None

@@ -4,6 +4,20 @@ import XCTest
 @testable import MediaGrabber
 
 final class NativeLocalConversionTests: XCTestCase {
+    func testWorkerExitStatusesMapToActionableFailures() throws {
+        try NativeLocalConversion.checkWorkerStatus(0)
+        let expected: [(Int32, NativeLocalConversion.Failure)] = [
+            (1, .failed), (3, .incompatiblePreset), (4, .outputAlreadyExists),
+            (5, .storageFull), (6, .destinationChanged), (255, .failed),
+        ]
+        for (status, failure) in expected {
+            XCTAssertThrowsError(try NativeLocalConversion.checkWorkerStatus(status)) {
+                XCTAssertEqual($0 as? NativeLocalConversion.Failure, failure)
+            }
+        }
+        XCTAssertThrowsError(try NativeLocalConversion.checkWorkerStatus(2)) { XCTAssertTrue($0 is CancellationError) }
+    }
+
     func testOutputNamePreservesReadableTitleAndBoundsUnicode() {
         XCTAssertEqual(NativeLocalConversion.outputName(for: URL(fileURLWithPath: "/tmp/Family: 2026.mov")),
                        "Family_ 2026 - Converted.mp4")

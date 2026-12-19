@@ -149,6 +149,12 @@ struct ConversionWorkspace: View {
                 message = "Conversion stopped. The original was kept."
             } catch NativeLocalConversion.Failure.incompatiblePreset {
                 message = "This preset cannot be used with the source or the available codecs. Try QuickTime Compatible. The original was kept."
+            } catch NativeLocalConversion.Failure.outputAlreadyExists {
+                message = "A file with that name appeared in the output folder. It was not overwritten. Start again to create a fresh folder."
+            } catch NativeLocalConversion.Failure.storageFull {
+                message = "There isn’t enough space for the converted copy. Free some space or select another folder. The original was kept."
+            } catch NativeLocalConversion.Failure.destinationChanged {
+                message = "The output folder moved or became unavailable. Reconnect the drive or choose another folder. The original was kept."
             } catch {
                 message = "Conversion couldn’t finish. Check the source, preset, destination, and bundled media tools. The original was kept."
             }

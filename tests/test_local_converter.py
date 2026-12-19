@@ -1,4 +1,5 @@
 import subprocess
+import errno
 import os
 import sys
 from pathlib import Path
@@ -84,6 +85,19 @@ def test_default_output_never_selects_input_and_avoids_existing_file(tmp_path):
     source = tmp_path / "Movie.mp4"; source.write_bytes(b"source")
     first = Path(default_conversion_output(str(source))); first.write_bytes(b"existing")
     assert default_conversion_output(str(source)).endswith("Movie - converted 2.mp4")
+
+
+def test_converter_reports_insufficient_space_before_launch(tmp_path, monkeypatch):
+    source = tmp_path / "input.mp4"
+    source.write_bytes(b"source")
+    monkeypatch.setattr(local_converter, "inspect_media", lambda *args, **kwargs: {"size": 10})
+    monkeypatch.setattr(local_converter, "detect_ffmpeg_encoders", lambda _: {})
+    monkeypatch.setattr(local_converter.shutil, "disk_usage", lambda _: type("Usage", (), {"free": 0})())
+    monkeypatch.setattr(local_converter.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("encoder started"))
+    with pytest.raises(OSError) as failure:
+        convert_local_video(str(source), str(tmp_path / "output.mp4"), ffmpeg="unused")
+    assert failure.value.errno == errno.ENOSPC
+    assert list(tmp_path.iterdir()) == [source]
 
 
 def test_cancellation_reaps_encoder_and_removes_partial_output(tmp_path, monkeypatch):

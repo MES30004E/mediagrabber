@@ -3,7 +3,21 @@ import Foundation
 import MorganBackendClient
 
 enum NativeLocalConversion {
-    enum Failure: Error { case unsupportedWorker, incompatiblePreset, failed }
+    enum Failure: Error {
+        case unsupportedWorker, incompatiblePreset, outputAlreadyExists, storageFull, destinationChanged, failed
+    }
+
+    static func checkWorkerStatus(_ status: Int32) throws {
+        switch status {
+        case 0: return
+        case 2: throw CancellationError()
+        case 3: throw Failure.incompatiblePreset
+        case 4: throw Failure.outputAlreadyExists
+        case 5: throw Failure.storageFull
+        case 6: throw Failure.destinationChanged
+        default: throw Failure.failed
+        }
+    }
 
     static func outputName(for source: URL) -> String {
         let suffix = " - Converted.mp4"
@@ -143,9 +157,7 @@ enum NativeLocalConversion {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             drained.notify(queue: .global(qos: .utility)) { continuation.resume() }
         }
-        if status == 2 { throw CancellationError() }
-        if status == 3 { throw Failure.incompatiblePreset }
-        guard status == 0 else { throw Failure.failed }
+        try checkWorkerStatus(status)
         try destination.validateOutputs([output.path])
         return output
     }

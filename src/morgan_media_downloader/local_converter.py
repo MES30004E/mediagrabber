@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import errno
 import re
 import shutil
 import subprocess
@@ -374,7 +375,8 @@ def convert_local_video(path: str, output_path: str, profile: str | ConversionOp
     required = max(int(details.get("size") or 0), plan.estimated_size or 0)
     try: available = shutil.disk_usage(output.parent).free
     except OSError: available = required
-    if required and available < required: raise OSError("Insufficient disk space for conversion")
+    if required and available < required:
+        raise OSError(errno.ENOSPC, "Insufficient disk space for conversion")
     temporary = output.with_name(f".{output.stem}.convert-{uuid4().hex}{extension}")
     command = _build_command(source, temporary, details, plan, executable)
     if progress: progress({"stage": "Preparing", "progress": 12, "plan": plan.as_dict()})

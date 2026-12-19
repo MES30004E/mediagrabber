@@ -1,4 +1,5 @@
 from pathlib import Path
+import errno
 import os
 import subprocess
 import sys
@@ -73,7 +74,7 @@ def test_native_conversion_does_not_publish_or_clean_up_at_replaced_path(tmp_pat
         (destination / pending.name).write_bytes(b"unrelated")
 
     monkeypatch.setattr(local_conversion, "convert_local_video", convert)
-    with pytest.raises(ValueError, match="reserved output folder changed"):
+    with pytest.raises(local_conversion.ReservationChanged, match="reserved output folder changed"):
         local_conversion.convert_in_reserved_folder(str(source), str(destination), identity.st_dev, identity.st_ino)
     assert list(renamed.iterdir()) == []
     assert [p.read_bytes() for p in destination.iterdir()] == [b"unrelated"]
@@ -143,3 +144,27 @@ def test_native_conversion_rejects_unsupported_options_before_opening_input(opti
 def test_native_conversion_rejects_invalid_output_names_before_opening_input(name):
     with pytest.raises(ValueError, match="Invalid native conversion output name"):
         local_conversion.convert_in_reserved_folder("/original", "/reserved", 1, 1, output_name=name)
+
+
+@pytest.mark.parametrize(("failure", "status"), [
+    ("FileExistsError('/private/output.mp4')", 4),
+    ("OSError(errno.ENOSPC, '/private/output.mp4')", 5),
+    ("OSError(errno.EDQUOT, '/private/output.mp4')", 5),
+    ("local_conversion.ReservationChanged('/private/folder')", 6),
+    ("OSError(errno.EIO, '/private/output.mp4')", 1),
+])
+def test_native_worker_emits_only_safe_failure_status(failure, status):
+    root = Path(__file__).resolve().parents[1]
+    script = f"""
+import errno, runpy, sys
+from morgan_media_downloader.backend import local_conversion
+def fail(*args, **options):
+    raise {failure}
+local_conversion.convert_in_reserved_folder = fail
+sys.argv = ['backend_worker_launcher.py', '--convert-local', '/original', '/reserved', '1', '1']
+runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+    result = subprocess.run([sys.executable, '-c', script], cwd=root, input=b'', capture_output=True,
+                            env={**os.environ, 'PYTHONPATH': str(root / 'src'),
+                                 'MEDIAGRABBER_LOCAL_CONVERSION': '1'}, timeout=10)
+    assert (result.returncode, result.stdout, result.stderr) == (status, b'', b'')
