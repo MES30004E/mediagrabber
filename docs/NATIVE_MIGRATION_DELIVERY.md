@@ -405,8 +405,12 @@ bytes, and reopened as Interrupted; consent and progress presentation checks
 also passed. The signed bundle passed embedded worker startup/shutdown and
 four own-window captures (900×650 and runner-clamped 1180×684). This does not
 test the folder picker/confirmation clicks, real provider downloads or human
-visual review. The hosted Linux Python job also passed; fallback packaging
-was still running at the last check.
+visual review. The same run's hosted Linux job passed 1,227 Python tests and
+10 Companion JavaScript tests. Its fallback job also passed frozen Cocoa
+queue probes at 100, 800, 1,000 and 5,000 items, replacement with the backup
+retained, and a strict-signature archive round trip. The archive reported
+publication not approved; these results apply to `9cf41aa`, not the later
+native journal and branding changes.
 
 Validated platform media keys now cross into native preview as an optional
 field and are retained in the transfer journal. Old messages and records
