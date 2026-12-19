@@ -101,20 +101,35 @@ struct LocalMediaCatalog: Sendable {
     }
 
     struct SearchResult: Sendable {
+        static let pageSize = 200
         let entries: [Entry]
         let byID: [URL: Entry]
+        let positions: [URL: Int]
+
+        var pageCount: Int { (entries.count + Self.pageSize - 1) / Self.pageSize }
+
+        func page(containing id: URL) -> Int? { positions[id].map { $0 / Self.pageSize } }
+
+        func page(_ index: Int) -> ArraySlice<Entry> {
+            guard index >= 0, index < pageCount else { return [] }
+            let start = index * Self.pageSize
+            return entries[start..<min(start + Self.pageSize, entries.count)]
+        }
     }
 
     func search(_ query: String, kind: Kind, order: Order) async throws -> SearchResult {
         let task = Task.detached(priority: .userInitiated) {
             let entries = try matching(query, kind: kind, order: order) { try Task.checkCancellation() }
             var byID: [URL: Entry] = [:]
+            var positions: [URL: Int] = [:]
             byID.reserveCapacity(entries.count)
-            for entry in entries {
+            positions.reserveCapacity(entries.count)
+            for (index, entry) in entries.enumerated() {
                 try Task.checkCancellation()
                 byID[entry.id] = entry
+                positions[entry.id] = index
             }
-            return SearchResult(entries: entries, byID: byID)
+            return SearchResult(entries: entries, byID: byID, positions: positions)
         }
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()

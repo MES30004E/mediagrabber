@@ -106,6 +106,7 @@ struct LocalPlaybackWorkspace: View {
     @State private var filter = LocalMediaCatalog.Kind.all
     @State private var order = LocalMediaCatalog.Order.recent
     @State private var completedSearch: (SearchRequest, LocalMediaCatalog.SearchResult)?
+    @State private var page = 0
     @State private var marked: URL?
     @State private var player = AVPlayer()
     @State private var selected: URL?
@@ -143,7 +144,9 @@ struct LocalPlaybackWorkspace: View {
         let catalog = library.catalog
         let request = SearchRequest(revision: catalog.revision, query: query, filter: filter, order: order)
         let currentSearch = completedSearch.flatMap { $0.0 == request ? $0.1 : nil }
-        let markedEntry = marked.flatMap { currentSearch?.byID[$0] }
+        let markedEntry = marked.flatMap { id in
+            currentSearch?.page(containing: id) == page ? currentSearch?.byID[id] : nil
+        }
         VStack(alignment: .leading, spacing: 12) {
             Text("Library").font(.title2.bold())
             HStack {
@@ -205,7 +208,15 @@ struct LocalPlaybackWorkspace: View {
                         Text("No media matches the current search and filter.")
                             .foregroundColor(.secondary)
                     } else {
-                        Table(currentSearch.entries, selection: $marked) {
+                        if currentSearch.pageCount > 1 {
+                            HStack {
+                                Button("Previous Page") { page -= 1; marked = nil }.disabled(page == 0)
+                                Text("Page \(page + 1) of \(currentSearch.pageCount) · \(currentSearch.entries.count) results")
+                                    .foregroundColor(.secondary)
+                                Button("Next Page") { page += 1; marked = nil }.disabled(page + 1 >= currentSearch.pageCount)
+                            }
+                        }
+                        Table(currentSearch.page(page), selection: $marked) {
                             TableColumn("Name", value: \.title)
                             TableColumn("Type") { Text($0.kind.rawValue) }
                         }
@@ -273,6 +284,7 @@ struct LocalPlaybackWorkspace: View {
                 }
                 let result = try await catalog.search(request.query, kind: request.filter, order: request.order)
                 try Task.checkCancellation()
+                page = marked.flatMap { result.page(containing: $0) } ?? 0
                 completedSearch = (request, result)
             } catch {
                 // A newer query, catalog update, or navigation canceled this search.

@@ -74,6 +74,13 @@ final class LocalMediaCatalogTests: XCTestCase {
         XCTAssertEqual(audio.byID[urls[1]]?.kind, .audio)
         let recent = try await catalog.search("", kind: .all, order: .recent)
         XCTAssertEqual(recent.entries.map(\.id), Array(urls.reversed()))
+        XCTAssertEqual(recent.pageCount, 25)
+        XCTAssertEqual(recent.page(0).count, 200)
+        XCTAssertEqual(recent.page(24).last?.id, urls[0])
+        XCTAssertEqual(recent.page(containing: urls[0]), 24)
+        XCTAssertTrue(recent.page(25).isEmpty)
+        XCTAssertEqual(audio.pageCount, 13)
+        XCTAssertEqual(audio.page(12).count, 100)
     }
 
     func testCancelledSearchDoesNotPublishResultsAndRevisionChangesOnRelink() async throws {

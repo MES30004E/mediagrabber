@@ -957,6 +957,9 @@ switches workspaces, but it won’t start playback in the closed view.
 Library playback stops on a matching unmount. If storage appears at the saved
 location, Library prompts for an explicit Check Again; a mount notification
 alone does not verify the file or resume playback.
+Library renders at most 200 matching rows per page while searching and sorting
+the entire catalog. Previous and Next affect only the table selection; media
+already playing is not interrupted.
 Download shows how many selected items are outside the search, offers a
 one-click way to keep only visible selections, and includes the hidden count
 in batch confirmation before any eligible item starts.
