@@ -314,3 +314,9 @@ or cleanup. The fixture checks completion survives reopening; a separate
 recovery test checks partial files remain untouched. This is not yet a native
 queue store: cross-process arbitration, archive integration, and a user-facing
 recovery view remain open. Hosted Swift verification is pending.
+
+The native sidebar now includes a read-only History view over that isolated
+journal: readable states, output names, search, refresh and explicit empty/error
+states. It does not scan outputs, replay attempts, delete records, or import
+fallback history. The existing synthetic transfer path remains the only
+producer covered so far; user-facing native download admission is still off.

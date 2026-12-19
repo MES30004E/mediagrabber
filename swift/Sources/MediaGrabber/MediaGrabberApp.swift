@@ -4,6 +4,17 @@ import SwiftUI
 @main
 struct MediaGrabberApp: App {
     @StateObject private var library = LibraryStore(file: MediaGrabberApp.libraryFile())
+    @State private var journal = MediaGrabberApp.transferJournal()
+
+    private static func transferJournal() -> TransferJournal? {
+        #if DEBUG
+        if CommandLine.arguments.contains("--native-window-smoke") { return nil }
+        #endif
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return TransferJournal(directory: support.appendingPathComponent("MediaGrabber/TransferJournal-v1", isDirectory: true))
+    }
 
     private static func libraryFile() -> LibraryFile? {
         #if DEBUG
@@ -18,7 +29,7 @@ struct MediaGrabberApp: App {
 
     var body: some Scene {
         WindowGroup("MediaGrabber") {
-            MainWorkspace(service: previewService(), library: library)
+            MainWorkspace(service: previewService(), library: library, journal: journal)
                 #if DEBUG
                 .task { await NativeWindowSmoke.runIfRequested() }
                 #endif
@@ -72,15 +83,17 @@ struct MediaGrabberApp: App {
 private struct MainWorkspace: View {
     let service: PreviewService?
     let library: LibraryStore
+    let journal: TransferJournal?
     @State private var destination: Destination? = .download
 
-    private enum Destination: Hashable { case download, library }
+    private enum Destination: Hashable { case download, library, history }
 
     var body: some View {
         NavigationView {
             List(selection: $destination) {
                 Label("Download", systemImage: "arrow.down.circle").tag(Destination.download)
                 Label("Library", systemImage: "play.rectangle").tag(Destination.library)
+                Label("History", systemImage: "clock").tag(Destination.history)
             }
             .listStyle(.sidebar)
             .frame(minWidth: 150, idealWidth: 165)
@@ -88,13 +101,17 @@ private struct MainWorkspace: View {
             ZStack {
                 // Keep the preview's input and selection while browsing Library.
                 PreviewWorkspace(service: service)
-                    .opacity(destination == .library ? 0 : 1)
-                    .allowsHitTesting(destination != .library)
-                    .accessibilityHidden(destination == .library)
+                    .opacity(destination == .download ? 1 : 0)
+                    .allowsHitTesting(destination == .download)
+                    .accessibilityHidden(destination != .download)
                 if destination == .library {
                     LocalPlaybackWorkspace(library: library)
                 }
+                if destination == .history {
+                    TransferHistoryWorkspace(journal: journal)
+                }
             }
+            .onChange(of: destination) { if $0 == nil { destination = .download } }
             .frame(minWidth: 540, minHeight: 440)
         }
     }

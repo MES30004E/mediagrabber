@@ -3,13 +3,36 @@ import Foundation
 /// Process-owned recovery records, separate from the fallback DB. They describe
 /// observed outcomes, never authorize replay or deletion.
 actor TransferJournal {
-    struct Record: Codable, Equatable {
+    struct Record: Codable, Equatable, Identifiable {
         enum State: String, Codable { case pending, completed, interrupted }
         let id: UUID
         let directory: String
         let started: Date
         var state: State
         var files: [String]
+
+        var statusLabel: String {
+            switch state {
+            case .pending: return "Pending"
+            case .completed: return "Completed"
+            case .interrupted: return "Interrupted"
+            }
+        }
+
+        var outputLabel: String {
+            if let first = files.first { return URL(fileURLWithPath: first).lastPathComponent }
+            return URL(fileURLWithPath: directory).lastPathComponent
+        }
+
+        static func matching(_ records: [Self], query: String) -> [Self] {
+            let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !term.isEmpty else { return records }
+            return records.filter {
+                $0.statusLabel.localizedStandardContains(term) ||
+                $0.directory.localizedStandardContains(term) ||
+                $0.files.contains { $0.localizedStandardContains(term) }
+            }
+        }
     }
 
     enum Failure: Error { case invalidTransition, invalidRecord }
