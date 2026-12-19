@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import SwiftUI
 
-struct LibraryFile {
+struct LibraryFile: Sendable {
     let url: URL
     static let maximumEntries = 10_000
     private static let maximumBytes = 8 * 1024 * 1024
@@ -72,10 +72,11 @@ struct LibraryFile {
 final class LibraryStore: ObservableObject {
     @Published private(set) var catalog = LocalMediaCatalog()
     @Published private(set) var message: String?
+    @Published private(set) var importing = false
     private var writable = true
     private let file: LibraryFile?
 
-    struct ImportResult: Equatable {
+    struct ImportResult: Equatable, Sendable {
         let accepted: [URL]
         let added: Int
         let alreadyListed: Int
@@ -100,16 +101,10 @@ final class LibraryStore: ObservableObject {
     }
 
     func addReporting(_ urls: [URL]) -> ImportResult? {
-        guard writable else { return nil }
+        guard writable, !importing else { return nil }
         if urls.isEmpty { return ImportResult(accepted: [], added: 0, alreadyListed: 0, unsupported: 0) }
         do {
-            let result = try update { next in
-                let count = next.entries.count
-                let accepted = next.add(urls)
-                let added = next.entries.count - count
-                return (ImportResult(accepted: accepted, added: added, alreadyListed: accepted.count - added,
-                                     unsupported: urls.count - accepted.count), added != 0)
-            }
+            let result = try update { next in Self.insert(urls, into: &next) }
             message = nil
             return result
         } catch LibraryFile.InvalidCatalog.busy {
@@ -121,8 +116,46 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// Serialize manual imports with same-process edits. The sidecar lock
+    /// still serializes the reload/replace transaction with other processes.
+    @MainActor
+    func importSelected(_ urls: [URL]) async -> ImportResult? {
+        guard writable, !importing, !Task.isCancelled, !urls.isEmpty else { return nil }
+        importing = true
+        defer { importing = false }
+        let file = self.file
+        let snapshot = catalog
+        do {
+            let (latest, result) = try await Task.detached(priority: .userInitiated) {
+                if let file { return try file.update { next in Self.insert(urls, into: &next) } }
+                var next = snapshot
+                let (result, _) = Self.insert(urls, into: &next)
+                return (next, result)
+            }.value
+            // An accepted filesystem transaction is published even if its
+            // view left the screen while the worker was saving the reference.
+            catalog = latest
+            message = nil
+            return result
+        } catch LibraryFile.InvalidCatalog.busy {
+            message = "The Library is being saved by another MediaGrabber instance. Try again."
+            return nil
+        } catch {
+            message = "The Library couldn’t save these files. The previous list is unchanged."
+            return nil
+        }
+    }
+
+    private static func insert(_ urls: [URL], into catalog: inout LocalMediaCatalog) -> (ImportResult, Bool) {
+        let count = catalog.entries.count
+        let accepted = catalog.add(urls)
+        let added = catalog.entries.count - count
+        return (ImportResult(accepted: accepted, added: added, alreadyListed: accepted.count - added,
+                             unsupported: urls.count - accepted.count), added != 0)
+    }
+
     func replaceReference(_ old: URL, with new: URL) -> Bool {
-        guard writable else { return false }
+        guard writable, !importing else { return false }
         do {
             let replaced = try update { next in
                 let replaced = next.replaceReference(old, with: new)
@@ -146,7 +179,7 @@ final class LibraryStore: ObservableObject {
     /// Remove only the catalog reference; never touch the referenced file.
     @discardableResult
     func removeReference(_ url: URL) -> Bool {
-        guard writable else { return false }
+        guard writable, !importing else { return false }
         do {
             let removed = try update { next in
                 let removed = next.removeReference(url)

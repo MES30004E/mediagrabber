@@ -944,6 +944,9 @@ selected row no longer scans the filtered catalog on each redraw. Synthetic
 establish real-world playback, playlist extraction or long-running memory limits.
 Manual Library batch import reports new references, already listed references,
 and rejected selections without starting playback or scanning for missing files.
+Its catalog reload, sort, and atomic write run off the UI thread, still
+using the cross-process lock. An import already saving can finish if the user
+switches workspaces, but it won’t start playback in the closed view.
 Download shows how many selected items are outside the search, offers a
 one-click way to keep only visible selections, and includes the hidden count
 in batch confirmation before any eligible item starts.

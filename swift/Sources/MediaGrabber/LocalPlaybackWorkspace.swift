@@ -107,6 +107,7 @@ struct LocalPlaybackWorkspace: View {
     @State private var unavailable = false
     @State private var hasPlayerItem = false
     @State private var showingImporter = false
+    @State private var importWork: Task<Void, Never>?
     @State private var scopedURL: URL?
     @State private var tracks: PlaybackTracks?
     @State private var mediaDuration: String?
@@ -137,6 +138,7 @@ struct LocalPlaybackWorkspace: View {
             Text("Library").font(.title2.bold())
             HStack {
                 Button("Add Media…") { showingImporter = true }
+                    .disabled(library.importing)
                 Button("Open Selected") { if let marked { open(marked) } }
                     .disabled(markedEntry == nil)
                 Menu("Library Actions") {
@@ -150,7 +152,7 @@ struct LocalPlaybackWorkspace: View {
                         removalTarget = marked
                         removingReference = marked != nil
                     }
-                    .disabled(markedEntry == nil)
+                    .disabled(markedEntry == nil || library.importing)
                 }
                 .fixedSize()
                 .confirmationDialog("Remove this Library entry?", isPresented: $removingReference,
@@ -176,6 +178,7 @@ struct LocalPlaybackWorkspace: View {
             if let message = library.message {
                 Text(message)
             }
+            if library.importing { ProgressView("Adding Library references…") }
             if !library.catalog.entries.isEmpty {
                 HStack {
                     TextField("Search Library", text: $query)
@@ -230,6 +233,7 @@ struct LocalPlaybackWorkspace: View {
                     HStack {
                         Button("Check Again") { open(selected) }
                         Button("Locate File…") { choosingReplacement = true }
+                            .disabled(library.importing)
                     }
                     .disabled(work != nil)
                 } else {
@@ -269,12 +273,16 @@ struct LocalPlaybackWorkspace: View {
                       allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
-                guard let imported = library.addReporting(urls) else { return }
-                if urls.count == 1, let url = imported.accepted.first {
-                    marked = url
-                    open(url)
-                } else if !urls.isEmpty {
-                    status = "Library import: \(imported.added) added, \(imported.alreadyListed) already listed, \(imported.unsupported) not added."
+                guard importWork == nil else { return }
+                importWork = Task { @MainActor in
+                    defer { importWork = nil }
+                    guard let imported = await library.importSelected(urls), !Task.isCancelled else { return }
+                    if urls.count == 1, let url = imported.accepted.first {
+                        marked = url
+                        open(url)
+                    } else if !urls.isEmpty {
+                        status = "Library import: \(imported.added) added, \(imported.alreadyListed) already listed, \(imported.unsupported) not added."
+                    }
                 }
             case .failure:
                 status = "The selected media couldn’t be imported."
@@ -315,7 +323,10 @@ struct LocalPlaybackWorkspace: View {
             }
             #endif
         }
-        .onDisappear(perform: clear)
+        .onDisappear {
+            importWork?.cancel()
+            clear()
+        }
     }
 
     private func open(_ url: URL) {

@@ -3,6 +3,22 @@ import XCTest
 @testable import MediaGrabber
 
 final class LibraryStoreTests: XCTestCase {
+    @MainActor
+    func testLargeManualImportMergesTheLatestSavedCatalogWithoutTouchingMedia() async throws {
+        let file = try fixture()
+        let store = LibraryStore(file: file)
+        let second = LibraryStore(file: file)
+        let alreadySaved = URL(fileURLWithPath: "/unmounted-fixture/existing.wav")
+        XCTAssertEqual(second.add([alreadySaved]), [alreadySaved])
+        let batch = (0..<5_000).map { URL(fileURLWithPath: "/unmounted-fixture/clip \($0).mp4") }
+        let imported = await store.importSelected(batch + [alreadySaved])
+        XCTAssertEqual(imported?.added, batch.count)
+        XCTAssertEqual(imported?.alreadyListed, 1)
+        XCTAssertFalse(store.importing)
+        XCTAssertEqual(store.catalog.entries.map(\.id), [alreadySaved] + batch)
+        XCTAssertEqual(try file.load().entries.map(\.id), [alreadySaved] + batch)
+    }
+
     func testBatchImportCountsOnlyNewReferencesAndPreservesTheSavedOrder() throws {
         let file = try fixture()
         let store = LibraryStore(file: file)
