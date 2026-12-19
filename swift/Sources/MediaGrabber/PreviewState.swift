@@ -69,6 +69,25 @@ struct PreviewState {
         selected.formUnion(defaultSelection)
     }
 
+    func matchingRows(_ query: String) -> [PreviewRow] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return tableRows }
+        return tableRows.filter {
+            $0.item.title.localizedStandardContains(term) ||
+            $0.item.uploader.localizedStandardContains(term) ||
+            $0.item.source.localizedStandardContains(term) ||
+            $0.item.collectionTitle.localizedStandardContains(term)
+        }
+    }
+
+    /// Table bindings report selections only for visible rows. Keep selections
+    /// made in a different search and never accept a hidden ID from the table.
+    mutating func selectVisible(_ ids: Set<UUID>, visible: Set<UUID>) {
+        guard stage == .ready else { return }
+        selected.subtract(visible)
+        selected.formUnion(ids.intersection(visible).intersection(seen))
+    }
+
     func item(withID id: UUID) -> MediaItem? {
         tableRows.first(where: { $0.id == id })?.item
     }

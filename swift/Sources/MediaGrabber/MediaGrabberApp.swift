@@ -154,6 +154,9 @@ private struct PreviewWorkspace: View {
     let journal: TransferJournal?
     @State private var input = ""
     @State private var preview = PreviewState()
+    @State private var previewQuery = ""
+    @State private var filteredRows: [PreviewRow] = []
+    @State private var filteredIDs: Set<UUID> = []
     @State private var work: Task<Void, Never>?
     @State private var status = "Paste links or search terms to review available media."
     @State private var review: AsyncStream<TransferIntent>.Continuation?
@@ -175,6 +178,9 @@ private struct PreviewWorkspace: View {
     }
 
     var body: some View {
+        let isFiltered = !previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let results = isFiltered ? filteredRows : preview.tableRows
+        let visibleIDs = filteredIDs
         Group {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Download").font(.title2.bold())
@@ -221,30 +227,49 @@ private struct PreviewWorkspace: View {
                         Text("Select the matches you want to keep. Match scores are estimates.")
                             .foregroundColor(.secondary)
                     }
-                    Table(preview.tableRows, selection: Binding(
-                        get: { preview.selected }, set: { preview.select($0); forceCandidate = nil }
-                    )) {
-                        TableColumn("Title", value: \.item.title)
-                        TableColumn("Uploader", value: \.item.uploader)
-                        TableColumn("Source", value: \.item.source)
-                        TableColumn("Match") { row in
-                            Text(row.matchLabel)
+                    TextField("Search results", text: $previewQuery)
+                        .accessibilityLabel("Search analysis results")
+                        .disabled(transferring)
+                    if results.isEmpty {
+                        Text("No results match this search.").foregroundColor(.secondary)
+                        Spacer()
+                    } else {
+                        Table(results, selection: Binding(
+                            get: { isFiltered ? preview.selected.intersection(visibleIDs) : preview.selected },
+                            set: {
+                                if isFiltered { preview.selectVisible($0, visible: visibleIDs) }
+                                else { preview.select($0) }
+                                forceCandidate = nil
+                            }
+                        )) {
+                            TableColumn("Title", value: \.item.title)
+                            TableColumn("Uploader", value: \.item.uploader)
+                            TableColumn("Source", value: \.item.source)
+                            TableColumn("Match") { row in
+                                Text(row.matchLabel)
+                            }
                         }
+                        .disabled(transferring)
                     }
-                    .disabled(transferring)
                     HStack {
                         Button(preview.requiresMatchReview ? "Select Non-Matches" : "Select All") {
                             preview.selectAll(); forceCandidate = nil
                         }
                         Button("Select None") { preview.select([]); forceCandidate = nil }
                         Spacer()
-                        Text("\(preview.selected.count) selected")
+                        if isFiltered {
+                            Text("\(results.count) shown · \(preview.selected.count) selected total")
+                        } else {
+                            Text("\(preview.selected.count) selected")
+                        }
                     }
                     .disabled(transferring)
                     if review != nil {
                         Button("Choose Download Folder…") { pickingFolder = true }
-                            .disabled(preview.selected.count != 1 || transferring)
-                        if let candidate = forceCandidate, preview.selected == [candidate.source] {
+                            .disabled(preview.selected.count != 1 || transferring ||
+                                      (isFiltered && preview.selected.isDisjoint(with: visibleIDs)))
+                        if let candidate = forceCandidate, preview.selected == [candidate.source],
+                           !isFiltered || visibleIDs.contains(candidate.source) {
                             Button("Force Re-download…") {
                                 var intent = candidate
                                 intent.force = true
@@ -266,6 +291,7 @@ private struct PreviewWorkspace: View {
             switch result {
             case .success(let parent):
                 guard preview.selected.count == 1, let id = preview.selected.first,
+                      previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || filteredIDs.contains(id),
                       let item = preview.item(withID: id) else { return }
                 proposed = TransferIntent(source: id, name: item.title, parent: parent)
                 confirming = true
@@ -275,7 +301,9 @@ private struct PreviewWorkspace: View {
         .confirmationDialog("Download this reviewed item?", isPresented: $confirming, titleVisibility: .visible,
                             presenting: proposed) { intent in
             Button(intent.force ? "Force Re-download" : "Download One Item") {
-                guard let review, preview.selected == [intent.source] else { return }
+                guard let review, preview.selected == [intent.source],
+                      previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                        filteredIDs.contains(intent.source) else { return }
                 transferring = true
                 review.yield(intent)
             }
@@ -284,7 +312,19 @@ private struct PreviewWorkspace: View {
             Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path).")
         }
         .onAppear { inputFocused = true }
+        .onChange(of: previewQuery) { _ in updatePreviewFilter() }
+        .onChange(of: preview.completedRequestID) { _ in updatePreviewFilter() }
         .onDisappear { work?.cancel() }
+    }
+
+    private func updatePreviewFilter() {
+        guard !previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            filteredRows = []
+            filteredIDs = []
+            return
+        }
+        filteredRows = preview.matchingRows(previewQuery)
+        filteredIDs = Set(filteredRows.map(\.id))
     }
 
     private func analyse() {
@@ -292,6 +332,7 @@ private struct PreviewWorkspace: View {
         let inputs = PreviewState.inputs(from: input)
         guard !inputs.isEmpty else { return }
         preview = PreviewState()
+        previewQuery = ""
         status = "Analysing…"
         work = Task { @MainActor in
             defer {

@@ -204,9 +204,27 @@ final class PreviewTests: XCTestCase {
         XCTAssertFalse(state.selected.contains(ids[5]))
     }
 
-    private func item(_ id: UUID, source: UUID, origin: String, confidence: Double? = nil) throws -> BackendMessage {
+    func testFilteredSelectionPreservesHiddenChoicesAndRejectsInjectedIDs() throws {
+        let request = UUID(), first = UUID(), second = UUID(), match = UUID()
+        var state = PreviewState()
+        state.begin(request)
+        state.accept(try item(request, source: first, origin: "https://example.test/a", title: "Alpha"))
+        state.accept(try item(request, source: second, origin: "https://example.test/b", title: "Bravo"))
+        state.accept(try item(request, source: match, origin: "https://open.spotify.com/track/example", title: "Bravo match"))
+        state.accept(try completion(request, count: 3))
+        let visible = Set(state.matchingRows(" bravo ").map(\.id))
+        XCTAssertEqual(visible, [second, match])
+        state.selectVisible([match, UUID()], visible: visible)
+        XCTAssertEqual(state.selected, [first, match])
+        state.selectVisible([], visible: visible)
+        XCTAssertEqual(state.selected, [first])
+        XCTAssertEqual(state.matchingRows("youtube").map(\.id), [first, second, match])
+    }
+
+    private func item(_ id: UUID, source: UUID, origin: String, confidence: Double? = nil,
+                      title: String = "Synthetic match") throws -> BackendMessage {
         let fields: [String: Any] = [
-            "source_id": source.uuidString, "title": "Synthetic match", "uploader": "",
+            "source_id": source.uuidString, "title": title, "uploader": "",
             "display_url": "https://youtube.test/watch", "original_display_url": origin,
             "source": "Youtube", "collection_title": "", "collection_type": "",
             "confidence": confidence.map { $0 as Any } ?? NSNull(),

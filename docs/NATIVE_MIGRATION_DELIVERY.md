@@ -480,6 +480,10 @@ events arrive. Changing selection or updating progress no longer rebuilds the
 entire row array. A synthetic 5,000-row state regression checks ordering and
 that Select Non-Matches never silently selects Spotify candidates. This is
 not a 5,000-row hosted UI benchmark or batch transfer qualification.
+Native analysis review also searches title, uploader, source and collection.
+The filtered table preserves selections outside the current search and shows
+both the visible result count and total selection count. A hidden-only
+selection cannot start a single-item transfer.
 
 The fallback window, About menu, diagnostics, bundle display metadata and
 Chrome Companion interface now use MediaGrabber branding. The current
