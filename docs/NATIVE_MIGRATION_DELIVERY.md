@@ -511,6 +511,8 @@ at 1180×684 on that runner; the smaller one rendered at 900×650. The next
 smoke revision populates the isolated Library from a generated one-second
 PCM file and requires AVFoundation to accept it before capturing. It still
 does not prove transport controls, audio output, or human visual quality.
+Linux passed 1,235 Python tests and 10 Companion tests on the same commit;
+the fallback packaging job started and is not yet qualified on this tip.
 
 Native History can filter attempt state independently from text search.
 An explicit **Check Files** action probes only the selected completed attempt
@@ -523,4 +525,7 @@ The signed preview smoke also seeds two real native journal entries under
 its disposable state: one completed generated PCM file and one interrupted
 attempt with a preserved partial. It checks the completed file and the
 reopened journal before navigating to History. This does not touch the
-installed app's state or exercise a real download.
+installed app's state or exercise a real download. The generated PCM check
+also starts muted AVPlayer playback, observes advancing media time, then
+pauses and verifies a seek to a known timestamp. It does not qualify the
+transport UI, audible output, or other media formats.

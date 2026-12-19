@@ -26,6 +26,44 @@ enum LocalPlayback {
         try Task.checkCancellation()
         return asset
     }
+
+    /// Exercise actual decode/seek state without sending audio to the host.
+    /// Used by the isolated app smoke, not by ordinary playback.
+    #if DEBUG
+    @MainActor
+    static func verifyMutedPlayback(_ asset: AVURLAsset) async throws {
+        let item = AVPlayerItem(asset: asset)
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        defer {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+        }
+        player.play()
+        for _ in 0..<60 {
+            if item.status == .failed { throw Failure.unsupported }
+            let elapsed = player.currentTime().seconds
+            if item.status == .readyToPlay && elapsed.isFinite && elapsed >= 0.05 {
+                player.pause()
+                break
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard item.status == .readyToPlay, player.currentTime().seconds >= 0.05 else {
+            throw Failure.unsupported
+        }
+        let target = CMTime(seconds: 0.5, preferredTimescale: 600)
+        let finished: Bool = await withCheckedContinuation { continuation in
+            player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) {
+                continuation.resume(returning: $0)
+            }
+        }
+        try Task.checkCancellation()
+        guard finished, abs(player.currentTime().seconds - target.seconds) < 0.1 else {
+            throw Failure.unsupported
+        }
+    }
+    #endif
 }
 
 struct LocalPlaybackWorkspace: View {

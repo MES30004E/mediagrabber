@@ -32,8 +32,13 @@ enum NativeWindowSmoke {
             guard let state = fixtureDirectory() else { throw Failure.worker }
             try await verifyBundledWorker(state: state)
             guard let fixture = fixtureURL() else { throw Failure.library }
-            _ = try await LocalPlayback.asset(at: fixture)
-            print("NATIVE_LIBRARY synthetic PCM is playable")
+            do {
+                let asset = try await LocalPlayback.asset(at: fixture)
+                try await LocalPlayback.verifyMutedPlayback(asset)
+                print("NATIVE_LIBRARY synthetic PCM playback and seek passed (muted)")
+            } catch {
+                throw Failure.library
+            }
             guard let journal else { throw Failure.history }
             try await seedHistory(journal, beside: fixture)
             for (appearanceName, label) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
