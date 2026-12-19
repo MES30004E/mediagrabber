@@ -5,6 +5,7 @@ struct TransferHistoryWorkspace: View {
     let journal: TransferJournal?
     @ObservedObject var library: LibraryStore
     @State private var records: [TransferJournal.Record] = []
+    @State private var unreadableCount = 0
     @State private var query = ""
     @State private var status = Status.loading
     @State private var selection: UUID?
@@ -53,8 +54,13 @@ struct TransferHistoryWorkspace: View {
             case .failed:
                 Text("Transfer records couldn’t be read. No records or downloaded files were changed.")
             case .ready:
+                if unreadableCount > 0 {
+                    Text("\(unreadableCount) transfer records couldn’t be read and were left unchanged.")
+                        .foregroundColor(.secondary)
+                }
                 if records.isEmpty {
-                    Text("No native transfer attempts yet.").foregroundColor(.secondary)
+                    Text(unreadableCount > 0 ? "No readable transfer attempts." : "No native transfer attempts yet.")
+                        .foregroundColor(.secondary)
                 } else {
                     HStack {
                         TextField("Search History", text: $query)
@@ -178,9 +184,10 @@ struct TransferHistoryWorkspace: View {
         status = .loading
         fileCheck = nil
         do {
-            let snapshot = try await journal?.recover() ?? []
+            let snapshot = try await journal?.historySnapshot()
             try Task.checkCancellation()
-            records = snapshot
+            records = snapshot?.records ?? []
+            unreadableCount = snapshot?.unreadableCount ?? 0
             status = .ready
         } catch {
             if !Task.isCancelled { status = .failed }

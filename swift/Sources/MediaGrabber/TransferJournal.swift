@@ -57,6 +57,10 @@ actor TransferJournal {
         let status: TransferDestination.ArchiveEvidence
         let verifiedURLs: [URL]
     }
+    struct HistorySnapshot: Sendable {
+        let records: [Record]
+        let unreadableCount: Int
+    }
     enum Admission: Equatable, Sendable { case new, missing, existing, storageUnavailable, needsVerification, active, forced }
     enum Preparation: Sendable {
         case held(Admission)
@@ -85,7 +89,9 @@ actor TransferJournal {
         try Task.checkCancellation()
         guard let key = Self.reviewedMediaIdentity(mediaIdentity) else { return .new }
         if owned.values.contains(where: { $0.mediaIdentity == key }) { return .active }
-        let locations = try recover().filter { $0.mediaIdentity == key && $0.state == .completed }
+        let snapshot = try historySnapshot()
+        guard snapshot.unreadableCount == 0 else { return .needsVerification }
+        let locations = snapshot.records.filter { $0.mediaIdentity == key && $0.state == .completed }
         guard !locations.isEmpty else { return .new }
         var sawUnavailable = false
         // Cap volume and hash probes per review; this journal is not the
@@ -236,33 +242,53 @@ actor TransferJournal {
     }
 
     func recover() throws -> [Record] {
+        let snapshot = try historySnapshot()
+        // A damaged record may conceal an existing download. Admission must
+        // not treat a partial snapshot as an empty or complete archive.
+        guard snapshot.unreadableCount == 0 else { throw Failure.invalidRecord }
+        return snapshot.records
+    }
+
+    func historySnapshot() throws -> HistorySnapshot {
         let candidates: [URL]
         do {
             candidates = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
-            return []
+            return HistorySnapshot(records: [], unreadableCount: 0)
         }
-        return try candidates.compactMap { path in
+        var records: [Record] = []
+        var unreadable = 0
+        for path in candidates {
+            try Task.checkCancellation()
             guard path.pathExtension == "json", let id = UUID(uuidString: path.deletingPathExtension().lastPathComponent) else {
-                return nil
+                continue
             }
-            // Only accept the journal's canonical record leaf name. This
-            // keeps recovery and direct lookup on the same namespace.
-            guard path.lastPathComponent == url(id).lastPathComponent else { throw Failure.invalidRecord }
-            var record = try readRecord(id)
-            if record.state == .pending && owned[id] == nil {
-                if record.usesLease != true {
-                    record.state = .interrupted
-                } else if let lease = try claimLease(id: id, identity: nil, create: false) {
-                    // Completion may have replaced the snapshot before the
-                    // writing owner released the lock. Re-read under the lease.
-                    defer { withExtendedLifetime(lease) {} }
-                    record = try readRecord(id)
-                    if record.state == .pending { record.state = .interrupted }
-                }
+            do {
+                guard path.lastPathComponent == url(id).lastPathComponent else { throw Failure.invalidRecord }
+                records.append(try recoverRecord(id))
+            } catch {
+                unreadable += 1
             }
-            return record
-        }.sorted { $0.started > $1.started }
+        }
+        return HistorySnapshot(records: records.sorted {
+            if $0.started == $1.started { return $0.id.uuidString < $1.id.uuidString }
+            return $0.started > $1.started
+        }, unreadableCount: unreadable)
+    }
+
+    private func recoverRecord(_ id: UUID) throws -> Record {
+        var record = try readRecord(id)
+        guard record.state == .pending && owned[id] == nil else { return record }
+        if record.usesLease != true {
+            record.state = .interrupted
+        } else if let lease = try claimLease(id: id, identity: nil, create: false) {
+            // Completion may have replaced the snapshot before the owner
+            // released the lock. Re-read under the lease.
+            defer { withExtendedLifetime(lease) {} }
+            record = try readRecord(id)
+            if record.state == .pending { record.state = .interrupted }
+        }
+        return record
     }
 
     private func readRecord(_ id: UUID) throws -> Record {

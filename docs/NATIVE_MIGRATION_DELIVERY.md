@@ -542,3 +542,8 @@ preserve each other's imports and stale relinks fail instead of reverting
 the latest location. The catalog schema is unchanged. Invalid files and
 leaf symlinks are refused without overwriting them; no legacy writer or
 cross-process live view refresh is implied.
+
+History can now display readable records when another record is damaged or
+unreadable. It reports the count and leaves the affected records untouched.
+Duplicate admission still requires a complete journal snapshot, so an
+unreadable record cannot silently authorize a new download.

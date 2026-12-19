@@ -105,6 +105,11 @@ final class TransferJournalTests: XCTestCase {
         try invalid.write(to: unrelated)
         try await reopened.relink(id, to: moved, volumeAt: available)
         XCTAssertEqual(try Data(contentsOf: unrelated), invalid)
+        let snapshot = try await reopened.historySnapshot()
+        XCTAssertEqual(snapshot.records.map(\.id), [id])
+        XCTAssertEqual(snapshot.unreadableCount, 1)
+        let held = try await reopened.admission(for: key, force: true, volumeAt: available)
+        XCTAssertEqual(held, .needsVerification, "A partial display snapshot must not authorize duplicate admission")
     }
 
     func testAdmissionRechecksContentAndVolumeBeforeSkippingOrAllowingDownload() async throws {
