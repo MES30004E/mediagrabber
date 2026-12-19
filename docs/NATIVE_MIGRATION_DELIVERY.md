@@ -507,3 +507,10 @@ at 1180×684 on that runner; the smaller one rendered at 900×650. The next
 smoke revision populates the isolated Library from a generated one-second
 PCM file and requires AVFoundation to accept it before capturing. It still
 does not prove transport controls, audio output, or human visual quality.
+
+Native History can filter attempt state independently from text search.
+An explicit **Check Files** action probes only the selected completed attempt
+and distinguishes verified files, missing files and unavailable storage.
+It does not trigger a download, scan the volume, or change the attempt's
+historical completion status. Reads use the same bounded evidence checks as
+admission and are not run automatically for every row.

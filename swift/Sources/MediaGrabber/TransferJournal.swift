@@ -40,14 +40,14 @@ actor TransferJournal {
             return URL(fileURLWithPath: directory).lastPathComponent
         }
 
-        static func matching(_ records: [Self], query: String) -> [Self] {
+        static func matching(_ records: [Self], query: String, state: State? = nil) -> [Self] {
             let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !term.isEmpty else { return records }
             return records.filter {
-                $0.statusLabel.localizedStandardContains(term) ||
-                $0.directory.localizedStandardContains(term) ||
-                $0.files.contains { $0.localizedStandardContains(term) } ||
-                $0.relink?.file.path.localizedStandardContains(term) == true
+                (state == nil || $0.state == state) &&
+                (term.isEmpty || $0.statusLabel.localizedStandardContains(term) ||
+                 $0.directory.localizedStandardContains(term) ||
+                 $0.files.contains { $0.localizedStandardContains(term) } ||
+                 $0.relink?.file.path.localizedStandardContains(term) == true)
             }
         }
     }
@@ -89,20 +89,7 @@ actor TransferJournal {
         var sawUnverified = locations.count > 4
         for record in locations.prefix(4) {
             try Task.checkCancellation()
-            if let relink = record.relink, record.canRelink, let original = record.fileEvidence?.first,
-               original.size == relink.file.size, original.sha256 == relink.file.sha256 {
-                let folder = URL(fileURLWithPath: relink.file.path).deletingLastPathComponent().path
-                switch TransferDestination.recheckArchive(directory: folder, volumeID: relink.volumeID,
-                    files: [relink.file.path], evidence: [relink.file], volumeAt: volumeAt) {
-                case .verified: return force ? .forced : .existing
-                case .unavailable: sawUnavailable = true
-                case .unverified: sawUnverified = true
-                case .missing: break
-                }
-            }
-            guard let volumeID = record.volumeID else { sawUnverified = true; continue }
-            switch TransferDestination.recheckArchive(directory: record.directory,
-                volumeID: volumeID, files: record.files, evidence: record.fileEvidence, volumeAt: volumeAt) {
+            switch Self.fileStatus(of: record, volumeAt: volumeAt) {
             case .verified: return force ? .forced : .existing
             case .unavailable: sawUnavailable = true
             case .unverified: sawUnverified = true
@@ -132,6 +119,35 @@ actor TransferJournal {
         try Task.checkCancellation()
         record.relink = .init(volumeID: volume, file: evidence)
         try JSONEncoder().encode(record).write(to: url(id), options: .atomic)
+    }
+
+    func checkCompletedFiles(
+        _ id: UUID, volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
+    ) throws -> TransferDestination.ArchiveEvidence {
+        try Task.checkCancellation()
+        let record = try readRecord(id)
+        guard record.state == .completed else { throw Failure.invalidTransition }
+        return Self.fileStatus(of: record, volumeAt: volumeAt)
+    }
+
+    private static func fileStatus(
+        of record: Record, volumeAt: @escaping @Sendable (URL) -> UUID?
+    ) -> TransferDestination.ArchiveEvidence {
+        var linked: TransferDestination.ArchiveEvidence?
+        if let relink = record.relink, record.canRelink, let original = record.fileEvidence?.first,
+           original.size == relink.file.size, original.sha256 == relink.file.sha256 {
+            let folder = URL(fileURLWithPath: relink.file.path).deletingLastPathComponent().path
+            linked = TransferDestination.recheckArchive(directory: folder, volumeID: relink.volumeID,
+                files: [relink.file.path], evidence: [relink.file], volumeAt: volumeAt)
+            if linked == .verified { return .verified }
+        }
+        let original = record.volumeID.map {
+            TransferDestination.recheckArchive(directory: record.directory, volumeID: $0, files: record.files,
+                evidence: record.fileEvidence, volumeAt: volumeAt)
+        } ?? .unverified
+        if original == .verified { return .verified }
+        if original == .unavailable || linked == .unavailable { return .unavailable }
+        return original == .missing && (linked == nil || linked == .missing) ? .missing : .unverified
     }
 
     /// Keep the archive decision, reservation and ownership claim in one actor

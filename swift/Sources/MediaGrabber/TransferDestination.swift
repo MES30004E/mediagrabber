@@ -21,7 +21,7 @@ struct TransferDestination: Sendable {
     private let volumeAt: @Sendable (URL) -> UUID?
 
     enum Failure: Error { case invalidParent, storageUnavailable, reservationFailed, replaced, notEmpty, outsideReservation }
-    enum ArchiveEvidence: Equatable { case verified, missing, unavailable, unverified }
+    enum ArchiveEvidence: Equatable, Sendable { case verified, missing, unavailable, unverified }
 
     static func writableLocalVolume(_ path: URL) -> UUID? {
         // Fresh URL instance avoids reusing resource metadata cached by the picker.

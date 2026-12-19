@@ -88,6 +88,8 @@ final class TransferJournalTests: XCTestCase {
         })
         XCTAssertEqual(existing, .existing)
         XCTAssertEqual(offline, .storageUnavailable)
+        let verified = try await reopened.checkCompletedFiles(id, volumeAt: available)
+        XCTAssertEqual(verified, .verified)
 
         // A broken unrelated record must not block an explicit relink or
         // let the relink write over that unrelated record.
@@ -130,6 +132,10 @@ final class TransferJournalTests: XCTestCase {
         let disconnected = try await reopened.admission(for: key, force: true, volumeAt: { _ in nil })
         XCTAssertEqual(missing, .missing)
         XCTAssertEqual(disconnected, .storageUnavailable)
+        let checkedMissing = try await reopened.checkCompletedFiles(id, volumeAt: available)
+        let checkedOffline = try await reopened.checkCompletedFiles(id, volumeAt: { _ in nil })
+        XCTAssertEqual(checkedMissing, .missing)
+        XCTAssertEqual(checkedOffline, .unavailable)
         try FileManager.default.removeItem(at: destination.directory)
         let missingFolder = try await reopened.admission(for: key, force: false, volumeAt: available)
         XCTAssertEqual(missingFolder, .missing)
@@ -167,6 +173,8 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertEqual(TransferJournal.Record.matching([complete, interrupted], query: " INTERRUPTED "), [interrupted])
         XCTAssertEqual(TransferJournal.Record.matching([complete, interrupted], query: "film"), [complete])
         XCTAssertEqual(TransferJournal.Record.matching([complete, interrupted], query: " "), [complete, interrupted])
+        XCTAssertEqual(TransferJournal.Record.matching([complete, interrupted], query: "", state: .interrupted), [interrupted])
+        XCTAssertTrue(TransferJournal.Record.matching([complete, interrupted], query: "film", state: .interrupted).isEmpty)
     }
 
     func testRecoveredTransferStaysPendingUntilOwnerReleasesLease() async throws {
