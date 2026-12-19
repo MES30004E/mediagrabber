@@ -12,6 +12,7 @@ actor TransferJournal {
         var mediaIdentity: String? = nil
         var state: State
         var files: [String]
+        var fileEvidence: [TransferDestination.FileEvidence]? = nil
 
         var statusLabel: String {
             switch state {
@@ -66,12 +67,16 @@ actor TransferJournal {
         owned.removeValue(forKey: id)
     }
 
-    func complete(_ id: UUID, files: [String]) throws {
+    func complete(_ id: UUID, files: [String], fileEvidence: [TransferDestination.FileEvidence]?) throws {
         guard var record = owned[id], record.state == .pending, !files.isEmpty else {
             throw Failure.invalidTransition
         }
+        guard fileEvidence == nil || fileEvidence?.map(\.path) == files else {
+            throw Failure.invalidRecord
+        }
         record.state = .completed
         record.files = files
+        record.fileEvidence = fileEvidence
         try JSONEncoder().encode(record).write(to: url(id), options: .atomic)
         owned.removeValue(forKey: id)
     }

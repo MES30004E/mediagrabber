@@ -3,6 +3,28 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testCompletionEvidencePersistsAndOldRecordsDecodeWithoutIt() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let destination = try TransferDestination.reserve(in: root)
+        let file = destination.directory.appendingPathComponent("movie.mp4")
+        try Data([1, 2, 3]).write(to: file)
+        let path = root.appendingPathComponent("journal")
+        let journal = TransferJournal(directory: path)
+        let id = try await journal.begin(destination: destination, mediaIdentity: "v1:youtube:abcdefghijk")
+        let evidence = try XCTUnwrap(destination.captureEvidence(for: [file.path]))
+        try await journal.complete(id, files: [file.path], fileEvidence: evidence)
+        let recovered = try await TransferJournal(directory: path).recover()
+        XCTAssertEqual(recovered.first?.state, .completed)
+        XCTAssertEqual(recovered.first?.fileEvidence, evidence)
+        let legacy = TransferJournal.Record(id: id, directory: destination.directory.path, started: Date(),
+                                            state: .completed, files: [file.path])
+        let bytes = try JSONEncoder().encode(legacy)
+        XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains("fileEvidence"))
+        XCTAssertNil(try JSONDecoder().decode(TransferJournal.Record.self, from: bytes).fileEvidence)
+    }
+
     func testRecoverySearchUsesReadableStatusesAndOutputPaths() {
         let complete = TransferJournal.Record(id: UUID(), directory: "/fixture/attempt",
             started: Date(), state: .completed, files: ["/fixture/attempt/short film.mp4"])

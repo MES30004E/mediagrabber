@@ -36,6 +36,8 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(recovered.map(\.state), [.completed])
         XCTAssertEqual(recovered.first?.files, [expected.path])
         XCTAssertEqual(recovered.first?.mediaIdentity, "v1:youtube:AbCdEF123_-")
+        XCTAssertEqual(recovered.first?.fileEvidence, [.init(path: expected.path, size: 18,
+            sha256: "58ef2f611076515f93449205283defa086277bd1d3ec3555bdb23cecd06513ee")])
     }
 
     func testCancelReviewedTransferRetainsPartialAndRecoversInterrupted() async throws {

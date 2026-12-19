@@ -52,6 +52,24 @@ final class TransferDestinationTests: XCTestCase {
         try FileManager.default.moveItem(at: attempt.directory, to: root.appendingPathComponent("original"))
         try FileManager.default.createDirectory(at: attempt.directory, withIntermediateDirectories: false)
         XCTAssertThrowsError(try attempt.validateEmpty())
+        XCTAssertNil(attempt.captureEvidence(for: [attempt.directory.appendingPathComponent("file").path]))
+    }
+
+    func testEvidenceReadsOwnedBytesAndRefusesOutOfBudgetOrAliasedPaths() throws {
+        let root = try parent()
+        let attempt = try TransferDestination.reserve(in: root)
+        let inside = attempt.directory.appendingPathComponent("inside.mp4")
+        try Data("abc".utf8).write(to: inside)
+        let evidence = try XCTUnwrap(attempt.captureEvidence(for: [inside.path], byteBudget: 3))
+        XCTAssertEqual(evidence, [.init(path: inside.path, size: 3,
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")])
+        XCTAssertNil(attempt.captureEvidence(for: [inside.path], byteBudget: 2))
+        let link = attempt.directory.appendingPathComponent("alias.mp4")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: inside)
+        XCTAssertNil(attempt.captureEvidence(for: [link.path]))
+        XCTAssertNil(attempt.captureEvidence(for: [inside.path, inside.path]))
+        XCTAssertNil(attempt.captureEvidence(for: [root.appendingPathComponent("inside.mp4").path]))
+        XCTAssertEqual(try Data(contentsOf: inside), Data("abc".utf8))
     }
 
     func testRenamedParentDoesNotLetReplacementDirectoryInheritReservation() throws {

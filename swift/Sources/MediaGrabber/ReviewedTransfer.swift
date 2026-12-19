@@ -23,9 +23,13 @@ enum ReviewedTransfer {
         do {
             try Task.checkCancellation()
             let result = try await submit(sourceID: sourceID, preview: preview, owner: owner,
-                                    destination: destination, journal: journal, record: record,
+                                    destination: destination,
                                     stop: stop, timeoutNanoseconds: timeoutNanoseconds, progress: progress)
             await stop?.finish()
+            try destination.validateOutputs(result.finalFiles)
+            let evidence = identity == nil ? nil : destination.captureEvidence(for: result.finalFiles)
+            try destination.validateOutputs(result.finalFiles)
+            try await journal.complete(record, files: result.finalFiles, fileEvidence: evidence)
             return result
         } catch {
             await stop?.finish()
@@ -36,7 +40,7 @@ enum ReviewedTransfer {
 
     private static func submit(
         sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
-        destination: TransferDestination, journal: TransferJournal, record: UUID,
+        destination: TransferDestination,
         stop: TransferStop?,
         timeoutNanoseconds: UInt64,
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void
@@ -89,8 +93,6 @@ enum ReviewedTransfer {
             for try await result in group {
                 if let result { finished = result } else { acknowledged = true }
                 if acknowledged, let finished {
-                    try destination.validateOutputs(finished.finalFiles)
-                    try await journal.complete(record, files: finished.finalFiles)
                     group.cancelAll()
                     return finished
                 }

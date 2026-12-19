@@ -405,7 +405,8 @@ bytes, and reopened as Interrupted; consent and progress presentation checks
 also passed. The signed bundle passed embedded worker startup/shutdown and
 four own-window captures (900×650 and runner-clamped 1180×684). This does not
 test the folder picker/confirmation clicks, real provider downloads or human
-visual review. Linux was still running at the last check.
+visual review. The hosted Linux Python job also passed; fallback packaging
+was still running at the last check.
 
 Validated platform media keys now cross into native preview as an optional
 field and are retained in the transfer journal. Old messages and records
@@ -414,3 +415,14 @@ key must match full extraction and any metadata-refresh retry; a divergent or
 unproven key fails before transfer. No raw URL or arbitrary extractor value is
 used as archive identity. This is not duplicate suppression yet: verified
 artifact and storage evidence still has to drive admission.
+
+The native journal now optionally retains a byte size and SHA-256 for each
+owned final output of an identified transfer. Capture opens files read-only
+relative to the reserved directory, rejects symlinks, and checks the file
+identity and timestamps across the read. It attempts only batches of up to
+16 files and 64 MiB, checking a cooperative two-second deadline between reads.
+Larger, changing or otherwise uncheckable output can still finish normally
+after destination validation, but never acquires duplicate-skip authority.
+Existing journal files remain readable. The next admission milestone must
+recheck volume and file evidence; a prior completion or digest is not proof
+that the file is still there.
