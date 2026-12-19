@@ -630,6 +630,12 @@ result only. Full extraction and the returned transfer metadata must agree
 with the reviewed stable identity; progress callbacks do not create
 candidates. A candidate records a claimed location, not verified file or
 volume evidence, and cannot suppress a download on its own.
+The shared archive schema has an additive location-baseline table. A
+completion-time probe can attach a volume ID and full-file fingerprint to the
+exact recorded attempt. The first baseline is immutable; a delayed probe
+cannot bind different bytes or a different attempt onto a saved record.
+This does not backfill old candidates or enable admission. The production
+volume/probe adapter still needs wiring and qualification.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

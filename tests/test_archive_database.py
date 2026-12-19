@@ -1,8 +1,11 @@
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
 
-from morgan_media_downloader.database import Database
+from morgan_media_downloader.archive_file import check_file
+from morgan_media_downloader.archive_policy import FileEvidence
+from morgan_media_downloader.database import ArchiveFileBaseline, Database
 from morgan_media_downloader.models import DownloadJob, DownloadOptions, JobStatus, MediaItem
 
 
@@ -104,3 +107,34 @@ def test_job_serialization_failure_rolls_back_inserted_archive_candidate(tmp_pat
         assert not db.archive_candidates([job.item.media_identity])
     finally:
         db.close()
+
+
+def test_baseline_is_bound_to_exact_attempt_and_immutable_after_queue_clear(tmp_path):
+    path = tmp_path / "archive.sqlite3"
+    db = Database(path)
+    job = completed_job(tmp_path)
+    output = tmp_path / "fixture.mp4"
+    output.write_bytes(b"original")
+    volume = uuid4()
+    verdict, fingerprint = check_file(output, str(volume), lambda _: str(volume))
+    assert verdict == FileEvidence.VERIFIED and fingerprint is not None
+    baseline = ArchiveFileBaseline(volume, fingerprint)
+    try:
+        db.save_archive_completion(job, uuid4())
+        candidate, = db.archive_candidates([job.item.media_identity])
+        assert db.archive_baseline(candidate) is None
+        wrong = replace(candidate, path=str(tmp_path / "other.mp4"))
+        assert not db.save_archive_baseline(wrong, baseline)
+        assert db.save_archive_baseline(candidate, baseline)
+        assert not db.save_archive_baseline(candidate, replace(baseline, volume_id=uuid4()))
+        db.clear_completed()
+        assert not db.load_jobs()
+    finally:
+        db.close()
+    reopened = Database(path)
+    try:
+        assert reopened.archive_baseline(candidate) == baseline
+        assert reopened.archive_baseline(wrong) is None
+        assert output.read_bytes() == b"original"
+    finally:
+        reopened.close()

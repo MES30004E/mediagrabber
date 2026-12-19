@@ -9,6 +9,7 @@ from itertools import chain, islice
 from pathlib import Path
 from uuid import UUID
 
+from .archive_file import Fingerprint
 from .models import DownloadJob, JobStatus
 from .media_identity import verified_media_key
 from .history_presentation import HistoryRow, history_row_from_record
@@ -24,6 +25,12 @@ class ArchiveCandidate:
     job_id: str
     path: str
     completed_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class ArchiveFileBaseline:
+    volume_id: UUID
+    fingerprint: Fingerprint
 
 
 class Database:
@@ -67,6 +74,16 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_archive_candidates_v1_media
                     ON archive_candidates_v1(media_identity);
+                CREATE TABLE IF NOT EXISTS archive_file_baselines_v1 (
+                    attempt_id TEXT PRIMARY KEY NOT NULL,
+                    volume_id TEXT NOT NULL,
+                    device INTEGER NOT NULL,
+                    inode TEXT NOT NULL,
+                    size INTEGER NOT NULL,
+                    modified_ns INTEGER NOT NULL,
+                    changed_ns INTEGER NOT NULL,
+                    sha256 TEXT NOT NULL
+                );
                 """
             )
 
@@ -135,6 +152,41 @@ class Database:
                 )
                 result.extend(ArchiveCandidate(*row) for row in rows)
         return result
+
+    def save_archive_baseline(self, candidate: ArchiveCandidate, baseline: ArchiveFileBaseline) -> bool:
+        """Attach the first validated result of a completion-time file probe.
+
+        The caller owns the probe and verifies volume/bytes, not this DB.
+        Never replace a baseline with later bytes found at the same path.
+        """
+        fingerprint = baseline.fingerprint
+        if (not isinstance(baseline.volume_id, UUID) or fingerprint.size <= 0
+                or len(fingerprint.sha256) != 64 or any(c not in "0123456789abcdef" for c in fingerprint.sha256)):
+            raise ValueError("Invalid archive file baseline")
+        with self._lock, self._connection:
+            inserted = self._connection.execute(
+                """INSERT INTO archive_file_baselines_v1
+                       (attempt_id,volume_id,device,inode,size,modified_ns,changed_ns,sha256)
+                   SELECT attempt_id,?,?,?,?,?,?,? FROM archive_candidates_v1
+                   WHERE attempt_id=? AND media_identity=? AND job_id=? AND path=? AND completed_at=?
+                   ON CONFLICT(attempt_id) DO NOTHING""",
+                (str(baseline.volume_id), fingerprint.device, str(fingerprint.inode), fingerprint.size,
+                 fingerprint.modified_ns, fingerprint.changed_ns, fingerprint.sha256,
+                 candidate.attempt_id, candidate.media_identity, candidate.job_id, candidate.path, candidate.completed_at),
+            )
+            return inserted.rowcount == 1
+
+    def archive_baseline(self, candidate: ArchiveCandidate) -> ArchiveFileBaseline | None:
+        with self._lock:
+            row = self._connection.execute(
+                """SELECT b.volume_id,b.device,b.inode,b.size,b.modified_ns,b.changed_ns,b.sha256
+                   FROM archive_file_baselines_v1 b JOIN archive_candidates_v1 c USING (attempt_id)
+                   WHERE c.attempt_id=? AND c.media_identity=? AND c.job_id=? AND c.path=? AND c.completed_at=?""",
+                (candidate.attempt_id, candidate.media_identity, candidate.job_id, candidate.path, candidate.completed_at),
+            ).fetchone()
+        if row is None:
+            return None
+        return ArchiveFileBaseline(UUID(row[0]), Fingerprint(row[1], int(row[2]), *row[3:]))
 
     def load_jobs(self) -> list[DownloadJob]:
         with self._lock:
