@@ -118,8 +118,15 @@ actor TransferJournal {
         volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
     ) throws {
         try Task.checkCancellation()
-        guard var record = try recover().first(where: { $0.id == id }),
-              record.canRelink, let original = record.fileEvidence?.first,
+        // Use a dedicated lock even for legacy completed records. Relinking
+        // one item need not read every journal entry, nor race a second UI
+        // process writing an older copy of the same record.
+        guard let lease = try claimLease(id: id, identity: nil, create: true) else {
+            throw Failure.leaseUnavailable
+        }
+        defer { withExtendedLifetime(lease) {} }
+        var record = try readRecord(id)
+        guard record.canRelink, let original = record.fileEvidence?.first,
               let (volume, evidence) = TransferDestination.verifyRelink(selected, expected: original, volumeAt: volumeAt)
         else { throw Failure.relinkNotVerified }
         try Task.checkCancellation()
@@ -206,8 +213,10 @@ actor TransferJournal {
             guard path.pathExtension == "json", let id = UUID(uuidString: path.deletingPathExtension().lastPathComponent) else {
                 return nil
             }
-            var record = try JSONDecoder().decode(Record.self, from: boundedRecord(at: path))
-            guard record.id == id else { throw Failure.invalidRecord }
+            // Only accept the journal's canonical record leaf name. This
+            // keeps recovery and direct lookup on the same namespace.
+            guard path.lastPathComponent == url(id).lastPathComponent else { throw Failure.invalidRecord }
+            var record = try readRecord(id)
             if record.state == .pending && owned[id] == nil {
                 if record.usesLease != true {
                     record.state = .interrupted
@@ -215,14 +224,18 @@ actor TransferJournal {
                     // Completion may have replaced the snapshot before the
                     // writing owner released the lock. Re-read under the lease.
                     defer { withExtendedLifetime(lease) {} }
-                    let latest = try JSONDecoder().decode(Record.self, from: boundedRecord(at: path))
-                    guard latest.id == id else { throw Failure.invalidRecord }
-                    record = latest
+                    record = try readRecord(id)
                     if record.state == .pending { record.state = .interrupted }
                 }
             }
             return record
         }.sorted { $0.started > $1.started }
+    }
+
+    private func readRecord(_ id: UUID) throws -> Record {
+        let record = try JSONDecoder().decode(Record.self, from: boundedRecord(at: url(id)))
+        guard record.id == id else { throw Failure.invalidRecord }
+        return record
     }
 
     private func boundedRecord(at path: URL) throws -> Data {

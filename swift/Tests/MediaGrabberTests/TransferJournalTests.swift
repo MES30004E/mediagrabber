@@ -88,6 +88,14 @@ final class TransferJournalTests: XCTestCase {
         })
         XCTAssertEqual(existing, .existing)
         XCTAssertEqual(offline, .storageUnavailable)
+
+        // A broken unrelated record must not block an explicit relink or
+        // let the relink write over that unrelated record.
+        let unrelated = path.appendingPathComponent(UUID().uuidString).appendingPathExtension("json")
+        let invalid = Data("incomplete fixture".utf8)
+        try invalid.write(to: unrelated)
+        try await reopened.relink(id, to: moved, volumeAt: available)
+        XCTAssertEqual(try Data(contentsOf: unrelated), invalid)
     }
 
     func testAdmissionRechecksContentAndVolumeBeforeSkippingOrAllowingDownload() async throws {

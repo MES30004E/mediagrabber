@@ -455,6 +455,9 @@ being displayed as interrupted by another app instance. Closing the lease
 does not delete the output, journal record, or lock inode. Legacy journal
 records remain readable. This does not arbitrate the Python fallback, prove
 orphan worker shutdown, or provide a durable scheduler.
+History relink uses the attempt lease and a direct record lookup instead of
+scanning all records. A second writer cannot replace an older snapshot of the
+same attempt while verification is underway.
 
 For unavailable imported Library files, **Locate File…** now lets the user
 select and confirm a new location. AVFoundation verifies playability before
