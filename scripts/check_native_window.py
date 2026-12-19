@@ -124,6 +124,10 @@ def verify_runtime(stdout: str, *, media_tools: bool, expected_revision: str | N
         revisions = [line for line in lines if line.startswith("NATIVE_BUILD ")]
         if revisions != [f"NATIVE_BUILD {expected_revision}"]:
             raise ValueError("The launched native app did not report the expected source revision")
+        packaging = "embedded-worker" if media_tools else "none"
+        modes = [line for line in lines if line.startswith("NATIVE_PACKAGING ")]
+        if modes != [f"NATIVE_PACKAGING {packaging}"]:
+            raise ValueError("The launched native app did not report the expected preview packaging")
 
 
 def verify_captures(output: Path, *, media_tools: bool = False) -> None:
@@ -167,7 +171,9 @@ def main(executable: str, *, media_tools: bool = False) -> None:
     for line in result.stdout.splitlines():
         if line in REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS | {REQUIRED_DOWNLOAD_CHECK} or line.startswith(
             ("NATIVE_WINDOW ", "NATIVE_LAYOUT ", "NATIVE_APPEARANCE ")
-        ) or (expected_revision is not None and line == f"NATIVE_BUILD {expected_revision}"):
+        ) or line in {"NATIVE_PACKAGING none", "NATIVE_PACKAGING embedded-worker"} or (
+            expected_revision is not None and line == f"NATIVE_BUILD {expected_revision}"
+        ):
             print(line)
     result.check_returncode()
     verify_runtime(result.stdout, media_tools=media_tools, expected_revision=expected_revision)

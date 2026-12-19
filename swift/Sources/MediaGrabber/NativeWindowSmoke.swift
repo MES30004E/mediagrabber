@@ -88,6 +88,12 @@ enum NativeWindowSmoke {
                revision.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) {
                 print("NATIVE_BUILD \(revision)")
             }
+            let packaging = conversionFixture() == nil ? "none" : "embedded-worker"
+            guard Bundle.main.object(forInfoDictionaryKey: "MediaGrabberBuildPurpose") as? String == "development-preview",
+                  Bundle.main.object(forInfoDictionaryKey: "MediaGrabberMediaPackaging") as? String == packaging else {
+                throw Failure.worker
+            }
+            print("NATIVE_PACKAGING \(packaging)")
             let window = try await visibleWindow()
             let destination = URL(fileURLWithPath: output, isDirectory: true)
             guard let state = fixtureDirectory() else { throw Failure.worker }

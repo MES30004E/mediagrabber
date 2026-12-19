@@ -33,7 +33,10 @@ def test_stage_embeds_only_verified_media_binary_pair_with_notices(tmp_path):
     embedded_contents = embedded / "Contents"
     assert {p.name for p in (embedded_contents / "MacOS").iterdir()} == {"MediaGrabber"}
     assert (embedded_contents / "Resources" / "media-build.json").is_file()
-    assert plistlib.loads((embedded_contents / "Info.plist").read_bytes())["LSMinimumSystemVersion"] == "15.0"
+    metadata = plistlib.loads((embedded_contents / "Info.plist").read_bytes())
+    assert metadata["LSMinimumSystemVersion"] == "15.0"
+    assert metadata["MediaGrabberMediaPackaging"] == "embedded-worker"
+    assert plistlib.loads((app / "Contents" / "Info.plist").read_bytes())["MediaGrabberMediaPackaging"] == "adjacent-tools"
     (media / "bin" / "ffprobe").write_bytes(b"replacement")
     with pytest.raises(ValueError, match="does not match"):
         stage(executable, icon, tmp_path, media_stage=media)
@@ -55,6 +58,8 @@ def test_stage_preserves_original_icon_and_never_overwrites_an_existing_bundle(t
     assert metadata["CFBundleIdentifier"] == "com.mediagrabber.preview"
     assert metadata["CFBundlePackageType"] == "APPL"
     assert metadata["MediaGrabberSourceRevision"] == revision
+    assert metadata["MediaGrabberBuildPurpose"] == "development-preview"
+    assert metadata["MediaGrabberMediaPackaging"] == "none"
     assert "MediaGrabberSourceRevision" not in plistlib.loads((second / "Contents" / "Info.plist").read_bytes())
     assert (contents / "Resources" / metadata["CFBundleIconFile"]).read_bytes() == icon.read_bytes()
     binary = contents / "MacOS" / metadata["CFBundleExecutable"]

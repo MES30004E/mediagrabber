@@ -79,6 +79,9 @@ def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path 
             "CFBundleShortVersionString": "0.1.0",
             "LSMinimumSystemVersion": "15.0" if media_stage is not None else "12.0",
             "NSHighResolutionCapable": True,
+            "MediaGrabberBuildPurpose": "development-preview",
+            "MediaGrabberMediaPackaging": ("embedded-worker" if media_in_worker else "adjacent-tools")
+            if media_stage is not None else "none",
         }
         if source_revision is not None:
             metadata["MediaGrabberSourceRevision"] = source_revision

@@ -197,9 +197,17 @@ def test_media_capture_gate_also_requires_every_runtime_check_exactly_once():
 @pytest.mark.parametrize("reported", ["", "0" * 40, "1" * 40, "1" * 40 + "\nNATIVE_BUILD " + "0" * 40])
 def test_hosted_gate_requires_exactly_one_matching_running_app_revision(reported):
     plain = "\n".join(check_native_window.REQUIRED_NATIVE_CHECKS)
-    log = plain + ("\nNATIVE_BUILD " + reported if reported else "")
+    log = plain + "\nNATIVE_PACKAGING none" + ("\nNATIVE_BUILD " + reported if reported else "")
     if reported == "1" * 40:
         check_native_window.verify_runtime(log, media_tools=False, expected_revision="1" * 40)
     else:
         with pytest.raises(ValueError, match="expected source revision"):
             check_native_window.verify_runtime(log, media_tools=False, expected_revision="1" * 40)
+
+
+def test_hosted_gate_rejects_mismatched_or_missing_preview_packaging():
+    revision = "1" * 40
+    log = "\n".join(check_native_window.REQUIRED_NATIVE_CHECKS) + f"\nNATIVE_BUILD {revision}"
+    for marker in ["", "\nNATIVE_PACKAGING embedded-worker", "\nNATIVE_PACKAGING none\nNATIVE_PACKAGING none"]:
+        with pytest.raises(ValueError, match="expected preview packaging"):
+            check_native_window.verify_runtime(log + marker, media_tools=False, expected_revision=revision)
