@@ -50,6 +50,11 @@ Hosted qualification checkpoints (development only):
   real loopback download and verified History-to-Library requirement. Its
   Python and Swift jobs passed; inspect the packaged job separately for that
   new end-to-end evidence. A passing analysis-only preview does not prove it.
+  The signed media-enabled check stopped at `downloadAnalysis`. Reproducing
+  the frozen resource layout exposed a missing provider plugin: the worker
+  discovers it when first loading the extractor, not during hello/ping.
+  Both native worker builds now stage the pinned plugin under `provider_plugin`;
+  the end-to-end check remains required on the next hosted run.
 
 Playback direction: use AVFoundation and an
 [AVPlayerView](https://developer.apple.com/documentation/avkit/avplayerview) for

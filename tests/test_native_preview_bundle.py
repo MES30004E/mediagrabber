@@ -2,7 +2,10 @@ import hashlib
 import json
 from pathlib import Path
 import plistlib
+import re
+import shutil
 import stat
+import subprocess
 import sys
 
 import pytest
@@ -10,6 +13,34 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from stage_native_preview import stage
 from scripts.roundtrip_native_preview import fingerprint, roundtrip
+
+
+@pytest.mark.parametrize("working_directory", ["swift", "."])
+def test_hosted_native_worker_includes_runtime_discoverable_provider(tmp_path, working_directory):
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / ".github/workflows/migration-validation.yml").read_text()
+    # Consume the workflow's worker data mapping as a disposable extraction
+    # tree, then exercise the actual loader without the checkout on sys.path.
+    worker_commands = re.findall(r"python -m PyInstaller[^\n]*--name MediaGrabberWorker[^\n]*\n(?:[^\n]*\\\n)*[^\n]*", workflow)
+    assert len(worker_commands) == 2
+    command = worker_commands[0 if working_directory == "swift" else 1]
+    for source, target in re.findall(r'--add-data "([^:"]+):([^\"]+)"', command):
+        shutil.copytree(root / working_directory / source, tmp_path / target)
+    probe = subprocess.run([sys.executable, "-I", "-B", "-c", """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from morgan_media_downloader import downloader
+from morgan_media_downloader.backend.service import bundled_runtime
+from morgan_media_downloader.yt_runtime import ProviderCompatibilityError
+sys._MEIPASS = str(Path.cwd())
+downloader.__file__ = str(Path.cwd() / 'morgan_media_downloader' / 'downloader.py')
+try:
+    print(bundled_runtime().source)
+except ProviderCompatibilityError as error:
+    print(type(error).__name__)
+""", str(root / "src")], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=20)
+    assert probe.stdout.strip() == "Bundled"
 
 
 def test_stage_embeds_only_verified_media_binary_pair_with_notices(tmp_path):
