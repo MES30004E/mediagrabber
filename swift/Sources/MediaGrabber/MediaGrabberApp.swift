@@ -205,6 +205,9 @@ private struct PreviewWorkspace: View {
     @State private var input = ""
     @State private var parsedInputs: [String] = []
     @State private var inputIssue: PreviewState.InputIssue? = .empty
+    @State private var inputGroups: [[String]] = []
+    @State private var selectedInputGroup = 0
+    @State private var pendingGroupInput: String?
     @State private var preview = PreviewState()
     @State private var previewQuery = ""
     @State private var filteredRows: [PreviewRow] = []
@@ -277,6 +280,26 @@ private struct PreviewWorkspace: View {
                         }
                             .disabled(stopPending)
                             .keyboardShortcut(.cancelAction)
+                    }
+                    if work == nil, case .some(.tooMany(_)) = inputIssue {
+                        Button("Split Input for Review") {
+                            guard let groups = PreviewState.inputGroups(from: input) else {
+                                status = "The input contains an overlong entry. Shorten or remove that line before splitting."
+                                return
+                            }
+                            inputGroups = groups
+                            loadInputGroup(0)
+                        }
+                    }
+                }
+                if !inputGroups.isEmpty {
+                    HStack {
+                        Text("Input group \(selectedInputGroup + 1) of \(inputGroups.count)")
+                            .foregroundColor(.secondary)
+                        Button("Previous Group") { loadInputGroup(selectedInputGroup - 1) }
+                            .disabled(work != nil || selectedInputGroup == 0)
+                        Button("Next Group") { loadInputGroup(selectedInputGroup + 1) }
+                            .disabled(work != nil || selectedInputGroup + 1 >= inputGroups.count)
                     }
                 }
                 DisclosureGroup("Connection Options") {
@@ -541,6 +564,11 @@ private struct PreviewWorkspace: View {
     }
 
     private func updateInputs(_ value: String) {
+        if pendingGroupInput == value { pendingGroupInput = nil }
+        else {
+            inputGroups = []
+            pendingGroupInput = nil
+        }
         guard value.utf8.count <= PreviewState.maximumInputBytes else {
             parsedInputs = []
             inputIssue = .tooLarge
@@ -549,6 +577,24 @@ private struct PreviewWorkspace: View {
         let inputs = PreviewState.inputs(from: value)
         parsedInputs = inputs
         inputIssue = PreviewState.inputIssue(inputs)
+    }
+
+    private func loadInputGroup(_ index: Int) {
+        guard work == nil, inputGroups.indices.contains(index) else { return }
+        let lines = inputGroups[index]
+        let text = lines.joined(separator: "\n")
+        selectedInputGroup = index
+        if input != text {
+            pendingGroupInput = text
+            input = text
+        }
+        parsedInputs = lines
+        inputIssue = nil
+        clearBatchReview()
+        forceCandidate = nil
+        preview = PreviewState()
+        previewQuery = ""
+        status = "Review this group, then choose Analyse. Other groups won’t run automatically."
     }
 
     private func updatePreviewFilter() {

@@ -5,6 +5,18 @@ import XCTest
 @testable import MediaGrabber
 
 final class PreviewTests: XCTestCase {
+    func testOversizedLineCountCanBeSplitWithoutReorderingOrDroppingInput() throws {
+        let lines = (0..<215).map { $0 == 103 ? "Search 0" : "Search \($0)" }
+        let input = lines.joined(separator: "\r\n")
+        let groups = try XCTUnwrap(PreviewState.inputGroups(from: input))
+        XCTAssertEqual(groups.map(\.count), [100, 100, 15])
+        XCTAssertEqual(groups.flatMap { $0 }, lines)
+        XCTAssertTrue(groups.allSatisfy { PreviewState.inputIssue($0) == nil })
+        XCTAssertNil(PreviewState.inputGroups(from: "one playlist URL"))
+        let giantLine = String(repeating: "x", count: PreviewState.maximumSingleInputBytes + 1)
+        XCTAssertNil(PreviewState.inputGroups(from: input + "\n" + giantLine))
+    }
+
     func testMissingWorkerToolsRejectExplicitConversionBeforeReservation() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

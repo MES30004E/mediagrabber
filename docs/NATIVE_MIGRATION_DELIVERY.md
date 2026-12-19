@@ -873,6 +873,10 @@ still stop the batch; no failed item is automatically retried.
 An explicit History file check updates the row's displayed file status without
 changing the saved successful attempt. A missing file points to Locate Existing
 File, and unavailable storage offers Check Again after reconnection.
+An explicit multi-line paste with too many items can be split into bounded
+review groups without dropping or automatically submitting any line.
+Switching groups resets the preview and requires a new explicit Analyse.
+This does not split the remote contents of one oversized playlist URL.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

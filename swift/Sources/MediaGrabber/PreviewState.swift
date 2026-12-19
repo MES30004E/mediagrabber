@@ -17,6 +17,7 @@ struct PreviewState {
     static let maximumPreviewRows = 5_000
     // Leave room for JSON escaping, the request envelope and configuration.
     static let maximumInputBytes = 128 * 1024
+    static let maximumSingleInputBytes = 65_536
     enum InputIssue: Error, Equatable {
         case empty, tooMany(Int), tooLarge
 
@@ -52,11 +53,26 @@ struct PreviewState {
         guard inputs.count <= limit else { return .tooMany(limit) }
         var total = 0
         for input in inputs {
-            guard input.utf8.count <= 65_536 else { return .tooLarge }
+            guard input.utf8.count <= maximumSingleInputBytes else { return .tooLarge }
             total += input.utf8.count
             if total > maximumInputBytes { return .tooLarge }
         }
         return nil
+    }
+
+    /// Split explicit lines only. Never chop a URL or search in half, change
+    /// its case, discard a duplicate, or accept a fragment of an overlong line.
+    static func inputGroups(from text: String) -> [[String]]? {
+        guard text.utf8.count <= maximumInputBytes else { return nil }
+        let lines = inputs(from: text)
+        guard lines.count > maximumInputs else { return nil }
+        var groups: [[String]] = []
+        for start in stride(from: 0, to: lines.count, by: maximumInputs) {
+            let group = Array(lines[start..<min(start + maximumInputs, lines.count)])
+            guard inputIssue(group) == nil else { return nil }
+            groups.append(group)
+        }
+        return groups
     }
 
     mutating func begin(_ id: UUID, maximumRows: Int = PreviewState.maximumPreviewRows) {
