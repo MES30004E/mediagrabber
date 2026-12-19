@@ -158,6 +158,7 @@ jobs:
           test "$(uname -m)" = arm64
           echo "MORGAN_PROVIDER_STAGE=$RUNNER_TEMP/morgan-provider-stage" >> "$GITHUB_ENV"
           echo "MORGAN_MEDIA_STAGE=$RUNNER_TEMP/morgan-media-stage" >> "$GITHUB_ENV"
+          echo "MEDIAGRABBER_FALLBACK_BUNDLE=$RUNNER_TEMP/morgan-companion-dist/Morgan Media Downloader.app" >> "$GITHUB_ENV"
       - name: Build pinned provider and verified Node in an isolated stage
         run: |
           brew install pkgconf cairo pango
@@ -171,19 +172,26 @@ jobs:
         # This runs only on the hosted runner, never through the local build
         # script that would replace the user's existing dist installation.
         run: python -m PyInstaller --noconfirm --clean --workpath "$RUNNER_TEMP/morgan-companion-work" --distpath "$RUNNER_TEMP/morgan-companion-dist" MorganMediaDownloader.spec
-      - name: Verify actual bundled native protocol and extension identity
+      - name: Verify bundled Companion, provider, media tools and Cocoa startup
         run: |
-          python scripts/check_packaged_companion.py "$RUNNER_TEMP/morgan-companion-dist/Morgan Media Downloader.app"
-          python scripts/check_packaged_provider.py "$RUNNER_TEMP/morgan-companion-dist/Morgan Media Downloader.app"
-          python scripts/check_packaged_media.py "$RUNNER_TEMP/morgan-companion-dist/Morgan Media Downloader.app"
-          python scripts/check_packaged_app.py "$RUNNER_TEMP/morgan-companion-dist/Morgan Media Downloader.app"
-          # Each size is a fresh frozen Cocoa process, with two real synthetic
-          # GUI/SQLite/owned-worker cycles; no accounts/network/media deletion.
-          for queue_items in 100 800 1000 5000; do
-            python scripts/check_packaged_app.py "$RUNNER_TEMP/morgan-companion-dist/Morgan Media Downloader.app" --queue-items "$queue_items"
-          done
-          PYTHONPATH=src python scripts/check_packaged_replacement.py "$RUNNER_TEMP/morgan-companion-dist/Morgan Media Downloader.app"
-          PYTHONPATH=src python scripts/check_packaged_archive.py "$RUNNER_TEMP/morgan-companion-dist/Morgan Media Downloader.app" "$GITHUB_SHA"
-          codesign --verify --deep --strict "$RUNNER_TEMP/morgan-companion-dist/Morgan Media Downloader.app"
+          python scripts/check_packaged_companion.py "$MEDIAGRABBER_FALLBACK_BUNDLE"
+          python scripts/check_packaged_provider.py "$MEDIAGRABBER_FALLBACK_BUNDLE"
+          python scripts/check_packaged_media.py "$MEDIAGRABBER_FALLBACK_BUNDLE"
+          python scripts/check_packaged_app.py "$MEDIAGRABBER_FALLBACK_BUNDLE"
+      # Each size is a fresh frozen Cocoa process, with two real synthetic
+      # GUI/SQLite/owned-worker cycles; no accounts/network/media deletion.
+      - name: Verify 100-item frozen Cocoa queue
+        run: python scripts/check_packaged_app.py "$MEDIAGRABBER_FALLBACK_BUNDLE" --queue-items 100
+      - name: Verify 800-item frozen Cocoa queue
+        run: python scripts/check_packaged_app.py "$MEDIAGRABBER_FALLBACK_BUNDLE" --queue-items 800
+      - name: Verify 1000-item frozen Cocoa queue
+        run: python scripts/check_packaged_app.py "$MEDIAGRABBER_FALLBACK_BUNDLE" --queue-items 1000
+      - name: Verify 5000-item frozen Cocoa queue
+        run: python scripts/check_packaged_app.py "$MEDIAGRABBER_FALLBACK_BUNDLE" --queue-items 5000
+      - name: Verify fallback replacement, archive round trip and signature
+        run: |
+          PYTHONPATH=src python scripts/check_packaged_replacement.py "$MEDIAGRABBER_FALLBACK_BUNDLE"
+          PYTHONPATH=src python scripts/check_packaged_archive.py "$MEDIAGRABBER_FALLBACK_BUNDLE" "$GITHUB_SHA"
+          codesign --verify --deep --strict "$MEDIAGRABBER_FALLBACK_BUNDLE"
       # No upload, release, tag or user installation (only disposable CI copies). Source/license obligations,
       # supported OS/volume qualification and release approval remain separate.
