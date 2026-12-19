@@ -123,6 +123,7 @@ private struct MainWorkspace: View {
     let journal: TransferJournal?
     let allowsTransfers: Bool
     @State private var destination: Destination? = .download
+    @State private var conversionInput: URL?
 
     private enum Destination: Hashable { case download, library, history, convert }
 
@@ -160,13 +161,19 @@ private struct MainWorkspace: View {
                     .allowsHitTesting(destination == .download)
                     .accessibilityHidden(destination != .download)
                 if destination == .library {
-                    LocalPlaybackWorkspace(library: library)
+                    LocalPlaybackWorkspace(library: library,
+                        prepareConversion: showsConversion && conversionWorker?.arguments.isEmpty == true
+                            ? { input in
+                                conversionInput = input
+                                destination = .convert
+                            }
+                            : nil)
                 }
                 if destination == .history {
                     TransferHistoryWorkspace(journal: journal, library: library)
                 }
                 if showsConversion {
-                    ConversionWorkspace(worker: conversionWorker, library: library)
+                    ConversionWorkspace(worker: conversionWorker, library: library, requestedSource: $conversionInput)
                         .opacity(destination == .convert ? 1 : 0)
                         .allowsHitTesting(destination == .convert)
                         .accessibilityHidden(destination != .convert)

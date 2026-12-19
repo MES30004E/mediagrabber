@@ -6,6 +6,7 @@ import MorganBackendClient
 struct ConversionWorkspace: View {
     let worker: WorkerConfiguration?
     let library: LibraryStore
+    @Binding var requestedSource: URL?
     @State private var source: URL?
     @State private var destination: URL?
     @State private var choosingSource = false
@@ -85,6 +86,9 @@ struct ConversionWorkspace: View {
             Spacer()
         }
         .padding(16)
+        .onAppear { acceptRequestedSource() }
+        .onChange(of: requestedSource) { _ in acceptRequestedSource() }
+        .onChange(of: converting) { if !$0 { acceptRequestedSource() } }
         .onDisappear { stop() }
         .fileImporter(isPresented: $choosingSource, allowedContentTypes: [.movie]) { result in
             if case .success(let url) = result { source = url; output = nil }
@@ -100,6 +104,22 @@ struct ConversionWorkspace: View {
         guard let conversion, !stopping else { return }
         stopping = true
         conversion.cancel()
+    }
+
+    private func acceptRequestedSource() {
+        guard let requested = requestedSource, !converting else { return }
+        requestedSource = nil
+        output = nil
+        outputAdded = false
+        let scoped = requested.startAccessingSecurityScopedResource()
+        defer { if scoped { requested.stopAccessingSecurityScopedResource() } }
+        guard NativeLocalConversion.canPrepare(requested) else {
+            source = nil
+            message = "The selected video is unavailable. Reconnect its drive or choose another file."
+            return
+        }
+        source = requested
+        message = "Choose an output folder and preset, then convert when you’re ready."
     }
 
     @MainActor

@@ -7,6 +7,10 @@ enum NativeLocalConversion {
         case unsupportedWorker, incompatiblePreset, outputAlreadyExists, storageFull, destinationChanged, failed
     }
 
+    static func canPrepare(_ source: URL) -> Bool {
+        LocalMediaCatalog.kind(of: source) == .video && (try? LocalPlayback.checkReadableFile(at: source)) != nil
+    }
+
     static func checkWorkerStatus(_ status: Int32) throws {
         switch status {
         case 0: return

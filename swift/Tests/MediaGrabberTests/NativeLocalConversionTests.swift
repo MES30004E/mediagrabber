@@ -4,6 +4,20 @@ import XCTest
 @testable import MediaGrabber
 
 final class NativeLocalConversionTests: XCTestCase {
+    func testLibraryHandoffRequiresAnAvailableLocalVideo() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let video = directory.appendingPathComponent("video.mp4")
+        let audio = directory.appendingPathComponent("audio.wav")
+        XCTAssertFalse(NativeLocalConversion.canPrepare(video))
+        try Data([1]).write(to: video)
+        try Data([1]).write(to: audio)
+        XCTAssertTrue(NativeLocalConversion.canPrepare(video))
+        XCTAssertFalse(NativeLocalConversion.canPrepare(audio))
+        XCTAssertFalse(NativeLocalConversion.canPrepare(try XCTUnwrap(URL(string: "https://example.test/video.mp4"))))
+    }
+
     func testWorkerExitStatusesMapToActionableFailures() throws {
         try NativeLocalConversion.checkWorkerStatus(0)
         let expected: [(Int32, NativeLocalConversion.Failure)] = [

@@ -90,6 +90,7 @@ enum LocalPlayback {
 
 struct LocalPlaybackWorkspace: View {
     @ObservedObject var library: LibraryStore
+    var prepareConversion: ((URL) -> Void)? = nil
     @State private var query = ""
     @State private var filter = LocalMediaCatalog.Kind.all
     @State private var order = LocalMediaCatalog.Order.recent
@@ -120,18 +121,25 @@ struct LocalPlaybackWorkspace: View {
 
     var body: some View {
         let results = library.catalog.matching(query, kind: filter, order: order)
+        let markedEntry = results.first { $0.id == marked }
         VStack(alignment: .leading, spacing: 12) {
             Text("Library").font(.title2.bold())
             HStack {
                 Button("Add Media…") { showingImporter = true }
                 Button("Open Selected") { if let marked { open(marked) } }
-                    .disabled(!results.contains { $0.id == marked })
+                    .disabled(markedEntry == nil)
                 Menu("Library Actions") {
+                    if let prepareConversion {
+                        Button("Convert Selected Video…") {
+                            if let markedEntry, markedEntry.kind == .video { prepareConversion(markedEntry.url) }
+                        }
+                        .disabled(markedEntry?.kind != .video)
+                    }
                     Button("Remove from Library…") {
                         removalTarget = marked
                         removingReference = marked != nil
                     }
-                    .disabled(!results.contains { $0.id == marked })
+                    .disabled(markedEntry == nil)
                 }
                 .fixedSize()
                 .confirmationDialog("Remove this Library entry?", isPresented: $removingReference,
@@ -178,7 +186,7 @@ struct LocalPlaybackWorkspace: View {
                     }
                     .frame(minHeight: 110, maxHeight: hasPlayerItem ? 150 : .infinity)
                 }
-                if !hasPlayerItem, let entry = results.first(where: { $0.id == marked }) {
+                if !hasPlayerItem, let entry = markedEntry {
                     HStack(spacing: 12) {
                         LibraryThumbnail(url: entry.url).id(entry.id)
                         Text(entry.title).lineLimit(2)

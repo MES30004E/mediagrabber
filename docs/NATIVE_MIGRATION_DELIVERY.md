@@ -815,7 +815,9 @@ also exercises the native Swift conversion service inside the preview app,
 checks that AVKit can play and seek in the resulting MP4, adds it to Library
 by reference, and captures the Convert workspace at both sizes and
 appearances. In regular use, Add to Library is explicit and never moves or
-copies the output. This does not replace
+copies the output. Library Actions can also prepare a selected local video
+in Convert without starting a job or changing that video's reference.
+This does not replace
 manual interaction or qualify the converter for release.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
