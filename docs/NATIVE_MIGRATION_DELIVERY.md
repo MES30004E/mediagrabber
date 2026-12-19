@@ -615,6 +615,16 @@ If worker startup is refused with no live owner, fallback dispatch restores
 the waiting state. If that restore fails it shows Interrupted and does not
 automatically retry. An existing or possibly started worker remains owned
 until the usual terminal callback.
+Worker updates now persist before publication. A failed terminal write is
+not rendered as success; if the owner stops with only an active state saved,
+the fallback records an interrupted attempt instead of retrying automatically.
+
+[Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
+on exact `d880446` passed hosted Swift build and all 81 Swift tests. The
+signed preview exercised real muted PCM playback and seeking, synthetic
+journal recovery and verified History-to-Library import. The populated
+Library and History were included in the hosted capture sweep. This is not
+manual interaction, real download, or release qualification.
 
 New native attempts retain the reviewed item's bounded, single-line title.
 History shows and searches that title even when an attempt was interrupted

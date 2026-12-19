@@ -1400,7 +1400,16 @@ class MainWindow(QMainWindow):
             state, message = classify_tor_target(self.tor_internet_state, job.error)
             if state == "target_rejected":
                 job.failure_code = "Target rejected Tor"; job.error = message
-        job.updated_at = datetime.now(timezone.utc).isoformat(); self.jobs[job.id] = job; self.database.save_job(job)
+        job.updated_at = datetime.now(timezone.utc).isoformat()
+        try:
+            self.database.save_job(job)
+        except (sqlite3.Error, OSError, TypeError, ValueError):
+            # Do not present an uncommitted worker result as a durable success.
+            # The existing owner still settles via _job_finished; no replay
+            # or deletion is triggered here.
+            self.statusBar().showMessage("Couldn’t save a worker update. The last saved state was kept.", 8000)
+            return
+        self.jobs[job.id] = job
         row = history_row(job)
         if self._history_refresh_state.needs_refresh(row): self._history_refresh_state.invalidate()
         self._refresh_queue(job_id=job.id)
@@ -1461,6 +1470,19 @@ class MainWindow(QMainWindow):
                     self.queue_batch.settle(job_id, detail)
                 else: self.queue_batch.settle(job_id)
             elif job := self.jobs.get(job_id): self._remove_job(job, delete_files)
+        elif (job := self.jobs.get(job_id)) and job.status in {
+            JobStatus.DOWNLOADING, JobStatus.ANALYSING, JobStatus.CONVERTING,
+            JobStatus.FETCHING_METADATA, JobStatus.SEEDING,
+        }:
+            # A stopped worker with no committed terminal result must not
+            # remain visibly running or be dispatched automatically.
+            job.status = JobStatus.INTERRUPTED
+            job.active_extractor_task = job.active_transfer_task = job.active_postprocess_task = False
+            try:
+                self.database.save_job(job)
+            except (sqlite3.Error, OSError, TypeError, ValueError):
+                self.statusBar().showMessage("Worker stopped, but the interrupted state couldn’t be saved.", 8000)
+            self._history_refresh_state.invalidate()
         self._refresh_queue(); self._refresh_history(); self._refresh_activity()
 
     def _selected_jobs(self) -> list[DownloadJob]:

@@ -148,6 +148,29 @@ def test_refused_worker_start_has_no_phantom_owner(dispatch, monkeypatch, rollba
     assert "Worker did not start" in dispatch.window.statusBar().currentMessage()
 
 
+def test_worker_update_write_failure_does_not_publish_success(dispatch, monkeypatch):
+    job = populate(dispatch, ["media"])[0]
+    dispatch.window._dispatch()
+    ownership = dispatch.window.active[job.id]
+    result = copy.deepcopy(job)
+    result.status = JobStatus.COMPLETED
+
+    def fail(_job):
+        raise sqlite3.OperationalError("synthetic result write failure")
+
+    monkeypatch.setattr(dispatch.window.database, "save_job", fail)
+    dispatch.window._job_changed(result)
+    assert dispatch.window.jobs[job.id] is job
+    assert job.status == JobStatus.ANALYSING
+    assert dispatch.window.active[job.id] == ownership
+    assert "last saved state was kept" in dispatch.window.statusBar().currentMessage()
+    monkeypatch.setattr(dispatch.window.database, "save_job", lambda staged: dispatch.writes.append(staged.status))
+    dispatch.window._job_finished(ownership)
+    assert not dispatch.window.active
+    assert job.status == JobStatus.INTERRUPTED
+    assert dispatch.writes[-1] == JobStatus.INTERRUPTED
+
+
 def test_rejected_media_route_does_not_snapshot_or_starve_torrent(dispatch, monkeypatch):
     waiting = populate(dispatch, ["media", "media", "torrent"])
     def reject(): raise ConnectionError("Synthetic route unavailable")

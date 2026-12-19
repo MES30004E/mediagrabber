@@ -131,7 +131,8 @@ def test_failed_save_does_not_acknowledge_history_change(window, monkeypatch):
     save = window.database.save_job
     def fail(_job): raise OSError("synthetic persistence failure")
     monkeypatch.setattr(window.database, "save_job", fail)
-    with pytest.raises(OSError, match="synthetic persistence failure"): window._job_changed(job)
+    window._job_changed(job)
+    assert "last saved state was kept" in window.statusBar().currentMessage()
     assert all(window.history_table.item(row, 1).text() != "Persist before showing" for row in range(2))
     monkeypatch.setattr(window.database, "save_job", save)
     calls = watch_queries(window, monkeypatch); window._job_changed(job)
