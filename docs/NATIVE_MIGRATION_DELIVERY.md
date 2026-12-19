@@ -863,6 +863,9 @@ Native Download can select an existing local Tor listener explicitly.
 The Python route uses SOCKS hostname resolution. The UI never starts Tor,
 rotates circuits, or switches a failed proxy to Direct, and warns that
 using a signed-in account can identify the user despite proxy routing.
+The results show the worker-reported authentication category, so a one-review
+sign-in remains visible after its input toggle resets. Unknown values display
+generic text; no browser profile, account identity, or cookie path is shown.
 The hosted gate independently requires each expected runtime result once,
 as well as the capture matrix. It also requires the launched application to
 report the same source revision as the hosted checkout. The capture checker decodes the full PNG,

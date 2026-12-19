@@ -4,6 +4,28 @@ import MorganBackendClient
 /// Per-preview authentication selection. Browser access is delegated to the
 /// worker's existing yt-dlp integration; Swift never opens a browser profile.
 struct NativeAuthentication: Equatable, Sendable {
+    enum ReviewAccess: Equatable, Sendable {
+        case publicSession, browserSession, cookieExport, unknown
+
+        init(workerValue: String) {
+            switch workerValue {
+            case "None": self = .publicSession
+            case "Browser Cookies": self = .browserSession
+            case "Imported cookies.txt": self = .cookieExport
+            default: self = .unknown
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .publicSession: return "This review did not use browser or imported cookies."
+            case .browserSession: return "This review used browser cookies. Any download started from it uses the same authentication choice."
+            case .cookieExport: return "This review used the selected cookie export. Any download started from it uses the same authentication choice."
+            case .unknown: return "The worker did not report a recognized authentication mode for this review."
+            }
+        }
+    }
+
     enum Browser: String, CaseIterable, Sendable {
         case chrome = "Chrome", chromium = "Chromium", edge = "Edge", firefox = "Firefox", safari = "Safari"
     }

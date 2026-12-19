@@ -37,6 +37,7 @@ struct PreviewState {
     private(set) var requestID: UUID?
     private(set) var completedRequestID: UUID?
     private(set) var failure: BackendError?
+    private(set) var reviewAccess: NativeAuthentication.ReviewAccess?
     private(set) var tableRows: [PreviewRow] = []
     private(set) var selected: Set<UUID> = []
     private(set) var requiresMatchReview = false
@@ -117,6 +118,7 @@ struct PreviewState {
             }
         case .analysisCompleted(let value):
             guard value.count == pending.count else { finish(.failed); return }
+            reviewAccess = NativeAuthentication.ReviewAccess(workerValue: value.effectiveAuthentication)
             tableRows = pending
             requiresMatchReview = defaultSelection.count != tableRows.count
             selected = defaultSelection
@@ -208,6 +210,7 @@ struct PreviewState {
         if result != .ready {
             seen = []; selected = []; tableRows = []; defaultSelection = []
             requiresMatchReview = false; completedRequestID = nil
+            reviewAccess = nil
         }
     }
 }

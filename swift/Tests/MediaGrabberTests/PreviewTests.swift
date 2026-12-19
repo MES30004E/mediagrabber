@@ -79,6 +79,24 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(config.cookiesFile, file.path)
         XCTAssertNil(config.cookiesBrowser)
     }
+
+    func testPreviewAuthenticationDisplaysOnlyRecognizedWorkerModes() throws {
+        let modes: [(String, NativeAuthentication.ReviewAccess)] = [
+            ("None", .publicSession), ("Browser Cookies", .browserSession),
+            ("Imported cookies.txt", .cookieExport), ("untrusted fixture detail", .unknown)
+        ]
+        for (reported, expected) in modes {
+            let request = UUID()
+            var state = PreviewState()
+            state.begin(request)
+            XCTAssertNil(state.reviewAccess)
+            state.accept(try completion(request, count: 0, authentication: reported))
+            XCTAssertEqual(state.reviewAccess, expected)
+            XCTAssertFalse(expected.message.contains("untrusted fixture detail"))
+            state.begin(UUID())
+            XCTAssertNil(state.reviewAccess)
+        }
+    }
     func testNativeConnectionOnlyAcceptsNonSecretEndpoints() throws {
         let system = try XCTUnwrap(NativeConnection(mode: .system, host: "ignored", port: "ignored").configuration)
         XCTAssertEqual(system.mode, "System / Proton VPN")
@@ -672,13 +690,13 @@ final class PreviewTests: XCTestCase {
         ]))
     }
 
-    private func completion(_ id: UUID, count: Int) throws -> BackendMessage {
+    private func completion(_ id: UUID, count: Int, authentication: String = "None") throws -> BackendMessage {
         try BackendMessage.decode(JSONSerialization.data(withJSONObject: [
             "protocol_version": ProtocolContract.version, "kind": "event", "type": "analysis.completed",
             "request_id": id.uuidString, "session_id": UUID().uuidString,
             "job_id": NSNull(), "source_id": NSNull(),
             "timestamp": "2026-01-01T00:00:00Z", "sequence": 2,
-            "payload": ["count": count, "effective_authentication": "None"]
+            "payload": ["count": count, "effective_authentication": authentication]
         ]))
     }
 

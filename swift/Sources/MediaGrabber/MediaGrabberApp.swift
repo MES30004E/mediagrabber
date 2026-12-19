@@ -431,6 +431,11 @@ private struct PreviewWorkspace: View {
                     }
                 }
                 if preview.stage == .ready && !preview.tableRows.isEmpty {
+                    if let access = preview.reviewAccess {
+                        Text(access.message)
+                            .font(.callout).foregroundColor(.secondary)
+                            .accessibilityIdentifier("review-authentication-mode")
+                    }
                     if preview.requiresMatchReview {
                         Text("Select the matches you want to keep. Match scores are estimates.")
                             .foregroundColor(.secondary)
