@@ -1,6 +1,6 @@
-# Morgan Media Downloader
+# MediaGrabber
 
-Morgan Media Downloader is a local, privacy-conscious macOS GUI for downloading media that you are authorised to save. It uses the **yt-dlp Python API** for structured analysis and progress updates, SQLite for a persistent queue/history, and PySide6 for a native desktop interface.
+MediaGrabber is a local macOS app for downloading media you are authorised to save. The Python fallback uses the **yt-dlp Python API**, SQLite for queue and history, and PySide6 for its interface. The SwiftUI app is in active development and is not yet a replacement for the fallback.
 
 The main window includes Download, adaptive Queue, History, live Console, and Settings in a keyboard-accessible sidebar (Command-1–5). Media failures retain extractor, stage, playable-format, authentication, connection, and retry context; optional subtitle or thumbnail failures complete with persistent, visible warnings instead of hiding the usable media result.
 

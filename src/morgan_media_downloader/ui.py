@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QTextEdit, QToolButton, QVBoxLayout, QWidget, QScrollArea, QLayout,
 )
 
+from . import DISPLAY_NAME, __version__
 from .database import Database
 from .collection_controls import CollectionControls
 from .queue_collections import assign_collections, collection_key
@@ -207,7 +208,7 @@ class SetupDialog(QDialog):
         self.setWindowTitle("First-run check")
         self.resize(860, 460)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Morgan Media Downloader checked the local components it can use. Optional components may be configured later."))
+        layout.addWidget(QLabel(f"{DISPLAY_NAME} checked the local components it can use. Optional components may be configured later."))
         table = QTableWidget(0, 3); table.setHorizontalHeaderLabels(["Component", "Status", "Details"])
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setTextElideMode(Qt.TextElideMode.ElideNone)
@@ -272,7 +273,7 @@ class MainWindow(QMainWindow):
         self.clean_marker = application_support_dir() / "running.marker"
         self.previous_crash = self.clean_marker.exists()
         self.clean_marker.write_text(str(os.getpid()), encoding="utf-8")
-        self.setWindowTitle("Morgan Media Downloader")
+        self.setWindowTitle(DISPLAY_NAME)
         self.setWindowFlag(Qt.WindowType.WindowFullscreenButtonHint, True)
         self.setMinimumSize(900, 650)
         if self.settings.remember_window_size: self.resize(self.settings.window_width, self.settings.window_height)
@@ -282,7 +283,7 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self._build_ui(); self._build_menu(); self._apply_theme(); self._refresh_queue(); self._refresh_history()
         QApplication.instance().styleHints().colorSchemeChanged.connect(self._system_appearance_changed)
-        self.console_store.append("APP", "Morgan Media Downloader started")
+        self.console_store.append("APP", f"{DISPLAY_NAME} started")
         self.dispatch_timer = QTimer(self); self.dispatch_timer.timeout.connect(self._dispatch); self.dispatch_timer.start(500)
         self.watchdog_timer = QTimer(self); self.watchdog_timer.timeout.connect(self._watchdog_jobs); self.watchdog_timer.start(2000)
         self.connection_timer = QTimer(self); self.connection_timer.timeout.connect(self._refresh_connection_status); self.connection_timer.start(500)
@@ -309,7 +310,7 @@ class MainWindow(QMainWindow):
         self.banner.setStyleSheet("background: palette(alternate-base); border-radius: 6px;")
         self.banner.hide(); outer.addWidget(self.banner)
         if self.previous_crash:
-            self.banner_text.setText("Morgan Media Downloader did not close normally last time.")
+            self.banner_text.setText(f"{DISPLAY_NAME} did not close normally last time.")
             self.banner_analyse.setText("Open Logs"); self.banner_download.hide(); self.banner.show()
         top = QHBoxLayout(); self.input = DropInput(); self.analyse_button = QPushButton("Analyse"); self.download_button = QPushButton("Download")
         self.input.setAccessibleName("Media URLs or search terms"); self.input.setMaximumHeight(54)
@@ -625,7 +626,7 @@ class MainWindow(QMainWindow):
         self.console_view.setPlainText(self.console_store.text(self.console_filter.currentText(), self.console_job_filter))
 
     def _save_console(self):
-        target = QFileDialog.getSaveFileName(self, "Save Console", "Morgan Media Downloader Console.txt", "Text files (*.txt)")[0]
+        target = QFileDialog.getSaveFileName(self, "Save Console", f"{DISPLAY_NAME} Console.txt", "Text files (*.txt)")[0]
         if target: Path(target).write_text(self.console_view.toPlainText() + "\n", encoding="utf-8")
 
     def _history_tab(self):
@@ -664,7 +665,11 @@ class MainWindow(QMainWindow):
         resume_all = QAction("Resume All", self); resume_all.triggered.connect(self.resume_all)
         clear = QAction("Clear Completed", self); clear.triggered.connect(self.clear_completed); downloads.addActions([pause_all, resume_all, clear])
         help_menu = self.menuBar().addMenu("Help")
-        about = QAction("About", self); about.triggered.connect(lambda: QMessageBox.about(self, "About", "Morgan Media Downloader 0.1\nDownloads media the user is authorised to save.\nSpotify links are matched to supported sources; Spotify audio is never decrypted."))
+        about = QAction(f"About {DISPLAY_NAME}", self)
+        about.triggered.connect(lambda: QMessageBox.about(
+            self, f"About {DISPLAY_NAME}", f"{DISPLAY_NAME} {__version__}\nDownloads media the user is authorised to save."
+            "\nSpotify links are matched to supported sources; Spotify audio is never decrypted.",
+        ))
         versions = QAction("Component Status", self); versions.triggered.connect(self.show_component_status)
         provider = QAction("bgutil Provider Status", self); provider.triggered.connect(self.show_provider_status)
         logs = QAction("Open Logs Folder", self); logs.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(logs_dir()))))

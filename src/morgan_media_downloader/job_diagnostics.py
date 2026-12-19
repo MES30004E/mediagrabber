@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from . import DISPLAY_NAME
 from .logging_setup import redact_secrets
 from .models import DownloadJob
 
@@ -118,7 +119,7 @@ def status_summary(job: DownloadJob) -> str:
 
 def diagnostics_text(job: DownloadJob, *, app_version: str = "0.1", yt_dlp_version: str = "") -> str:
     fields = [
-        ("App", f"Morgan Media Downloader {app_version}"), ("yt-dlp", yt_dlp_version or "Unknown"),
+        ("App", f"{DISPLAY_NAME} {app_version}"), ("yt-dlp", yt_dlp_version or "Unknown"),
         ("Title", job.item.title), ("Source", job.item.original_url or job.item.source_url),
         ("Extractor", job.extractor_key or job.item.source or "Unknown"),
         ("Stage", job.failure_stage or job.postprocessing_stage or "Unknown"),

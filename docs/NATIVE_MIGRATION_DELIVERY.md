@@ -454,3 +454,10 @@ the catalog can change, and a failed save keeps the prior entry. Imported
 entries do not carry archive fingerprints, so the confirmation explicitly
 disclaims identity verification. This Library action does not change
 download History, duplicate admission, or any media file.
+
+The fallback window, About menu, diagnostics, bundle display metadata and
+Chrome Companion interface now use MediaGrabber branding. The current
+fallback bundle filename, GUI executable, native-host registration, extension
+key, Keychain services, and storage paths are unchanged. This is a display
+rename, not an installer or compatibility migration. Hosted bundle checks
+enforce the new display names and the existing extension identity.

@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from . import __version__
+from . import DISPLAY_NAME, __version__
 from .diagnostics import _binary_check
 from .logging_setup import redact_secrets
 from .paths import application_support_dir, bundle_root, find_binary
@@ -152,7 +152,7 @@ class ComponentCatalog:
                     "compatibility": compatibility, "last_checked": record.get("last_checked") or "Never",
                     "last_update": "Not managed yet", "last_error": record.get("last_error") or "None",
                     "rollback": rollback, "action": action}
-        rows = [row("app", "Morgan Media Downloader", __version__,
+        rows = [row("app", DISPLAY_NAME, __version__,
                     "Packaged app; release qualification not inferred" if getattr(sys, "frozen", False) else "Python source checkout; not an installed release")]
         rows.append(runtime_inventory(self.runtime.describe()))
         plugin = sys.modules.get("yt_dlp_plugins.extractor.getpot_bgutil")

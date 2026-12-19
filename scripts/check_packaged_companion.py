@@ -46,6 +46,8 @@ def verify_bundle(app: Path) -> dict:
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     if info.get("CFBundleIdentifier") != "com.morgan.media-downloader" or info.get("CFBundleExecutable") != "Morgan Media Downloader":
         raise RuntimeError("Unexpected app identity or GUI entry point")
+    if any(info.get(key) != "MediaGrabber" for key in ("CFBundleName", "CFBundleDisplayName")):
+        raise RuntimeError("Fallback bundle is missing MediaGrabber display branding")
     helper = app / "Contents/MacOS/MorganNativeHost"
     if helper.is_symlink() or not helper.is_file() or not os.access(helper, os.X_OK):
         raise RuntimeError("Packaged native host is missing or not an executable")
@@ -58,6 +60,8 @@ def verify_bundle(app: Path) -> dict:
         if not resource.is_file() or not resource.resolve().is_relative_to(app):
             raise RuntimeError("Companion asset is missing or escapes the bundle")
     manifest = json.loads((extension / "manifest.json").read_text())
+    if manifest.get("name") != "MediaGrabber YouTube Cookie Companion" or manifest.get("action", {}).get("default_title") != "MediaGrabber YouTube Session":
+        raise RuntimeError("Unexpected Companion display branding")
     digest = hashlib.sha256(base64.b64decode(manifest["key"], validate=True)).hexdigest()[:32]
     extension_id = "".join(chr(ord("a") + int(char, 16)) for char in digest)
     if ORIGIN != f"chrome-extension://{extension_id}/":

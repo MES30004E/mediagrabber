@@ -66,5 +66,6 @@ coll = COLLECT(host_exe, exe, a.binaries, a.datas, strip=False, upx=False, upx_e
 app = BUNDLE(coll, name="Morgan Media Downloader.app", icon=str(root / "resources" / "AppIcon.icns"),
              bundle_identifier="com.morgan.media-downloader", version="0.1.0",
              info_plist={"CFBundleExecutable": "Morgan Media Downloader", "NSHighResolutionCapable": True,
+                         "CFBundleName": "MediaGrabber", "CFBundleDisplayName": "MediaGrabber",
                          "LSMinimumSystemVersion": "15.0" if media_stage else "12.0",
                          "NSHumanReadableCopyright": "Copyright © 2026 Morgan"})

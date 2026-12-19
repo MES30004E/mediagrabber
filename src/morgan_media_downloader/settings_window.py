@@ -29,7 +29,7 @@ from .yt_runtime import YtDlpRuntimeManager, get_runtime_manager
 from .ui_components import settings_page, DisclosureSection
 from .components import ComponentCatalog, runtime_inventory
 from .app_updates import AppUpdateManager
-from . import __version__
+from . import DISPLAY_NAME, __version__
 
 
 def _combo(values: list[str], current: str) -> QComboBox:
@@ -493,7 +493,7 @@ class SettingsWindow(QDialog):
         form.addRow(self.app_stage_button); form.addRow(self.app_stage_cancel); form.addRow(self.app_stage_status)
         self._render_app_stage()
         self.component_labels = {}
-        for key, name in (("app", "Morgan Media Downloader"), ("yt_dlp", "yt-dlp"), ("provider", "PO-token provider"),
+        for key, name in (("app", DISPLAY_NAME), ("yt_dlp", "yt-dlp"), ("provider", "PO-token provider"),
                           ("ffmpeg", "FFmpeg"), ("ffprobe", "FFprobe"), ("companion", "Cookie Companion")):
             label = QLabel("Not inspected yet"); label.setWordWrap(True); label.setTextFormat(Qt.TextFormat.PlainText)
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)

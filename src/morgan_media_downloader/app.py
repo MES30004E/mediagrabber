@@ -5,6 +5,7 @@ import sys
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QApplication
 
+from . import DISPLAY_NAME
 from .logging_setup import configure_logging
 from .yt_runtime import get_runtime_manager
 
@@ -27,7 +28,7 @@ def main() -> int:
     QCoreApplication.setOrganizationName("Morgan")
     QCoreApplication.setApplicationName("Morgan Media Downloader")
     application = QApplication(sys.argv)
-    application.setApplicationDisplayName("Morgan Media Downloader")
+    application.setApplicationDisplayName(DISPLAY_NAME)
     window = MainWindow(runtime_manager); window.show()
     return application.exec()
 

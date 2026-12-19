@@ -25,7 +25,7 @@ export async function capture(api, consent) {
   if (candidates.length !== 1) throw new Error("Cannot uniquely identify this Incognito cookie store. No cookies were captured.");
   const storeId = candidates[0].id;
   const pending = await api.runtime.sendNativeMessage(HOST, {type: "hello"});
-  if (pending.status !== "pending") throw new Error("Start Connect or Reconnect in Morgan before capture.");
+  if (pending.status !== "pending") throw new Error("Start Connect or Reconnect in MediaGrabber before capture.");
   await api.tabs.update(tab.id, {url: "https://www.youtube.com/robots.txt"});
   let ready = false;
   for (let i = 0; i < 100; i++) {
@@ -47,6 +47,6 @@ export async function capture(api, consent) {
     type: "capture", operation_id: pending.operation_id, nonce: pending.nonce,
     consent: true, incognito: true, store_id: storeId, cookies,
   });
-  if (reply.status !== "imported") throw new Error("Morgan rejected the import or Keychain storage failed. Reconnect in Morgan and retry.");
+  if (reply.status !== "imported") throw new Error("MediaGrabber rejected the import or Keychain storage failed. Reconnect in MediaGrabber and retry.");
   return {status: "imported", cookieCount: reply.cookie_count};
 }

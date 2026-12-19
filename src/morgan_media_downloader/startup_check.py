@@ -38,6 +38,7 @@ def run_startup_check(report_path: Path, *, queue_items: int | None = None) -> i
             # discovery. No existing settings, history, auth or runtime is used.
             from PySide6.QtCore import QCoreApplication, QTimer
             from PySide6.QtWidgets import QApplication
+            from . import DISPLAY_NAME
             from .settings import AppSettings, SettingsStore
             from .yt_runtime import YtDlpRuntimeManager
             from .ui import MainWindow
@@ -52,6 +53,7 @@ def run_startup_check(report_path: Path, *, queue_items: int | None = None) -> i
             QCoreApplication.setOrganizationName("Morgan")
             QCoreApplication.setApplicationName("Morgan Media Downloader")
             application = QApplication([]); application.setQuitOnLastWindowClosed(False)
+            application.setApplicationDisplayName(DISPLAY_NAME)
             window = MainWindow(manager)
             # The GUI is real. Timed connection/provider/clipboard/update work is
             # explicitly outside this diagnostic; stop it before the event loop.

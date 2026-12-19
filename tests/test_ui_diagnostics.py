@@ -27,6 +27,7 @@ def _window(tmp_path, monkeypatch):
 
 def test_console_tab_adaptive_queue_job_details_and_warning_checklist(tmp_path, monkeypatch):
     window = _window(tmp_path, monkeypatch)
+    assert window.windowTitle() == "MediaGrabber"
     assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Download", "Queue", "History", "Console", "Settings"]
     media = DownloadJob(MediaItem("https://test/media", "Media", source="YouTube"), DownloadOptions(download_dir=str(tmp_path)))
     media.status = JobStatus.COMPLETED_WARNINGS; media.warnings = ["Japanese subtitles unavailable"]
