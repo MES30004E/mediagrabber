@@ -5,11 +5,13 @@ import os
 import argparse
 import hashlib
 import json
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import re
 import sqlite3
 from pathlib import Path
 import subprocess
+from threading import Thread
 import wave
 from PIL import Image
 
@@ -54,7 +56,51 @@ REQUIRED_CONVERSION_CHECKS = {
     "NATIVE_CONVERSION playable MP4 verified",
     "NATIVE_CONVERSION alternate audio and caption selection verified",
     "NATIVE_CONVERSION Library reference verified",
+    "NATIVE_DOWNLOAD loopback media verified through packaged worker and History",
 }
+
+DOWNLOAD_FIXTURE_PATH = "/synthetic-download.mp4"
+
+
+@contextmanager
+def serve_download_fixture(source: Path):
+    """Serve one generated asset, without exposing files or forwarding requests."""
+    payload = source.read_bytes()
+    if not 0 < len(payload) < 2_000_000:
+        raise ValueError("Expected a bounded synthetic download fixture")
+
+    class FixtureHandler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def send_fixture(self, *, body):
+            if self.path != DOWNLOAD_FIXTURE_PATH or self.headers.get("Authorization") or self.headers.get("Cookie"):
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            if body:
+                try:
+                    self.wfile.write(payload)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # The extractor can close after probing the headers.
+
+        def do_HEAD(self):
+            self.send_fixture(body=False)
+
+        def do_GET(self):
+            self.send_fixture(body=True)
+
+    with HTTPServer(("127.0.0.1", 0), FixtureHandler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield str(server.server_port)
+        finally:
+            server.shutdown()
+            thread.join()
 
 
 def verify_runtime(stdout: str, *, media_tools: bool, expected_revision: str | None = None) -> None:
@@ -99,8 +145,13 @@ def main(executable: str, *, media_tools: bool = False) -> None:
         raise ValueError("Expected a full lowercase source revision from hosted CI")
     if media_tools:
         verify_media_tools(Path(executable).parent, Path(env["MEDIAGRABBER_SMOKE_STATE"]))
-    result = subprocess.run([executable, "--native-window-smoke"], env=env, timeout=90 if media_tools else 60,
-                            stdout=subprocess.PIPE, text=True)
+    source = Path(env["MEDIAGRABBER_SMOKE_STATE"]) / "Synthetic Conversion Result" / "Converted.mp4"
+    env.pop("MEDIAGRABBER_SMOKE_DOWNLOAD_PORT", None)
+    with serve_download_fixture(source) if media_tools else nullcontext() as port:
+        if port is not None:
+            env["MEDIAGRABBER_SMOKE_DOWNLOAD_PORT"] = port
+        result = subprocess.run([executable, "--native-window-smoke"], env=env, timeout=110 if media_tools else 60,
+                                stdout=subprocess.PIPE, text=True)
     # Retain only the app's known diagnostic strata, never arbitrary stdout.
     for line in result.stdout.splitlines():
         if line in REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS or line.startswith(

@@ -4,6 +4,8 @@ from pathlib import Path
 import sqlite3
 import sys
 from types import SimpleNamespace
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, Request, build_opener
 import wave
 
 import pytest
@@ -19,6 +21,25 @@ def fixture_png(width, height, marker):
     with BytesIO() as stream:
         image.save(stream, format="PNG")
         return stream.getvalue()
+
+
+def test_loopback_fixture_serves_one_generated_asset_without_auth(tmp_path):
+    fixture = tmp_path / "fixture.mp4"
+    fixture.write_bytes(b"synthetic media")
+    opener = build_opener(ProxyHandler({}))
+    with check_native_window.serve_download_fixture(fixture) as port:
+        root = f"http://127.0.0.1:{port}"
+        target = root + check_native_window.DOWNLOAD_FIXTURE_PATH
+        with opener.open(Request(target, method="HEAD"), timeout=3) as response:
+            assert response.headers.get_content_type() == "video/mp4"
+            assert response.read() == b""
+        with opener.open(target, timeout=3) as response:
+            assert response.read() == b"synthetic media"
+        for request in (Request(root + "/unrelated"), Request(target, headers={"Cookie": "synthetic=1"})):
+            with pytest.raises(HTTPError) as rejected:
+                opener.open(request, timeout=3)
+            assert rejected.value.code == 404
+            rejected.value.close()
 
 
 @pytest.mark.parametrize("progress", [bytes([5, 12, 94]), bytes([5, 94, 12])])
