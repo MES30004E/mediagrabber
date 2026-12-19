@@ -138,3 +138,24 @@ def test_baseline_is_bound_to_exact_attempt_and_immutable_after_queue_clear(tmp_
         assert output.read_bytes() == b"original"
     finally:
         reopened.close()
+
+
+def test_terminal_candidate_and_optional_baseline_commit_together(tmp_path):
+    db = Database(tmp_path / "archive.sqlite3")
+    job = completed_job(tmp_path)
+    volume = uuid4()
+    output = tmp_path / "fixture.mp4"
+    output.write_bytes(b"example")
+    _, fingerprint = check_file(output, str(volume), lambda _: str(volume))
+    assert fingerprint is not None
+    baseline = ArchiveFileBaseline(volume, fingerprint)
+    try:
+        with pytest.raises(ValueError, match="baseline"):
+            db.save_archive_completion(job, uuid4(), baseline=replace(baseline, fingerprint=replace(fingerprint, sha256="bad")))
+        assert not db.load_jobs()
+        assert not db.archive_candidates([job.item.media_identity])
+        db.save_archive_completion(job, uuid4(), baseline=baseline)
+        candidate, = db.archive_candidates([job.item.media_identity])
+        assert db.archive_baseline(candidate) == baseline
+    finally:
+        db.close()

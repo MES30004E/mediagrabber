@@ -635,7 +635,12 @@ completion-time probe can attach a volume ID and full-file fingerprint to the
 exact recorded attempt. The first baseline is immutable; a delayed probe
 cannot bind different bytes or a different attempt onto a saved record.
 This does not backfill old candidates or enable admission. The production
-volume/probe adapter still needs wiring and qualification.
+volume/probe adapter is now wired in the fallback worker. It only attempts
+bounded reads (64 MiB maximum and a cooperative four-second budget), obtains
+the macOS mount UUID through a read-only query, and saves successful evidence
+with the completion in the same SQLite transaction. Unavailable volume
+services or files outside the budget leave the candidate unverified. Native
+admission does not yet consume this shared archive.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

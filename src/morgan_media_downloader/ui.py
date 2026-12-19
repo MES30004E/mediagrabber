@@ -25,7 +25,8 @@ from PySide6.QtWidgets import (
 )
 
 from . import DISPLAY_NAME, __version__
-from .database import Database
+from .archive_file import capture_completion_baseline
+from .database import ArchiveFileBaseline, Database
 from .collection_controls import CollectionControls
 from .queue_collections import assign_collections, collection_key
 from .queue_batch import BatchOutcome, QueueBatch
@@ -134,17 +135,28 @@ def _analysis_operation(values: list[str], proxy: str | None, settings: AppSetti
     return {"items": result, "torrent": torrent, "context": context, "authentication": effective_auth}
 
 
+@dataclass(frozen=True)
+class _DownloadResult:
+    job: DownloadJob
+    baseline: ArchiveFileBaseline
+
+
 def _media_download_operation(job: DownloadJob, proxy: str | None, settings: AppSettings,
                               runtime: RuntimeSnapshot, cancel_event: threading.Event,
-                              progress: Callable[[object], None], managed_tor: ManagedTor | None = None) -> DownloadJob:
+                              progress: Callable[[object], None], managed_tor: ManagedTor | None = None) -> DownloadJob | _DownloadResult:
     owned = copy.deepcopy(job)
     circuit = None
     if managed_tor is not None:
         circuit = lambda current, attempt: _rotate_managed_tor(managed_tor, runtime)
-    return download_job(owned, proxy, settings.provider_base_url, settings.provider_server_home,
+    result = download_job(owned, proxy, settings.provider_base_url, settings.provider_server_home,
                         lambda value: progress(copy.deepcopy(value)), cancel_event, runtime,
                         lambda category, message, level: progress({"console": (category, message, level),
                                                                    "job_id": owned.id}), circuit)
+    if result.resolved_media_identity == result.item.media_identity and Database.archive_candidate_eligible(result):
+        evidence = capture_completion_baseline(Path(result.output_file), cancel_event.is_set)
+        if evidence is not None:
+            return _DownloadResult(result, ArchiveFileBaseline(*evidence))
+    return result
 
 
 def _rotate_managed_tor(tor: ManagedTor, runtime: RuntimeSnapshot) -> dict[str, object]:
@@ -1394,13 +1406,15 @@ class MainWindow(QMainWindow):
             category, message, level = payload["console"]
             self.console_store.append(category, message, str(payload.get("job_id") or ""), level)
 
-    def _job_result(self, job: DownloadJob):
+    def _job_result(self, result: DownloadJob | _DownloadResult):
+        job, baseline = (result.job, result.baseline) if isinstance(result, _DownloadResult) else (result, None)
         attempt = self._dispatch_attempts.get(job.id)
         if attempt is None or job.id not in self.active or job.id not in self.jobs:
             return
-        self._job_changed(job, archive_attempt=attempt)
+        self._job_changed(job, archive_attempt=attempt, archive_baseline=baseline)
 
-    def _job_changed(self, job: DownloadJob, *, archive_attempt: UUID | None = None):
+    def _job_changed(self, job: DownloadJob, *, archive_attempt: UUID | None = None,
+                     archive_baseline: ArchiveFileBaseline | None = None):
         current = self.jobs.get(job.id)
         if current and current.collection_id and not job.collection_id:
             job.collection_id=current.collection_id; job.collection_name=current.collection_name
@@ -1418,7 +1432,10 @@ class MainWindow(QMainWindow):
         try:
             if (archive_attempt is not None and job.resolved_media_identity == job.item.media_identity
                     and self.database.archive_candidate_eligible(job)):
-                self.database.save_archive_completion(job, archive_attempt)
+                if archive_baseline is None:
+                    self.database.save_archive_completion(job, archive_attempt)
+                else:
+                    self.database.save_archive_completion(job, archive_attempt, baseline=archive_baseline)
             else:
                 self.database.save_job(job)
         except (sqlite3.Error, OSError, TypeError, ValueError):

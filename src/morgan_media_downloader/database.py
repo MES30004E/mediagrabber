@@ -114,11 +114,13 @@ class Database:
                 and output.suffix.casefold() not in {".part", ".ytdl", ".aria2"}
                 and job.output_file in job.final_files)
 
-    def save_archive_completion(self, job: DownloadJob, attempt_id: UUID) -> None:
-        """Commit a scheduler-fenced completion and its unverified candidate.
+    def save_archive_completion(
+        self, job: DownloadJob, attempt_id: UUID, *, baseline: ArchiveFileBaseline | None = None,
+    ) -> None:
+        """Commit a scheduler-fenced completion and its archive candidate.
 
-        The future caller must validate current attempt ownership before calling;
-        this method never probes, claims, or manipulates the file itself.
+        The caller must validate current attempt ownership before calling and
+        supply any completion-time baseline. This method does not read files.
         """
         if not isinstance(attempt_id, UUID) or not self.archive_candidate_eligible(job):
             raise ValueError("Archive completion requires an attempt, identity and primary final output")
@@ -138,6 +140,8 @@ class Database:
                     raise ValueError("Conflicting archive attempt")
                 return  # An old terminal callback must not recreate a cleared queue row.
             self._connection.execute(self._UPSERT_JOB, self._job_values(job))
+            if baseline is not None:
+                self._insert_archive_baseline(ArchiveCandidate(key, *values, job.updated_at), baseline)
 
     def archive_candidates(self, media_identities: Iterable[str]) -> list[ArchiveCandidate]:
         keys = iter(dict.fromkeys(key for key in media_identities if key))
@@ -159,12 +163,15 @@ class Database:
         The caller owns the probe and verifies volume/bytes, not this DB.
         Never replace a baseline with later bytes found at the same path.
         """
+        with self._lock, self._connection:
+            return self._insert_archive_baseline(candidate, baseline)
+
+    def _insert_archive_baseline(self, candidate: ArchiveCandidate, baseline: ArchiveFileBaseline) -> bool:
         fingerprint = baseline.fingerprint
         if (not isinstance(baseline.volume_id, UUID) or fingerprint.size <= 0
                 or len(fingerprint.sha256) != 64 or any(c not in "0123456789abcdef" for c in fingerprint.sha256)):
             raise ValueError("Invalid archive file baseline")
-        with self._lock, self._connection:
-            inserted = self._connection.execute(
+        inserted = self._connection.execute(
                 """INSERT INTO archive_file_baselines_v1
                        (attempt_id,volume_id,device,inode,size,modified_ns,changed_ns,sha256)
                    SELECT attempt_id,?,?,?,?,?,?,? FROM archive_candidates_v1
@@ -173,8 +180,8 @@ class Database:
                 (str(baseline.volume_id), fingerprint.device, str(fingerprint.inode), fingerprint.size,
                  fingerprint.modified_ns, fingerprint.changed_ns, fingerprint.sha256,
                  candidate.attempt_id, candidate.media_identity, candidate.job_id, candidate.path, candidate.completed_at),
-            )
-            return inserted.rowcount == 1
+        )
+        return inserted.rowcount == 1
 
     def archive_baseline(self, candidate: ArchiveCandidate) -> ArchiveFileBaseline | None:
         with self._lock:

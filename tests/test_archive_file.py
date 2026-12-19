@@ -4,6 +4,19 @@ from hashlib import sha256
 import pytest
 
 from morgan_media_downloader import archive_file
+from uuid import uuid4
+
+
+def test_completion_probe_binds_volume_and_refuses_cancelled_or_oversized_file(tmp_path):
+    path = tmp_path / "media.mp4"
+    path.write_bytes(b"verified")
+    volume = uuid4()
+    baseline = archive_file.capture_completion_baseline(path, lambda: False, volume_at=lambda _: volume)
+    assert baseline is not None and baseline[0] == volume and baseline[1].size == 8
+    assert archive_file.capture_completion_baseline(path, lambda: True, volume_at=lambda _: volume) is None
+    with path.open("r+b") as handle:
+        handle.truncate(64 * 1024 * 1024 + 1)
+    assert archive_file.capture_completion_baseline(path, lambda: False, volume_at=lambda _: volume) is None
 from morgan_media_downloader.archive_policy import FileEvidence
 
 
