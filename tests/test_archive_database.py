@@ -1,0 +1,104 @@
+from uuid import uuid4
+
+import pytest
+
+from morgan_media_downloader.database import Database
+from morgan_media_downloader.models import DownloadJob, DownloadOptions, JobStatus, MediaItem
+
+
+def completed_job(tmp_path, identity="v1:youtube:AbCdEF123_-"):
+    output = str(tmp_path / "fixture.mp4")
+    return DownloadJob(MediaItem("https://example.test/video", "Fixture", media_identity=identity),
+                       DownloadOptions(), status=JobStatus.COMPLETED, output_file=output,
+                       final_files=[output])
+
+
+def test_candidate_is_idempotent_persistent_and_independent_of_queue(tmp_path):
+    path = tmp_path / "downloads.sqlite3"
+    db = Database(path)
+    job = completed_job(tmp_path)
+    attempt = uuid4()
+    try:
+        db.save_archive_completion(job, attempt)
+        db.save_archive_completion(job, attempt)
+        assert len(db.load_jobs()) == 1
+        db.clear_completed()
+        db.save_archive_completion(job, attempt)
+        assert db.load_jobs() == []
+    finally:
+        db.close()
+    db = Database(path)
+    try:
+        records = db.archive_candidates([job.item.media_identity])
+        assert len(records) == 1
+        assert records[0].attempt_id == str(attempt)
+        assert records[0].job_id == job.id
+        assert records[0].path == job.output_file
+    finally:
+        db.close()
+
+
+def test_conflicting_attempt_rolls_back_job_update_without_replacing_candidate(tmp_path):
+    db = Database(tmp_path / "jobs.sqlite3")
+    job = completed_job(tmp_path)
+    attempt = uuid4()
+    try:
+        db.save_archive_completion(job, attempt)
+        original = job.output_file
+        job.output_file = str(tmp_path / "different.mp4")
+        job.final_files = [job.output_file]
+        with pytest.raises(ValueError, match="attempt"):
+            db.save_archive_completion(job, attempt)
+        assert db.load_jobs()[0].output_file == original
+        assert db.archive_candidates([job.item.media_identity])[0].path == original
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("invalid", ["no identity", "partial path", "failed"])
+def test_no_candidate_for_unqualified_completion(tmp_path, invalid):
+    db = Database(tmp_path / "jobs.sqlite3")
+    job = completed_job(tmp_path)
+    if invalid == "no identity":
+        job.item.media_identity = ""
+    elif invalid == "partial path":
+        job.final_files = []
+    else:
+        job.status = JobStatus.FAILED
+    try:
+        with pytest.raises(ValueError):
+            db.save_archive_completion(job, uuid4())
+        assert not db.load_jobs()
+        assert not db.archive_candidates(["v1:youtube:AbCdEF123_-"])
+    finally:
+        db.close()
+
+
+def test_lookup_is_batched_and_does_not_duplicate_results(tmp_path):
+    db = Database(tmp_path / "jobs.sqlite3")
+    job = completed_job(tmp_path)
+    try:
+        db.save_archive_completion(job, uuid4())
+        keys = [f"other:{i}" for i in range(5000)]
+        keys.insert(10, job.item.media_identity)
+        keys.append(job.item.media_identity)
+        assert len(db.archive_candidates(keys)) == 1
+    finally:
+        db.close()
+
+
+def test_job_serialization_failure_rolls_back_inserted_archive_candidate(tmp_path, monkeypatch):
+    db = Database(tmp_path / "jobs.sqlite3")
+    job = completed_job(tmp_path)
+
+    def fail():
+        raise RuntimeError("serialization fixture")
+
+    monkeypatch.setattr(job, "to_dict", fail)
+    try:
+        with pytest.raises(RuntimeError, match="serialization fixture"):
+            db.save_archive_completion(job, uuid4())
+        assert not db.load_jobs()
+        assert not db.archive_candidates([job.item.media_identity])
+    finally:
+        db.close()

@@ -1,10 +1,10 @@
 """Side-effect-free duplicate decisions over already verified archive evidence."""
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import Enum
 
 
-class FileEvidence(StrEnum):
+class FileEvidence(str, Enum):
     VERIFIED = "verified"
     MISSING = "missing"
     UNAVAILABLE = "unavailable"
@@ -12,7 +12,7 @@ class FileEvidence(StrEnum):
     CHANGED = "changed"
 
 
-class Admission(StrEnum):
+class Admission(str, Enum):
     NEW = "new"
     EXISTING = "existing"
     MISSING = "missing"

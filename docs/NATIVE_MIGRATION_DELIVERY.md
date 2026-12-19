@@ -123,3 +123,14 @@ active job. Unknown identities are not collapsed. A 5,000-row regression
 checks stable row order and one lookup per distinct inactive identity.
 These are decision rules, not evidence that the filesystem was checked.
 No UI or dispatcher consumes them yet.
+
+The first archive persistence checkpoint adds an indexed, versioned candidate
+table independent of queue rows. The completion API commits both records in one
+transaction, handles repeated callbacks without resurrecting cleared jobs,
+and rolls back both writes on error. These candidates are unverified. Scheduler
+attempt fencing and file/volume evidence storage remain prerequisites for
+connecting this API to automatic admission or Library.
+
+Local full Python suite before the candidate-table change: 1,187 passed,
+five existing Qt deprecation warnings. Candidate-table regressions run
+separately; hosted results must be tied to the exact published commit.

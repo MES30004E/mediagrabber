@@ -4,15 +4,33 @@ import json
 import sqlite3
 import threading
 from collections.abc import Iterable
-from itertools import chain
+from dataclasses import dataclass
+from itertools import chain, islice
 from pathlib import Path
+from uuid import UUID
 
 from .models import DownloadJob, JobStatus
 from .history_presentation import HistoryRow, history_row_from_record
 from .paths import application_support_dir
 
 
+@dataclass(frozen=True, slots=True)
+class ArchiveCandidate:
+    """A claimed primary output, not proof of a present or verified file."""
+    attempt_id: str
+    media_identity: str
+    job_id: str
+    path: str
+    completed_at: str
+
+
 class Database:
+    _UPSERT_JOB = """INSERT INTO jobs(id,status,title,source_url,output_file,created_at,updated_at,payload)
+                     VALUES(?,?,?,?,?,?,?,?)
+                     ON CONFLICT(id) DO UPDATE SET status=excluded.status,title=excluded.title,
+                     source_url=excluded.source_url,output_file=excluded.output_file,
+                     updated_at=excluded.updated_at,payload=excluded.payload"""
+
     def __init__(self, path: Path | None = None):
         self.path = path or application_support_dir() / "downloads.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -38,30 +56,79 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs(created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
+                CREATE TABLE IF NOT EXISTS archive_candidates_v1 (
+                    attempt_id TEXT PRIMARY KEY NOT NULL,
+                    media_identity TEXT NOT NULL,
+                    job_id TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    completed_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_archive_candidates_v1_media
+                    ON archive_candidates_v1(media_identity);
                 """
             )
 
     def save_job(self, job: DownloadJob) -> None:
         self.save_jobs((job,))
 
+    @staticmethod
+    def _job_values(job: DownloadJob) -> tuple:
+        return (job.id, job.status.value, job.item.title, job.item.source_url, job.output_file,
+                job.created_at, job.updated_at, json.dumps(job.to_dict(), ensure_ascii=False))
+
     def save_jobs(self, jobs: Iterable[DownloadJob]) -> None:
         """Atomically persist one caller-bounded batch; roll back on any failure."""
         iterator = iter(jobs)
         try: first = next(iterator)
         except StopIteration: return
-        def rows():
-            for job in chain((first,), iterator):
-                yield (job.id, job.status.value, job.item.title, job.item.source_url, job.output_file,
-                       job.created_at, job.updated_at, json.dumps(job.to_dict(), ensure_ascii=False))
         with self._lock, self._connection:
             self._connection.executemany(
-                """INSERT INTO jobs(id,status,title,source_url,output_file,created_at,updated_at,payload)
-                   VALUES(?,?,?,?,?,?,?,?)
-                   ON CONFLICT(id) DO UPDATE SET status=excluded.status,title=excluded.title,
-                   source_url=excluded.source_url,output_file=excluded.output_file,
-                   updated_at=excluded.updated_at,payload=excluded.payload""",
-                rows(),
+                self._UPSERT_JOB, map(self._job_values, chain((first,), iterator)),
             )
+
+    def save_archive_completion(self, job: DownloadJob, attempt_id: UUID) -> None:
+        """Commit a scheduler-fenced completion and its unverified candidate.
+
+        The future caller must validate current attempt ownership before calling;
+        this method never probes, claims, or manipulates the file itself.
+        """
+        output = Path(job.output_file)
+        if (not isinstance(attempt_id, UUID) or
+                job.status not in {JobStatus.COMPLETED, JobStatus.COMPLETED_WARNINGS} or
+                not job.item.media_identity or not output.is_absolute() or
+                output.suffix.casefold() in {".part", ".ytdl", ".aria2"} or
+                job.output_file not in job.final_files):
+            raise ValueError("Archive completion requires an attempt, identity and primary final output")
+        key = str(attempt_id)
+        values = (job.item.media_identity, job.id, job.output_file)
+        with self._lock, self._connection:
+            inserted = self._connection.execute(
+                """INSERT INTO archive_candidates_v1(attempt_id,media_identity,job_id,path,completed_at)
+                   VALUES(?,?,?,?,?) ON CONFLICT(attempt_id) DO NOTHING""",
+                (key, *values, job.updated_at),
+            )
+            if inserted.rowcount == 0:
+                existing = self._connection.execute(
+                    "SELECT media_identity,job_id,path FROM archive_candidates_v1 WHERE attempt_id = ?", (key,)
+                ).fetchone()
+                if tuple(existing) != values:
+                    raise ValueError("Conflicting archive attempt")
+                return  # An old terminal callback must not recreate a cleared queue row.
+            self._connection.execute(self._UPSERT_JOB, self._job_values(job))
+
+    def archive_candidates(self, media_identities: Iterable[str]) -> list[ArchiveCandidate]:
+        keys = iter(dict.fromkeys(key for key in media_identities if key))
+        result: list[ArchiveCandidate] = []
+        with self._lock:
+            while batch := tuple(islice(keys, 400)):
+                placeholders = ",".join("?" for _ in batch)
+                rows = self._connection.execute(
+                    "SELECT attempt_id,media_identity,job_id,path,completed_at "
+                    f"FROM archive_candidates_v1 WHERE media_identity IN ({placeholders}) "
+                    "ORDER BY media_identity,completed_at,attempt_id", batch,
+                )
+                result.extend(ArchiveCandidate(*row) for row in rows)
+        return result
 
     def load_jobs(self) -> list[DownloadJob]:
         with self._lock:
