@@ -22,6 +22,11 @@ from .protocol import Command, CommandType, Configuration, EventType, MAX_FRAME_
 
 _runtime_lock = threading.Lock()
 _bundled_snapshot = None
+MAX_SESSION_ITEMS = 4096
+
+
+class AnalysisCapacityExceeded(Exception):
+    """The current analysis cannot be reviewed within the session budget."""
 
 
 def bundled_runtime() -> RuntimeSnapshot:
@@ -130,7 +135,7 @@ class BackendService:
                 self.ready = True
                 result = {'selected_version': VERSION, 'capabilities': [v.value for v in CommandType],
                           'max_frame_bytes': MAX_FRAME_BYTES, 'max_analysis_inputs': 100,
-                          'max_concurrent_operations': 4, 'max_session_items': 4096,
+                          'max_concurrent_operations': 4, 'max_session_items': MAX_SESSION_ITEMS,
                           'durable_jobs': False, 'runtime_source': 'bundled', 'secret_ipc': False}
                 self._respond(command, 'completed', result)
                 self._send('event', EventType.READY, command, result)
@@ -189,6 +194,7 @@ class BackendService:
     def _analyse(self, op):
         count = 0
         effective = ''
+        allocated = []
         try:
             self._event(op, EventType.ANALYSIS_STARTED, {'operation_id': op.command.request_id})
             config = op.command.payload.config
@@ -206,13 +212,16 @@ class BackendService:
                     for item in items:
                         with self.lock:
                             if op.stop.is_set(): break
-                            if len(self.sources) >= 4096: raise RuntimeError('capacity')
+                            if len(self.sources) >= MAX_SESSION_ITEMS: raise AnalysisCapacityExceeded
                             source_id = str(uuid4())
                             self.sources[source_id] = (op.command.request_id, copy.deepcopy(item), config)
+                            allocated.append(source_id)
                             count += 1
                             self._event(op, EventType.ANALYSIS_ITEM, {'item': media_payload(item, source_id)}, source_id)
             with self.lock:
                 if op.stop.is_set():
+                    for source_id in allocated:
+                        self.sources.pop(source_id, None)
                     self._event(op, EventType.ANALYSIS_CANCELLED)
                 else:
                     self.completed_analyses.add(op.command.request_id)
@@ -220,8 +229,13 @@ class BackendService:
                 op.finished = True
         except Exception as exc:
             with self.lock:
+                for source_id in allocated:
+                    self.sources.pop(source_id, None)
                 if op.stop.is_set():
                     self._event(op, EventType.ANALYSIS_CANCELLED)
+                elif isinstance(exc, AnalysisCapacityExceeded):
+                    self._event(op, EventType.ANALYSIS_FAILED, {'error': error_payload(
+                        'analysis.capacity', 'extraction', 'analysis', 'The analysis exceeds the session item limit.')})
                 else:
                     if requires_authentication(exc):
                         self._event(op, EventType.AUTH_FAILED, {'error': error_payload('auth.failed', 'auth', 'analysis', 'Authentication was not accepted.')})

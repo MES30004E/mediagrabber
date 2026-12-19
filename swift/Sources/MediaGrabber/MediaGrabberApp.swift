@@ -433,7 +433,10 @@ private struct PreviewWorkspace: View {
                 switch result.stage {
                 case .ready: status = result.tableRows.isEmpty ? "No media found." : "\(result.tableRows.count) items ready to review."
                 case .cancelled: status = "Analysis cancelled."
-                default: status = "Analysis failed. Check the input or use the Python fallback for authenticated analysis."
+                default:
+                    status = result.failure == .operationFailed("analysis.capacity") ?
+                        "Too many results for one preview. Try fewer inputs or a smaller playlist." :
+                        "Analysis failed. Check the input or use the Python fallback for authenticated analysis."
                 }
             } catch let issue as PreviewState.InputIssue {
                 status = issue.message

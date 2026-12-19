@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from morgan_media_downloader.backend.service import BackendService
+from morgan_media_downloader.models import MediaItem
 from morgan_media_downloader.backend.protocol import parse_command
 from morgan_media_downloader.yt_runtime import RuntimeSnapshot
 from test_backend_protocol import command
@@ -80,6 +81,27 @@ def test_analysis_uses_existing_parser_and_item_flow(service, input, target):
     assert item['payload']['item']['collection_title'] == 'Collection'
     assert item['source_id'] == item['payload']['item']['source_id']
     assert events(messages, 'analysis.completed')[0]['payload']['count'] == 1
+
+
+def test_analysis_capacity_releases_only_failed_preview_sources(service, monkeypatch):
+    worker, messages = service
+    monkeypatch.setattr('morgan_media_downloader.backend.service.MAX_SESSION_ITEMS', 2)
+    baseline = send(worker, 'analysis.start', {'inputs': ['baseline']})
+    assert worker.wait_idle(5)
+    first_id = events(messages, 'analysis.item')[0]['source_id']
+    assert set(worker.sources) == {first_id}
+    monkeypatch.setattr('morgan_media_downloader.backend.service.analyse_with_authentication',
+                        lambda *args: ([MediaItem('https://example.test/item', 'Synthetic')] * 2, 'None'))
+    request = send(worker, 'analysis.start', {'inputs': ['too many results']})
+    assert worker.wait_idle(5)
+    failures = events(messages, 'analysis.failed')
+    assert failures[-1]['request_id'] == request
+    assert failures[-1]['payload']['error']['code'] == 'analysis.capacity'
+    assert request not in worker.completed_analyses
+    assert baseline in worker.completed_analyses
+    assert set(worker.sources) == {first_id}
+    assert [m['type'] for m in messages if m['request_id'] == request] == [
+        'analysis.start', 'analysis.started', 'analysis.item', 'analysis.failed']
 
 
 def test_private_auth_proxy_provider_preserved_by_real_policy(service):

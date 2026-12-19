@@ -490,6 +490,10 @@ explanation rather than a generic worker error or silent truncation. The
 service also checks the worker's advertised input count after handshake.
 The per-request limit counts a playlist as one input; it is not a promise
 that every large playlist can be held in a single worker session.
+The worker now reports its result-capacity failure explicitly. On failure
+or cancellation it releases the incomplete preview's source IDs without
+invalidating other completed previews. The native UI does not present those
+partial rows as ready or eligible for download.
 
 The fallback window, About menu, diagnostics, bundle display metadata and
 Chrome Companion interface now use MediaGrabber branding. The current

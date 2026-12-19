@@ -31,6 +31,7 @@ struct PreviewState {
     private(set) var stage = Stage.idle
     private(set) var requestID: UUID?
     private(set) var completedRequestID: UUID?
+    private(set) var failure: BackendError?
     private(set) var tableRows: [PreviewRow] = []
     private(set) var selected: Set<UUID> = []
     private(set) var requiresMatchReview = false
@@ -80,7 +81,10 @@ struct PreviewState {
             finish(.ready)
         case .analysisCancelled: finish(.cancelled)
         case .failure:
-            if message.eventType == .analysisFailed || message.eventType == .error { finish(.failed) }
+            if message.eventType == .analysisFailed || message.eventType == .error {
+                failure = message.operationError
+                finish(.failed)
+            }
         default: break // Authentication notices can precede successful fallback.
         }
     }

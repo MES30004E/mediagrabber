@@ -180,6 +180,26 @@ final class PreviewTests: XCTestCase {
         XCTAssertTrue(preview.selected.isEmpty)
     }
 
+    func testCapacityFailureDiscardsPartialPreviewAndRetainsOnlySafeCode() throws {
+        let request = UUID(), source = UUID()
+        var state = PreviewState()
+        state.begin(request)
+        state.accept(try item(request, source: source, origin: "https://example.test/partial"))
+        let event = try BackendMessage.decode(JSONSerialization.data(withJSONObject: [
+            "protocol_version": ProtocolContract.version, "kind": "event", "type": "analysis.failed",
+            "request_id": request.uuidString, "session_id": UUID().uuidString,
+            "job_id": NSNull(), "source_id": NSNull(), "timestamp": "2026-01-01T00:00:00Z", "sequence": 3,
+            "payload": ["error": ["code": "analysis.capacity", "category": "extraction", "stage": "analysis",
+                                  "safe_message": "Fixture", "retryable": false, "retry_options": [String]()]]
+        ]))
+        state.accept(event)
+        XCTAssertEqual(state.stage, .failed)
+        XCTAssertEqual(state.failure, .operationFailed("analysis.capacity"))
+        XCTAssertTrue(state.tableRows.isEmpty)
+        XCTAssertTrue(state.selected.isEmpty)
+        XCTAssertNil(state.completedRequestID)
+    }
+
     func testSpotifyCandidatesRequireExplicitSelectionEvenInMixedBatches() throws {
         var preview = PreviewState()
         let request = UUID(), plain = UUID(), scored = UUID(), unscored = UUID()
