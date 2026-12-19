@@ -778,6 +778,13 @@ When the worker explicitly reports a missing tool, native review prevents
 requested conversion/container output or embedded subtitles from reserving a
 destination. Automatic output and workers without the new presence field retain
 their existing behavior.
+
+The development native shell includes a Convert workspace for an explicitly
+selected local video. The bundled worker delegates to the existing conversion
+engine's QuickTime preset and publishes a verified MP4 copy without overwriting
+the original or an output that appears while it runs. This path requires the
+bundled worker and media tools; converter controls beyond that preset, progress,
+cancellation and hosted end-to-end verification remain open.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

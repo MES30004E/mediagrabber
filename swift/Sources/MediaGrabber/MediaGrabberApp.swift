@@ -124,7 +124,7 @@ private struct MainWorkspace: View {
     let allowsTransfers: Bool
     @State private var destination: Destination? = .download
 
-    private enum Destination: Hashable { case download, library, history }
+    private enum Destination: Hashable { case download, library, history, convert }
 
     var body: some View {
         NavigationView {
@@ -132,6 +132,9 @@ private struct MainWorkspace: View {
                 Label("Download", systemImage: "arrow.down.circle").tag(Destination.download)
                 Label("Library", systemImage: "play.rectangle").tag(Destination.library)
                 Label("History", systemImage: "clock").tag(Destination.history)
+                if allowsTransfers {
+                    Label("Convert", systemImage: "arrow.triangle.2.circlepath").tag(Destination.convert)
+                }
             }
             .listStyle(.sidebar)
             .frame(minWidth: 150, idealWidth: 165)
@@ -147,6 +150,12 @@ private struct MainWorkspace: View {
                 }
                 if destination == .history {
                     TransferHistoryWorkspace(journal: journal, library: library)
+                }
+                if allowsTransfers {
+                    ConversionWorkspace(worker: service?.configuration)
+                        .opacity(destination == .convert ? 1 : 0)
+                        .allowsHitTesting(destination == .convert)
+                        .accessibilityHidden(destination != .convert)
                 }
             }
             .onChange(of: destination) { if $0 == nil { destination = .download } }

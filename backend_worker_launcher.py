@@ -6,6 +6,7 @@ import sys
 import subprocess
 
 from morgan_media_downloader.backend.worker import main
+from morgan_media_downloader.backend.local_conversion import convert_in_reserved_folder
 from morgan_media_downloader.paths import bundle_root, find_binary
 
 
@@ -44,4 +45,11 @@ def _verify_aac(tools: dict[str, str]) -> bool:
 if __name__ == "__main__":
     if sys.argv[1:] == ["--check-bundled-media-tools"] and os.environ.get("MEDIAGRABBER_BUNDLE_PROBE") == "1":
         raise SystemExit(report_media_tools())
+    if len(sys.argv) == 6 and sys.argv[1] == "--convert-local" and os.environ.get("MEDIAGRABBER_LOCAL_CONVERSION") == "1":
+        try:
+            convert_in_reserved_folder(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]))
+        except Exception:
+            # Paths and media metadata must not spill into captured logs.
+            raise SystemExit(1) from None
+        raise SystemExit(0)
     raise SystemExit(main())

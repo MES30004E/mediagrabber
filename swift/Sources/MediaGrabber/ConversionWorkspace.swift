@@ -1,0 +1,72 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+import MorganBackendClient
+
+struct ConversionWorkspace: View {
+    let worker: WorkerConfiguration?
+    @State private var source: URL?
+    @State private var destination: URL?
+    @State private var choosingSource = false
+    @State private var choosingDestination = false
+    @State private var converting = false
+    @State private var message = "Choose a local video to make a QuickTime-compatible MP4 copy."
+    @State private var output: URL?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Convert").font(.title2.bold())
+            Text(message).foregroundColor(.secondary)
+            HStack {
+                Button("Choose Video…") { choosingSource = true }
+                if let source { Text(source.lastPathComponent).lineLimit(1) }
+            }
+            HStack {
+                Button("Choose Output Folder…") { choosingDestination = true }
+                if let destination { Text(destination.path).lineLimit(1).truncationMode(.middle) }
+            }
+            Text("The original file stays unchanged. The copy goes into a new folder.").foregroundColor(.secondary)
+            Button("Convert to MP4", action: convert)
+                .disabled(converting || source == nil || destination == nil || worker?.arguments.isEmpty != true)
+            if converting { ProgressView("Converting…") }
+            if let output {
+                Button("Show Converted File") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
+            }
+            if worker?.arguments.isEmpty != true {
+                Text("Conversion requires a bundled media worker.").foregroundColor(.secondary)
+            }
+            Spacer()
+        }
+        .padding(16)
+        .disabled(converting)
+        .fileImporter(isPresented: $choosingSource, allowedContentTypes: [.movie]) { result in
+            if case .success(let url) = result { source = url; output = nil }
+        }
+        .background {
+            Color.clear.fileImporter(isPresented: $choosingDestination, allowedContentTypes: [.folder]) { result in
+                if case .success(let url) = result { destination = url; output = nil }
+            }
+        }
+    }
+
+    private func convert() {
+        guard !converting, let worker, let source, let destination else { return }
+        converting = true
+        output = nil
+        Task { @MainActor in
+            let sourceAccess = source.startAccessingSecurityScopedResource()
+            let destinationAccess = destination.startAccessingSecurityScopedResource()
+            defer {
+                if sourceAccess { source.stopAccessingSecurityScopedResource() }
+                if destinationAccess { destination.stopAccessingSecurityScopedResource() }
+                converting = false
+            }
+            do {
+                output = try await NativeLocalConversion.convert(source, in: destination, worker: worker)
+                message = "Conversion complete. The original was kept."
+            } catch {
+                message = "Conversion couldn’t finish. Check the source, destination, and bundled media tools. The original was kept."
+            }
+        }
+    }
+}
