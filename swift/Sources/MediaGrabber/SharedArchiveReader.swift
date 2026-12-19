@@ -73,7 +73,7 @@ struct SharedArchiveReader: Sendable {
         }
     }
 
-    enum Failure: Error { case unavailable }
+    enum Failure: Error { case unavailable, openFailed(Int32) }
     let database: URL
 
     func snapshot(_ key: String) throws -> Snapshot {
@@ -315,17 +315,22 @@ struct SharedArchiveReader: Sendable {
 
     private func withSnapshot<Value>(default empty: Value, writing: Bool = false,
                                      _ read: (OpaquePointer, Set<String>) throws -> Value) throws -> Value {
+        // macOS can expose a legitimate database through an aliased parent
+        // (e.g. /var or /tmp). Resolve only the parent so SQLite's no-follow
+        // check still rejects a symlink at the database leaf.
+        let parent = database.deletingLastPathComponent().resolvingSymlinksInPath()
+        let path = parent.appendingPathComponent(database.lastPathComponent).path
         var info = stat()
-        if lstat(database.path, &info) != 0 {
+        if lstat(path, &info) != 0 {
             if errno == ENOENT, !writing { return empty }
             throw Failure.unavailable
         }
         guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw Failure.unavailable }
         var connection: OpaquePointer?
         let flags = (writing ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY) | SQLITE_OPEN_NOFOLLOW
-        let opened = sqlite3_open_v2(database.path, &connection, flags, nil)
+        let opened = sqlite3_open_v2(path, &connection, flags, nil)
         defer { if let connection { sqlite3_close(connection) } }
-        guard opened == SQLITE_OK, let connection else { throw Failure.unavailable }
+        guard opened == SQLITE_OK, let connection else { throw Failure.openFailed(opened) }
         sqlite3_busy_timeout(connection, 200)
         // Read schema and rows in one consistent WAL snapshot, including when
         // the fallback upgrades an older database concurrently.

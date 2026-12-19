@@ -18,6 +18,26 @@ final class SharedArchiveReaderTests: XCTestCase {
 
     private func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "''") + "'" }
 
+    func testArchiveResolvesParentAliasButRejectsDatabaseLeafSymlink() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let real = root.appendingPathComponent("real")
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = real.appendingPathComponent("downloads.sqlite3")
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(database.path, &handle), SQLITE_OK)
+        let db = try XCTUnwrap(handle)
+        defer { sqlite3_close(db) }
+        try sql(db, "CREATE TABLE jobs (id TEXT);")
+        let alias = root.appendingPathComponent("alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: real)
+        let reader = SharedArchiveReader(database: alias.appendingPathComponent("downloads.sqlite3"))
+        XCTAssertTrue(try reader.snapshot(key).candidates.isEmpty)
+        let leaf = root.appendingPathComponent("leaf.sqlite3")
+        try FileManager.default.createSymbolicLink(at: leaf, withDestinationURL: database)
+        XCTAssertThrowsError(try SharedArchiveReader(database: leaf).snapshot(key))
+    }
+
     @MainActor
     func testHistoryKeepsNativeRecordWhenArchiveAlsoIndexesItsOutput() {
         let timestamp = Date(timeIntervalSince1970: 100)
