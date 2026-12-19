@@ -46,9 +46,6 @@ struct MediaGrabberApp: App {
         WindowGroup("MediaGrabber") {
             MainWorkspace(service: previewService(), library: library, journal: journal,
                           allowsTransfers: Self.experimentalState() != nil)
-                #if DEBUG
-                .task { await NativeWindowSmoke.runIfRequested() }
-                #endif
         }
     }
 
@@ -131,6 +128,17 @@ private struct MainWorkspace: View {
             .onChange(of: destination) { if $0 == nil { destination = .download } }
             .frame(minWidth: 540, minHeight: 440)
         }
+        #if DEBUG
+        .task {
+            await NativeWindowSmoke.runIfRequested { screen in
+                switch screen {
+                case .download: destination = .download
+                case .library: destination = .library
+                case .history: destination = .history
+                }
+            }
+        }
+        #endif
     }
 }
 

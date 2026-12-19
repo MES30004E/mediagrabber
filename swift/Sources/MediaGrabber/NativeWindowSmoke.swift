@@ -7,9 +7,10 @@ import MorganBackendClient
 /// Never captures the desktop. The bundled worker only receives lifecycle IPC.
 @MainActor
 enum NativeWindowSmoke {
+    enum Screen: String, CaseIterable { case download, library, history }
     private static var started = false
 
-    static func runIfRequested() async {
+    static func runIfRequested(show: @MainActor (Screen) -> Void) async {
         guard !started, CommandLine.arguments == [CommandLine.arguments[0], "--native-window-smoke"],
               let output = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_OUTPUT"],
               output.hasPrefix("/") else { return }
@@ -27,25 +28,14 @@ enum NativeWindowSmoke {
                 // as well as the window, without changing macOS preferences.
                 NSApplication.shared.appearance = appearance
                 window.appearance = appearance
-                for (width, height) in [(900, 650), (1180, 820)] {
-                    window.setContentSize(NSSize(width: width, height: height))
-                    let view = try await settledContent(of: window, matching: appearanceName)
-                    view.layoutSubtreeIfNeeded()
-                    view.displayIfNeeded()
-                    let bounds = view.bounds
-                    let filename = "\(label)-\(width)x\(height).png"
-                    let actual = "\(Int(bounds.width))x\(Int(bounds.height))"
-                    print("NATIVE_LAYOUT \(filename) actual=\(actual) appearance=\(view.effectiveAppearance.name.rawValue)")
-                    guard bounds.width >= 850, bounds.height >= 550 else {
-                        throw Failure.geometry
+                for screen in Screen.allCases {
+                    show(screen)
+                    for (width, height) in [(900, 650), (1180, 820)] {
+                        window.setContentSize(NSSize(width: width, height: height))
+                        let view = try await settledContent(of: window, matching: appearanceName)
+                        let filename = "\(screen.rawValue)-\(label)-\(width)x\(height).png"
+                        try capture(view, to: destination, filename: filename)
                     }
-                    guard let bitmap = view.bitmapImageRepForCachingDisplay(in: bounds) else {
-                        throw Failure.image
-                    }
-                    view.cacheDisplay(in: bounds, to: bitmap)
-                    guard let png = bitmap.representation(using: .png, properties: [:]) else { throw Failure.image }
-                    try png.write(to: destination.appendingPathComponent(filename), options: .atomic)
-                    print("NATIVE_WINDOW \(filename) actual=\(Int(bounds.width))x\(Int(bounds.height)) pixels=\(bitmap.pixelsWide)x\(bitmap.pixelsHigh)")
                 }
             }
             fflush(stdout)
@@ -55,6 +45,20 @@ enum NativeWindowSmoke {
             fputs("MediaGrabber native window smoke failed: \((error as? Failure)?.rawValue ?? "output")\n", stderr)
             exit(EXIT_FAILURE)
         }
+    }
+
+    private static func capture(_ view: NSView, to destination: URL, filename: String) throws {
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        let bounds = view.bounds
+        let actual = "\(Int(bounds.width))x\(Int(bounds.height))"
+        print("NATIVE_LAYOUT \(filename) actual=\(actual) appearance=\(view.effectiveAppearance.name.rawValue)")
+        guard bounds.width >= 850, bounds.height >= 550 else { throw Failure.geometry }
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: bounds) else { throw Failure.image }
+        view.cacheDisplay(in: bounds, to: bitmap)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { throw Failure.image }
+        try png.write(to: destination.appendingPathComponent(filename), options: .atomic)
+        print("NATIVE_WINDOW \(filename) actual=\(actual) pixels=\(bitmap.pixelsWide)x\(bitmap.pixelsHigh)")
     }
 
     private static func verifyBundledWorker(state: URL) async throws {

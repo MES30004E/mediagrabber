@@ -18,21 +18,34 @@ def check_capture(path: Path) -> tuple[int, int]:
     return width, height
 
 
+SCREENS = ("download", "library", "history")
+THEMES = ("light", "dark")
+SIZES = ("900x650", "1180x820")
+
+
+def verify_captures(output: Path) -> None:
+    expected = {f"{screen}-{theme}-{size}.png" for screen in SCREENS for theme in THEMES for size in SIZES}
+    if {path.name for path in output.iterdir()} != expected:
+        raise ValueError("Expected exactly twelve native window captures")
+    for name in sorted(expected):
+        width, height = check_capture(output / name)
+        print(f"Verified {name}: {width}×{height} pixels")
+    for size in SIZES:
+        for screen in SCREENS:
+            if (output / f"{screen}-light-{size}.png").read_bytes() == (output / f"{screen}-dark-{size}.png").read_bytes():
+                raise ValueError(f"{screen} {size}: Light and Dark captures are identical")
+        for theme in THEMES:
+            if len({(output / f"{screen}-{theme}-{size}.png").read_bytes() for screen in SCREENS}) != len(SCREENS):
+                raise ValueError(f"{theme} {size}: native workspace captures are not distinct")
+
+
 def main(executable: str) -> None:
     output = Path(os.environ["MEDIAGRABBER_SMOKE_OUTPUT"])
-    expected = {f"{theme}-{size}.png" for theme in ("light", "dark") for size in ("900x650", "1180x820")}
     if not output.is_absolute() or not output.is_dir() or any(output.iterdir()):
         raise ValueError("Expected a fresh absolute capture directory")
     env = {key: value for key, value in os.environ.items() if not key.startswith("MEDIAGRABBER_DEV_")}
     subprocess.run([executable, "--native-window-smoke"], env=env, check=True, timeout=60)
-    if {path.name for path in output.iterdir()} != expected:
-        raise ValueError("Expected exactly four native window captures")
-    for name in sorted(expected):
-        width, height = check_capture(output / name)
-        print(f"Verified {name}: {width}×{height} pixels")
-    for size in ("900x650", "1180x820"):
-        if (output / f"light-{size}.png").read_bytes() == (output / f"dark-{size}.png").read_bytes():
-            raise ValueError(f"{size}: Light and Dark captures are identical")
+    verify_captures(output)
 
 
 if __name__ == "__main__":

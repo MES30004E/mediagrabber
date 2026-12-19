@@ -474,3 +474,10 @@ and optional development launcher. Setup accepts the old owned registration
 in place; the native host name, allowed extension origin, ownership marker,
 and launcher path retain compatibility. Development release notes use the
 new name without changing the archive schema or supported asset filenames.
+
+The hosted native window smoke now captures Download, Library and History in
+both appearances at both requested sizes. It checks that the captured
+screens within each appearance differ, as well as requiring different Light
+and Dark renders. Captures use disposable state and are not uploaded. This
+adds rendering coverage for the empty workspaces; it does not replace human
+visual review, populated Library QA or interaction testing.
