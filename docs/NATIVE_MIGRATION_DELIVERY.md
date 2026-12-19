@@ -789,7 +789,10 @@ owner pipe; the worker terminates and reaps an active encoder, removes its
 partial output, and reports cancellation without changing the original. A
 conversion already published before cancellation is reported as completed.
 Input probing and output verification use bounded subprocesses and can delay
-cancellation until the current check returns.
+cancellation until the current check returns. Hosted packaging checks now
+exercise the frozen worker's conversion command with a generated MPEG-4
+fixture and verify that it leaves the original intact; this does not yet test
+the actual Convert window with a human or qualify the converter for release.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

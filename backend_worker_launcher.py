@@ -24,6 +24,8 @@ def report_media_tools() -> int:
         if result[name]: tools[name] = found
     if os.environ.get("MEDIAGRABBER_BUNDLE_MEDIA_SAMPLE") == "1":
         result["aac"] = bool(all(result.values()) and _verify_aac(tools))
+    if os.environ.get("MEDIAGRABBER_BUNDLE_CONVERSION_SAMPLE") == "1":
+        result["conversion_fixture"] = bool(all(result.values()) and _make_conversion_fixture(tools["ffmpeg"]))
     print(json.dumps(result, sort_keys=True))
     return 0 if all(result.values()) else 1
 
@@ -40,6 +42,17 @@ def _verify_aac(tools: dict[str, str]) -> bool:
                                 "stream=codec_name", "-of", "csv=p=0", str(output)],
                                capture_output=True, text=True, check=True, timeout=15)
         return probe.stdout.strip() == "aac"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _make_conversion_fixture(ffmpeg: str) -> bool:
+    output = Path("Synthetic Conversion Input.mkv")
+    try:
+        subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-n", "-f", "lavfi", "-i",
+                        "testsrc2=size=96x64:rate=10", "-t", "0.5", "-c:v", "mpeg4", str(output)],
+                       capture_output=True, check=True, timeout=30)
+        return output.is_file() and not output.is_symlink()
     except (OSError, subprocess.SubprocessError):
         return False
 

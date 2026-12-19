@@ -78,11 +78,34 @@ def verify_media_tools(binaries: Path, state: Path) -> None:
     if worker.is_symlink() or not worker.is_file():
         raise ValueError("Expected a direct worker inside the native bundle")
     report = subprocess.run([str(worker), "--check-bundled-media-tools"], cwd=state,
-                            env=dict(env, MEDIAGRABBER_BUNDLE_PROBE="1", MEDIAGRABBER_BUNDLE_MEDIA_SAMPLE="1"),
+                            env=dict(env, MEDIAGRABBER_BUNDLE_PROBE="1", MEDIAGRABBER_BUNDLE_MEDIA_SAMPLE="1",
+                                     MEDIAGRABBER_BUNDLE_CONVERSION_SAMPLE="1"),
                             check=True, timeout=60, capture_output=True, text=True)
-    if json.loads(report.stdout) != {"ffmpeg": True, "ffprobe": True, "aac": True}:
+    if json.loads(report.stdout) != {"ffmpeg": True, "ffprobe": True, "aac": True, "conversion_fixture": True}:
         raise ValueError("The frozen worker did not qualify its bundled media tools")
     print("NATIVE_MEDIA bundled ffmpeg AAC encode and ffprobe verification passed")
+    source = state / "Synthetic Conversion Input.mkv"
+    before = source.read_bytes()
+    destination = state / "Synthetic Conversion Result"
+    destination.mkdir(mode=0o700)
+    identity = destination.stat()
+    command = [str(worker), "--convert-local", str(source), str(destination), str(identity.st_dev), str(identity.st_ino)]
+    with subprocess.Popen(command, cwd=state, env=dict(env, MEDIAGRABBER_LOCAL_CONVERSION="1"),
+                          stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as conversion:
+        try:
+            status = conversion.wait(timeout=45)
+        except subprocess.TimeoutExpired:
+            conversion.stdin.close()
+            try:
+                conversion.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                conversion.kill()
+            raise
+    output = destination / "Converted.mp4"
+    if (status != 0 or list(destination.iterdir()) != [output] or output.is_symlink() or
+            not output.is_file() or output.stat().st_size <= 0 or source.read_bytes() != before):
+        raise ValueError(f"The frozen worker did not publish a verified conversion copy (status {status})")
+    print("NATIVE_MEDIA frozen worker converted synthetic MPEG-4 input and preserved the original")
 
 
 if __name__ == "__main__":
