@@ -30,9 +30,9 @@ existing feature rows and evidence remain authoritative for the Python fallback.
 
 | Priority / milestone | State and dependencies | Acceptance / evidence still required |
 | --- | --- | --- |
-| P0 native analysis + Direction A (U01/U05) | Hosted SwiftUI preview and worker lifecycle verified on `9cf41aa`; staged single-item transfer is development-only | Confirm latest hosted build and three-workspace captures. Add safe authenticated choices, playlist admission, populated visual review and interaction checks. |
-| P0 durable queue, history and ownership (Q/D rows) | Native attempt journal and separate History; per-identity native leases on `93352f7` awaiting hosted tests. Python scheduler remains the fallback | Shared durable scheduler ownership, old DB fixtures, fault injection, scoped clear/restart, one confirmation, actual native 100/800/1000/5000 and long-run retention gates. |
-| P0 duplicate/archive (Q08) | Native development single-item path checks file and volume evidence, offers Force and verified single-file relink. Shared SQLite archive candidates are not yet connected to native review | Indexed batch admission and summaries; recheck across volumes, missing and unavailable fixtures, multi-file/large-file coverage, shared fallback history and no overwrite. Library imports remain independent. |
+| P0 native analysis + Direction A (U01/U05) | SwiftUI preview, scoped worker and signed synthetic workspace smoke exercised on hosted macOS. Local changes add sticky actions, populated Download captures and cancellable searches. | Requalify latest exact source and packaged builds. Review populated windows and exercise keyboard, resizing and live authenticated playlist flows. |
+| P0 durable queue, history and ownership (Q/D rows) | Native journal, per-identity leases, and sequential reviewed batches with interruption receipts. The Python scheduler remains the fallback; receipts cannot replay or restart work. | Shared durable scheduler ownership, old DB fixtures, fault injection, scoped clear/restart, one confirmation, actual native 100/800/1000/5000 and long-run retention gates. |
+| P0 duplicate/archive (Q08) | Native review reads indexed candidates from the shared SQLite archive, checks file and volume evidence, offers Force and verified single-file relink, and rechecks eligible items before transfer. | Qualify real cross-volume failures, multi-file/large-file evidence and scale; preserve trusted identity reconciliation, no-overwrite and independent Library imports. |
 | P1 branding (RB01) | Native staged bundle retains original icon. Fallback and Companion display branding updated on `93352f7`, legacy registration and storage retained | Verify current hosted fallback bundle; audit remaining installer/archive filenames, About/menu and distributed documentation without losing compatibility. |
 | P1 Library and playback (V rows) | Independent persistent imports, search/sort/filter, selected-file thumbnails, AVKit playback and track menus. Explicit Library location replacement checks playability, not file identity | Actual populated visual/playback review, compatible format matrix, seek/fullscreen/track controls with real fixtures, storage recovery and qualified archive-to-Library import. |
 | P1 authentication + capabilities (AU/F/M rows) | Existing Python behaviors; native parity open | Guided Companion, temporary/persistent credentials, multi-site and Watch Later fixtures, routing and truthful safe failures; native conversion/subtitle/torrent controls. |
@@ -913,6 +913,7 @@ File, and unavailable storage offers Check Again after reconnection.
 History search now debounces typing and filters the loaded snapshot off the
 main actor. A newer query cancels obsolete work, and unrelated view changes
 do not recompute the entire result list. This does not page the on-disk journal.
+History also hides stale results and their file actions during a new search.
 Library and Download review also filter snapshots off the main actor. While a
 new query is running, row actions cannot use old results. Download review still
 preserves selections hidden by the current search, and Library lookup of the

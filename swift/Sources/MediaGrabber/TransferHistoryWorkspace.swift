@@ -26,6 +26,7 @@ struct TransferHistoryWorkspace: View {
     @State private var fileCheck: FileCheck?
     @State private var fileWork: Task<Void, Never>?
     @State private var searchWork: Task<Void, Never>?
+    @State private var resolvedSearch: SearchKey?
 
     private enum Status { case loading, ready, failed }
     private enum Filter: String, CaseIterable, Sendable {
@@ -53,9 +54,16 @@ struct TransferHistoryWorkspace: View {
         let message: String
         var evidence: TransferDestination.ArchiveEvidence? = nil
     }
+    private struct SearchKey: Equatable {
+        let query: String
+        let filter: Filter
+    }
+
+    private var searchKey: SearchKey { SearchKey(query: query, filter: filter) }
 
     var body: some View {
-        let selected = results.first { $0.id == selection }
+        let searchIsCurrent = resolvedSearch == searchKey
+        let selected = searchIsCurrent ? results.first { $0.id == selection } : nil
         let selectedShared = selected.flatMap { sharedEntries[$0.id] }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -104,7 +112,9 @@ struct TransferHistoryWorkspace: View {
                         }
                         .fixedSize()
                     }
-                    if results.isEmpty {
+                    if !searchIsCurrent {
+                        ProgressView("Searching History…")
+                    } else if results.isEmpty {
                         Text("No transfer records match your search.")
                             .foregroundColor(.secondary)
                     } else {
@@ -137,7 +147,8 @@ struct TransferHistoryWorkspace: View {
                             .disabled(journal == nil || checking || relinking || importing || selected?.state != .completed ||
                                       selectedShared?.legacy == true)
                             Button("Locate Existing File…") {
-                                relinkTarget = selection
+                                guard let selected else { return }
+                                relinkTarget = selected.id
                                 sharedRelinkTarget = selectedShared
                                 relinkMessage = nil
                                 fileCheck = nil
@@ -281,13 +292,16 @@ struct TransferHistoryWorkspace: View {
     private func updateResults() {
         searchWork?.cancel()
         let snapshot = records
-        let term = query
-        let targetFilter = filter
+        let key = searchKey
+        let term = key.query
+        let targetFilter = key.filter
         if term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && targetFilter == .all {
             results = snapshot
+            resolvedSearch = key
             searchWork = nil
             return
         }
+        resolvedSearch = nil
         searchWork = Task { @MainActor in
             do {
                 try await Task.sleep(nanoseconds: 120_000_000)
@@ -300,8 +314,9 @@ struct TransferHistoryWorkspace: View {
                     task.cancel()
                 }
                 try Task.checkCancellation()
-                guard query == term, filter == targetFilter else { return }
+                guard searchKey == key else { return }
                 results = matched
+                resolvedSearch = key
                 searchWork = nil
             } catch {
                 // A newer query or a closed History view supersedes this search.
@@ -311,6 +326,8 @@ struct TransferHistoryWorkspace: View {
 
     @MainActor
     private func refresh() async {
+        searchWork?.cancel()
+        resolvedSearch = nil
         status = .loading
         fileCheck = nil
         do {
