@@ -23,17 +23,22 @@ struct MediaGrabberApp: App {
         }
         if let root = experimentalState() {
             return TransferJournal(directory: root.appendingPathComponent("TransferJournal-v1", isDirectory: true),
-                sharedArchive: SharedArchiveReader(database: root.appendingPathComponent("data/downloads.sqlite3")))
+                sharedArchive: SharedArchiveReader(database: sharedArchive(support: root)))
         }
         #endif
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
+        return TransferJournal(directory: support.appendingPathComponent("MediaGrabber/TransferJournal-v1", isDirectory: true),
+            sharedArchive: SharedArchiveReader(database: sharedArchive(support: support)))
+    }
+
+    private static func sharedArchive(support: URL) -> URL {
+        if let root = experimentalState() { return root.appendingPathComponent("data/downloads.sqlite3") }
         let fallbackData = ProcessInfo.processInfo.environment["MORGAN_DATA_DIR"].flatMap { path in
             path.hasPrefix("/") ? URL(fileURLWithPath: path, isDirectory: true) : nil
         } ?? support.appendingPathComponent("Morgan Media Downloader", isDirectory: true)
-        return TransferJournal(directory: support.appendingPathComponent("MediaGrabber/TransferJournal-v1", isDirectory: true),
-            sharedArchive: SharedArchiveReader(database: fallbackData.appendingPathComponent("downloads.sqlite3")))
+        return fallbackData.appendingPathComponent("downloads.sqlite3")
     }
 
     private static func experimentalState() -> URL? {
@@ -72,7 +77,8 @@ struct MediaGrabberApp: App {
         if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
            let configuration = BundledWorker.configuration(
                auxiliaryDirectory: Bundle.main.executableURL?.deletingLastPathComponent(),
-               state: support.appendingPathComponent("MediaGrabber", isDirectory: true)
+               state: Self.experimentalState() ?? support.appendingPathComponent("MediaGrabber", isDirectory: true),
+               sharedArchive: Self.sharedArchive(support: support)
            ),
            let workingDirectory = configuration.workingDirectory,
            (try? FileManager.default.createDirectory(at: workingDirectory,
@@ -99,7 +105,8 @@ struct MediaGrabberApp: App {
                                  "PYTHONDONTWRITEBYTECODE": "1",
                                  "MORGAN_DATA_DIR": stateRoot.appendingPathComponent("data").path,
                                  "MORGAN_CACHE_DIR": stateRoot.appendingPathComponent("cache").path,
-                                 "MORGAN_LOG_DIR": stateRoot.appendingPathComponent("logs").path]
+                                 "MORGAN_LOG_DIR": stateRoot.appendingPathComponent("logs").path,
+                                 "MEDIAGRABBER_SHARED_ARCHIVE": stateRoot.appendingPathComponent("data/downloads.sqlite3").path]
         if let tmp = env["TMPDIR"] { workerEnvironment["TMPDIR"] = tmp }
         return PreviewService(configuration: WorkerConfiguration(
             executable: URL(fileURLWithPath: python),

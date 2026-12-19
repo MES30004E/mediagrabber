@@ -37,6 +37,7 @@ def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnosti
         handle.write(b"synthetic transfer")
     job.output_file = str(path)
     job.final_files = [str(path)]
+    job.resolved_media_identity = job.item.media_identity
     job.status = JobStatus.COMPLETED
     return job
 

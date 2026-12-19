@@ -1,17 +1,22 @@
-"""Phase 1 in-memory operation owner. Does not read/write Qt settings or its DB."""
+"""In-memory operation owner with optional native archive evidence publication."""
 from __future__ import annotations
 
 import copy
 import hashlib
 import json
+import sqlite3
+import stat
 import threading
 import time
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from uuid import uuid4
+from pathlib import Path
+from uuid import UUID, uuid4
 
+from ..archive_file import capture_completion_baseline
 from ..auth import requires_authentication
+from ..database import ArchiveFileBaseline, Database
 from ..downloader import analyse_with_authentication, download_job
 from ..models import DownloadJob, JobStatus
 from ..parsing import split_input
@@ -55,9 +60,10 @@ class Operation:
 
 
 class BackendService:
-    def __init__(self, emit, runtime_factory=None):
+    def __init__(self, emit, runtime_factory=None, *, shared_archive: Path | None = None):
         self.emit = emit
         self.runtime_factory = runtime_factory or bundled_runtime
+        self.shared_archive = shared_archive
         self.session_id = str(uuid4())
         self.lock = threading.RLock()
         self.sequence = 0
@@ -298,6 +304,7 @@ class BackendService:
                                                      'safe_message': 'Backend engine diagnostic.'})
             result = download_job(op.job, config.proxy_url, config.provider_url, config.provider_home,
                                   progress, op.stop, runtime, diagnostic)
+            archive = self._native_archive_evidence(op, result)
             with self.lock:
                 op.revision += 1
                 if op.stop.is_set():
@@ -307,6 +314,8 @@ class BackendService:
                         self._event(op, EventType.AUTH_FAILED, {'error': error_payload('auth.failed', 'auth', 'download', 'Authentication was not accepted.')})
                     self._event(op, EventType.DOWNLOAD_FAILED, {'error': error_payload('download.failed', 'transfer', 'download', 'Download failed. Check the source and settings.')})
                 else:
+                    if archive is not None:
+                        self._publish_native_archive(op, result, archive[0])
                     self._event(op, EventType.DOWNLOAD_COMPLETED, {'status': result.status.value,
                         'final_files': [safe_text(v, 8192) for v in result.final_files[:100]],
                         'warnings': [safe_text(v) for v in result.warnings[:100]],
@@ -317,6 +326,50 @@ class BackendService:
                 self._event(op, EventType.JOB_CANCELLED if op.stop.is_set() else EventType.DOWNLOAD_FAILED,
                             {'error': error_payload('download.failed', 'transfer', 'download')})
                 op.finished = True
+
+    def _native_archive_evidence(self, op, result) -> tuple[ArchiveFileBaseline | None] | None:
+        if (self.shared_archive is None or op.stop.is_set() or not Database.archive_candidate_eligible(result)
+                or result.resolved_media_identity != result.item.media_identity):
+            return None
+        try:
+            root = Path(op.job.options.download_dir)
+            def owned_destination() -> bool:
+                entry = root.lstat()
+                return (stat.S_ISDIR(entry.st_mode) and (entry.st_dev, entry.st_ino) ==
+                        (op.job.options.destination_device, op.job.options.destination_inode))
+            output = Path(result.output_file)
+            if output.parent != root or not owned_destination():
+                return None
+            before = output.lstat()
+            if not stat.S_ISREG(before.st_mode):
+                return None
+            captured = capture_completion_baseline(output, op.stop.is_set)
+            after = output.lstat()
+            if (not owned_destination() or not stat.S_ISREG(after.st_mode)
+                    or (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) !=
+                        (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
+                return None
+        except OSError:
+            return None
+        return (ArchiveFileBaseline(*captured) if captured else None,)
+
+    def _publish_native_archive(self, op, result, baseline):
+        # Optional archive bookkeeping must not turn a finished transfer into
+        # a failed download. Emit a safe diagnostic, not a private path or SQL.
+        try:
+            path = self.shared_archive
+            if path is None:
+                return
+            if path.is_symlink() or (path.exists() and not path.is_file()):
+                raise OSError("Invalid archive target")
+            database = Database(path, timeout=0.2)
+            try:
+                database.record_native_archive_completion(result, UUID(op.attempt_id), baseline=baseline)
+            finally:
+                database.close()
+        except (OSError, ValueError, sqlite3.Error):
+            self._event(op, EventType.DIAGNOSTIC, {'category': 'archive', 'level': 'warning',
+                                                  'safe_message': 'Download archive could not be updated.'})
 
     def wait_idle(self, timeout):
         deadline = time.monotonic() + timeout

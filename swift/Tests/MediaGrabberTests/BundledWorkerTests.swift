@@ -24,5 +24,10 @@ final class BundledWorkerTests: XCTestCase {
         XCTAssertEqual(config.arguments, [])
         XCTAssertEqual(config.workingDirectory, root)
         XCTAssertNil(config.environment?["PYTHONPATH"])
+        XCTAssertNil(config.environment?["MEDIAGRABBER_SHARED_ARCHIVE"])
+        let archive = root.appendingPathComponent("fallback/downloads.sqlite3")
+        let shared = try XCTUnwrap(BundledWorker.configuration(auxiliaryDirectory: root, state: root, sharedArchive: archive))
+        XCTAssertEqual(shared.environment?["MEDIAGRABBER_SHARED_ARCHIVE"], archive.path)
+        XCTAssertEqual(shared.environment?["MORGAN_DATA_DIR"], root.appendingPathComponent("data").path)
     }
 }

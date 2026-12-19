@@ -9,6 +9,7 @@ import pytest
 
 from morgan_media_downloader.backend.worker import run
 from morgan_media_downloader.backend.protocol import MAX_FRAME_BYTES
+from morgan_media_downloader.database import Database
 from test_backend_protocol import command
 
 
@@ -126,6 +127,8 @@ def test_subprocess_fixture_uses_real_analysis_and_suppresses_library_noise():
 @pytest.mark.parametrize("interrupt", [False, True], ids=["complete", "cooperative-cancel"])
 def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path, monkeypatch, interrupt):
     monkeypatch.setenv("MEDIAGRABBER_FIXTURE_INTERRUPT", "1" if interrupt else "0")
+    archive = tmp_path / 'state' / 'downloads.sqlite3'
+    monkeypatch.setenv('MEDIAGRABBER_SHARED_ARCHIVE', str(archive))
     proc = launch([str(ROOT / 'tests/backend_transfer_fixture.py')])
     try:
         write(proc, command()); read(proc); ready = read(proc)
@@ -166,6 +169,7 @@ def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path, monkey
             assert finished['payload']['retained_files'] is True
             assert (tmp_path / 'reviewed-fixture.mp4.part').read_bytes() == b'synthetic partial'
             assert not (tmp_path / 'reviewed-fixture.mp4').exists()
+            assert not archive.exists()
             write(proc, command('session.shutdown', {}, session)); read(proc)
             assert proc.communicate(timeout=10) == ('', '')
             assert proc.returncode == 0
@@ -176,6 +180,14 @@ def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path, monkey
         path = tmp_path / 'reviewed-fixture.mp4'
         assert finished['payload']['final_files'] == [str(path)]
         assert path.read_bytes() == b'synthetic transfer'
+        db = Database(archive)
+        try:
+            candidate, = db.archive_candidates(['v1:youtube:AbCdEF123_-'])
+            assert candidate.path == str(path)
+            assert candidate.attempt_id == reply['payload']['result']['jobs'][0]['attempt_id']
+            assert db.load_jobs() == []
+        finally:
+            db.close()
         write(proc, command('session.shutdown', {}, session)); read(proc)
         assert proc.communicate(timeout=10) == ('', '')
         assert proc.returncode == 0

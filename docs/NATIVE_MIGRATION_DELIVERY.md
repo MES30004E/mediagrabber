@@ -670,8 +670,13 @@ archive rows through a read-only SQLite snapshot on the background probe slot.
 It checks up to four indexed matching candidates, honors verified fallback
 relinks, holds offline or ambiguous evidence, and re-reads the snapshot before
 reserving a new destination. Old databases without archive tables are not
-upgraded by Swift. This is one-way admission compatibility, not unified
-history, cross-app transfer locking, or a shared completion writer.
+upgraded by the Swift reader. The native worker now publishes its owned,
+identity-confirmed terminal primary-output candidate into the same archive on
+explicit launch configuration. It records bounded file evidence when available
+and does not write native job payloads or authentication data to fallback
+History. Archive write failures do not invalidate the downloaded media.
+Cross-app active transfer locking, unified History and shared relink updates
+remain separate work.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

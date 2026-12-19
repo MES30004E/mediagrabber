@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import threading
+from pathlib import Path
 
 from .protocol import MAX_FRAME_BYTES, ProtocolError, identifier, parse_command
 from .service import BackendService
@@ -34,7 +35,10 @@ def _request_identity(frame):
 
 
 def run(input_stream, output_stream) -> int:
-    service = BackendService(JsonLineWriter(output_stream))
+    # Launch-time only; protocol messages cannot choose a database path.
+    target = Path(os.environ.get('MEDIAGRABBER_SHARED_ARCHIVE', ''))
+    archive = target if target.is_absolute() and '..' not in target.parts and target.name == 'downloads.sqlite3' else None
+    service = BackendService(JsonLineWriter(output_stream), shared_archive=archive)
     malformed = 0
     try:
         while True:

@@ -5,9 +5,13 @@ from uuid import uuid4
 
 import pytest
 
-from morgan_media_downloader.backend.service import BackendService
-from morgan_media_downloader.models import MediaItem
-from morgan_media_downloader.backend.protocol import parse_command
+from morgan_media_downloader.archive_batch import check_archive_batch
+from morgan_media_downloader.archive_file import capture_completion_baseline
+from morgan_media_downloader.archive_policy import Admission, BatchEntry
+from morgan_media_downloader.backend.service import BackendService, Operation
+from morgan_media_downloader.database import Database
+from morgan_media_downloader.models import DownloadJob, DownloadOptions, JobStatus, MediaItem
+from morgan_media_downloader.backend.protocol import Configuration, parse_command
 from morgan_media_downloader.yt_runtime import RuntimeSnapshot
 from test_backend_protocol import command
 
@@ -62,6 +66,62 @@ def send(worker, kind, payload, hello=False, job_id=None):
 
 def events(messages, kind):
     return [m for m in messages if m['type'] == kind and m['kind'] == 'event']
+
+
+@pytest.mark.parametrize('case', ['verified', 'mismatch', 'cancelled', 'foreign', 'bad_database'])
+def test_native_transfer_shares_only_owned_terminal_archive_evidence(tmp_path, monkeypatch, case):
+    key = 'v1:youtube:abcdefghijk'
+    volume = uuid4()
+    output_dir = tmp_path / 'reserved'
+    output_dir.mkdir()
+    archive = tmp_path / 'downloads.sqlite3'
+    if case == 'bad_database':
+        archive.write_bytes(b'not a database')
+    info = output_dir.stat()
+    options = DownloadOptions(download_dir=str(output_dir), destination_device=info.st_dev, destination_inode=info.st_ino)
+    job = DownloadJob(MediaItem('https://example.test/secret-source', 'Synthetic'), options)
+    job.item.media_identity = key
+    messages = []
+    worker = BackendService(messages.append, runtime_factory=lambda: RuntimeSnapshot('fixture', 'Bundled', FixtureYDL),
+                            shared_archive=archive)
+    raw = command('jobs.cancel', {'expected_job_revision': 1}, worker.session_id, job.id)
+    op = Operation(parse_command(json.dumps(raw).encode()), job=job, source_id=str(uuid4()), attempt_id=str(uuid4()))
+    output = (tmp_path if case == 'foreign' else output_dir) / 'verified.wav'
+
+    def download(job, _proxy, _provider, _home, _progress, stop, _runtime, _diagnostic):
+        output.write_bytes(b'terminal media')
+        job.output_file = str(output)
+        job.final_files = [str(output)]
+        job.resolved_media_identity = key if case != 'mismatch' else ''
+        job.status = JobStatus.COMPLETED
+        if case == 'cancelled':
+            stop.set()
+        return job
+
+    monkeypatch.setattr('morgan_media_downloader.backend.service.download_job', download)
+    monkeypatch.setattr('morgan_media_downloader.backend.service.capture_completion_baseline',
+                        lambda path, stop: capture_completion_baseline(path, stop, volume_at=lambda _: volume))
+    worker._download(op, Configuration())
+    assert op.finished
+    assert bool(events(messages, 'job.cancelled')) == (case == 'cancelled')
+    assert bool(events(messages, 'download.completed')) == (case != 'cancelled')
+    if case == 'verified':
+        db = Database(archive)
+        try:
+            assert db.load_jobs() == []
+            location, = db.archive_locations([key])
+            assert location.candidate.attempt_id == op.attempt_id
+            assert location.baseline is not None and location.baseline.volume_id == volume
+            assert check_archive_batch(db, [BatchEntry(key)], volume_at=lambda _: volume) == (Admission.EXISTING,)
+        finally:
+            db.close()
+    elif case == 'bad_database':
+        assert archive.read_bytes() == b'not a database'
+        assert [event['payload']['safe_message'] for event in events(messages, 'diagnostic')] == [
+            'Download archive could not be updated.']
+        assert 'downloads.sqlite3' not in json.dumps(messages)
+    else:
+        assert not archive.exists()
 
 
 @pytest.mark.parametrize('input,target', [

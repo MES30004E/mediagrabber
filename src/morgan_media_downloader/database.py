@@ -47,13 +47,17 @@ class Database:
                      source_url=excluded.source_url,output_file=excluded.output_file,
                      updated_at=excluded.updated_at,payload=excluded.payload"""
 
-    def __init__(self, path: Path | None = None):
+    def __init__(self, path: Path | None = None, *, timeout: float = 5.0):
         self.path = path or application_support_dir() / "downloads.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        self._connection = sqlite3.connect(self.path, check_same_thread=False)
+        self._connection = sqlite3.connect(self.path, check_same_thread=False, timeout=timeout)
         self._connection.row_factory = sqlite3.Row
-        self._migrate()
+        try:
+            self._migrate()
+        except BaseException:
+            self._connection.close()
+            raise
 
     def _migrate(self) -> None:
         with self._lock, self._connection:
@@ -140,6 +144,18 @@ class Database:
         The caller must validate current attempt ownership before calling and
         supply any completion-time baseline. This method does not read files.
         """
+        self._save_completed_archive(job, attempt_id, baseline, persist_job=True)
+
+    def record_native_archive_completion(
+        self, job: DownloadJob, attempt_id: UUID, *, baseline: ArchiveFileBaseline | None = None,
+    ) -> None:
+        """Share evidence without importing the native job or its private payload."""
+        if (job.options.destination_inode is None or job.options.destination_device is None
+                or job.resolved_media_identity != job.item.media_identity):
+            raise ValueError("Native archive completion requires an owned destination and verified identity")
+        self._save_completed_archive(job, attempt_id, baseline, persist_job=False)
+
+    def _save_completed_archive(self, job, attempt_id, baseline, *, persist_job: bool) -> None:
         if not isinstance(attempt_id, UUID) or not self.archive_candidate_eligible(job):
             raise ValueError("Archive completion requires an attempt, identity and primary final output")
         key = str(attempt_id)
@@ -157,7 +173,8 @@ class Database:
                 if tuple(existing) != values:
                     raise ValueError("Conflicting archive attempt")
                 return  # An old terminal callback must not recreate a cleared queue row.
-            self._connection.execute(self._UPSERT_JOB, self._job_values(job))
+            if persist_job:
+                self._connection.execute(self._UPSERT_JOB, self._job_values(job))
             if baseline is not None:
                 self._insert_archive_baseline(ArchiveCandidate(key, *values, job.updated_at), baseline)
 
