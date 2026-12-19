@@ -30,7 +30,16 @@ def test_packaging_probe_uses_worker_resolver_and_reports_no_paths(tmp_path, mon
         tool.touch(mode=0o700)
     assert launcher.report_media_tools() == 0
     assert json.loads(capsys.readouterr().out) == {"ffmpeg": True, "ffprobe": True}
-    (tmp_path / "ffprobe").unlink()
+    monkeypatch.setenv("MEDIAGRABBER_REQUIRE_EMBEDDED_MEDIA", "1")
+    assert launcher.report_media_tools() == 1
+    assert json.loads(capsys.readouterr().out) == {"ffmpeg": False, "ffprobe": False}
+    embedded = tmp_path / "extracted" / "bin"
+    embedded.mkdir(parents=True)
+    for name in ("ffmpeg", "ffprobe"):
+        (tmp_path / name).rename(embedded / name)
+    assert launcher.report_media_tools() == 0
+    assert json.loads(capsys.readouterr().out) == {"ffmpeg": True, "ffprobe": True}
+    (embedded / "ffprobe").unlink()
     assert launcher.report_media_tools() == 1
     assert json.loads(capsys.readouterr().out) == {"ffmpeg": True, "ffprobe": False}
 

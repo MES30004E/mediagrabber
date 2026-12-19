@@ -66,7 +66,7 @@ def verify_captures(output: Path, *, media_tools: bool = False) -> None:
 
 def main(executable: str, *, media_tools: bool = False) -> None:
     output = Path(os.environ["MEDIAGRABBER_SMOKE_OUTPUT"])
-    if not output.is_absolute() or not output.is_dir() or any(output.iterdir()):
+    if not output.is_absolute() or output.is_symlink() or not output.is_dir() or any(output.iterdir()):
         raise ValueError("Expected a fresh absolute capture directory")
     prepare_library_fixture(Path(os.environ["MEDIAGRABBER_SMOKE_STATE"]))
     env = {key: value for key, value in os.environ.items() if not key.startswith("MEDIAGRABBER_DEV_")}
@@ -109,7 +109,7 @@ def verify_media_tools(binaries: Path, state: Path) -> None:
         raise ValueError("Expected a direct worker inside the native bundle")
     report = subprocess.run([str(worker), "--check-bundled-media-tools"], cwd=state,
                             env=dict(env, MEDIAGRABBER_BUNDLE_PROBE="1", MEDIAGRABBER_BUNDLE_MEDIA_SAMPLE="1",
-                                     MEDIAGRABBER_BUNDLE_CONVERSION_SAMPLE="1"),
+                                     MEDIAGRABBER_BUNDLE_CONVERSION_SAMPLE="1", MEDIAGRABBER_REQUIRE_EMBEDDED_MEDIA="1"),
                             check=True, timeout=60, capture_output=True, text=True)
     if json.loads(report.stdout) != {"ffmpeg": True, "ffprobe": True, "aac": True, "conversion_fixture": True}:
         raise ValueError("The frozen worker did not qualify its bundled media tools")

@@ -17,11 +17,13 @@ def report_media_tools() -> int:
     """Offline packaging probe; do not print any filesystem paths."""
     host = Path(sys.executable).resolve().parent
     packaged = bundle_root() / "bin"
+    embedded_only = os.environ.get("MEDIAGRABBER_REQUIRE_EMBEDDED_MEDIA") == "1"
+    approved = {packaged} if embedded_only else {host, packaged}
     result = {}
     tools = {}
     for name in ("ffmpeg", "ffprobe"):
         found = find_binary(name)
-        result[name] = bool(found and Path(found).parent in {host, packaged} and not Path(found).is_symlink())
+        result[name] = bool(found and Path(found).parent in approved and not Path(found).is_symlink())
         if result[name]: tools[name] = found
     if os.environ.get("MEDIAGRABBER_BUNDLE_MEDIA_SAMPLE") == "1":
         result["aac"] = bool(all(result.values()) and _verify_aac(tools))

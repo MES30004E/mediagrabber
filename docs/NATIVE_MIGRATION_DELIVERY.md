@@ -819,6 +819,9 @@ by reference, and captures the Convert workspace at both sizes and
 appearances. In regular use, Add to Library is explicit and never moves or
 copies the output. Library Actions can also prepare a selected local video
 in Convert without starting a job or changing that video's reference.
+The signed preview is relocated to a fresh path containing spaces before
+launch. Its media probe requires the binaries inside the frozen worker's
+extraction root, not adjacent tools or Homebrew executables.
 The hosted gate independently requires each expected runtime result once,
 as well as the capture matrix; screenshots alone cannot qualify playback.
 This does not replace

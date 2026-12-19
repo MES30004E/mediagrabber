@@ -186,6 +186,10 @@ jobs:
           codesign --verify --strict "$bundle/Contents/MacOS/MediaGrabberWorker"
           codesign --force --sign - "$bundle"
           codesign --verify --deep --strict "$bundle"
+          relocated=$(mktemp -d "$RUNNER_TEMP/Relocated Native Preview.XXXXXX")
+          mv "$bundle" "$relocated/MediaGrabber.app"
+          bundle="$relocated/MediaGrabber.app"
+          codesign --verify --deep --strict "$bundle"
           export MEDIAGRABBER_SMOKE_OUTPUT MEDIAGRABBER_SMOKE_STATE
           MEDIAGRABBER_SMOKE_OUTPUT=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-window.XXXXXX")
           MEDIAGRABBER_SMOKE_STATE=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-state.XXXXXX")

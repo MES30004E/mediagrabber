@@ -31,6 +31,7 @@ def test_media_probe_requires_worker_to_resolve_both_bundled_tools_and_convert(t
             assert kwargs["env"]["MEDIAGRABBER_BUNDLE_PROBE"] == "1"
             assert kwargs["env"]["MEDIAGRABBER_BUNDLE_MEDIA_SAMPLE"] == "1"
             assert kwargs["env"]["MEDIAGRABBER_BUNDLE_CONVERSION_SAMPLE"] == "1"
+            assert kwargs["env"]["MEDIAGRABBER_REQUIRE_EMBEDDED_MEDIA"] == "1"
             (tmp_path / "Synthetic Conversion Input.mkv").write_bytes(b"source")
             return SimpleNamespace(stdout='{"ffmpeg":true,"ffprobe":true,"aac":true,"conversion_fixture":true}')
         pytest.fail("Only the frozen worker should run the media tools")
