@@ -45,7 +45,7 @@ struct PreviewService {
                     }
                     group.addTask {
                         var preview = PreviewState()
-                        preview.begin(id)
+                        preview.begin(id, maximumRows: capabilities.maxSessionItems)
                         for try await message in client.events {
                             preview.accept(message)
                             if preview.stage != .analysing { return preview }

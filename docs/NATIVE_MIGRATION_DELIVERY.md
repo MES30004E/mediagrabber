@@ -494,6 +494,9 @@ The worker now reports its result-capacity failure explicitly. On failure
 or cancellation it releases the incomplete preview's source IDs without
 invalidating other completed previews. The native UI does not present those
 partial rows as ready or eligible for download.
+The native receiver also enforces the worker's advertised row budget and a
+local ceiling. Excess events cannot grow a partial preview indefinitely, and
+an over-budget preview never becomes downloadable.
 
 The fallback window, About menu, diagnostics, bundle display metadata and
 Chrome Companion interface now use MediaGrabber branding. The current

@@ -200,6 +200,22 @@ final class PreviewTests: XCTestCase {
         XCTAssertNil(state.completedRequestID)
     }
 
+    func testPreviewCannotAccumulateMoreThanAdvertisedRows() throws {
+        let request = UUID()
+        var state = PreviewState()
+        state.begin(request, maximumRows: 1)
+        let initial = try item(request, source: UUID(), origin: "https://example.test/one")
+        state.accept(initial)
+        state.accept(initial)
+        XCTAssertEqual(state.stage, .analysing, "Duplicate source IDs do not consume an additional row")
+        state.accept(try item(request, source: UUID(), origin: "https://example.test/two"))
+        state.accept(try completion(request, count: 2))
+        XCTAssertEqual(state.stage, .failed)
+        XCTAssertEqual(state.failure, .operationFailed("analysis.capacity"))
+        XCTAssertTrue(state.tableRows.isEmpty)
+        XCTAssertTrue(state.selected.isEmpty)
+    }
+
     func testSpotifyCandidatesRequireExplicitSelectionEvenInMixedBatches() throws {
         var preview = PreviewState()
         let request = UUID(), plain = UUID(), scored = UUID(), unscored = UUID()

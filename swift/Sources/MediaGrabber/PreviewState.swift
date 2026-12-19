@@ -14,6 +14,7 @@ struct PreviewRow: Identifiable {
 
 struct PreviewState {
     static let maximumInputs = 100
+    static let maximumPreviewRows = 5_000
     // Leave room for JSON escaping, the request envelope and configuration.
     static let maximumInputBytes = 128 * 1024
     enum InputIssue: Error, Equatable {
@@ -38,6 +39,7 @@ struct PreviewState {
     private var pending: [PreviewRow] = []
     private var seen: Set<UUID> = []
     private var defaultSelection: Set<UUID> = []
+    private var rowLimit = PreviewState.maximumPreviewRows
 
     static func inputs(from text: String) -> [String] {
         text.split(whereSeparator: \.isNewline)
@@ -57,8 +59,9 @@ struct PreviewState {
         return nil
     }
 
-    mutating func begin(_ id: UUID) {
+    mutating func begin(_ id: UUID, maximumRows: Int = PreviewState.maximumPreviewRows) {
         self = Self()
+        rowLimit = max(0, min(maximumRows, Self.maximumPreviewRows))
         requestID = id
         stage = .analysing
     }
@@ -67,7 +70,13 @@ struct PreviewState {
         guard stage == .analysing, message.requestID == requestID, message.eventType != nil else { return }
         switch message.payload {
         case .analysisItem(let value):
-            if seen.insert(value.item.sourceID).inserted {
+            if !seen.contains(value.item.sourceID) {
+                guard pending.count < rowLimit else {
+                    failure = .operationFailed("analysis.capacity")
+                    finish(.failed)
+                    return
+                }
+                seen.insert(value.item.sourceID)
                 let match = Self.isMatchCandidate(value.item)
                 pending.append(PreviewRow(item: value.item, requiresMatchReview: match))
                 if !match { defaultSelection.insert(value.item.sourceID) }
