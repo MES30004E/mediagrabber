@@ -14,6 +14,8 @@ struct ConversionWorkspace: View {
     @State private var stopping = false
     @State private var percent: Int?
     @State private var preset: NativeLocalConversion.Preset = .quickTime
+    @State private var resolution: NativeLocalConversion.Resolution = .original
+    @State private var keepSubtitles = true
     @State private var message = "Choose a local video to make an MP4 copy."
     @State private var output: URL?
 
@@ -32,6 +34,16 @@ struct ConversionWorkspace: View {
             }
             .disabled(converting)
             Text(preset.detail).foregroundColor(.secondary)
+            DisclosureGroup("Advanced Options") {
+                Picker("Resolution", selection: $resolution) {
+                    ForEach(NativeLocalConversion.Resolution.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .disabled(preset == .remux)
+                Toggle("Keep subtitles where supported", isOn: $keepSubtitles)
+            }
+            .disabled(converting)
             HStack {
                 Button("Choose Output Folder…") { choosingDestination = true }.disabled(converting)
                 if let destination { Text(destination.path).lineLimit(1).truncationMode(.middle) }
@@ -85,6 +97,8 @@ struct ConversionWorkspace: View {
         stopping = false
         percent = nil
         let selectedPreset = preset
+        let selectedResolution = preset == .remux ? .original : resolution
+        let includeSubtitles = keepSubtitles
         output = nil
         conversion = Task { @MainActor in
             let sourceAccess = source.startAccessingSecurityScopedResource()
@@ -103,7 +117,8 @@ struct ConversionWorkspace: View {
             defer { observer.cancel() }
             do {
                 output = try await NativeLocalConversion.convert(source, in: destination, worker: worker,
-                                                                 preset: selectedPreset, progress: progress)
+                                                                 preset: selectedPreset, resolution: selectedResolution,
+                                                                 keepSubtitles: includeSubtitles, progress: progress)
                 message = "Conversion complete. The original was kept."
             } catch is CancellationError {
                 message = "Conversion stopped. The original was kept."

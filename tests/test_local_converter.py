@@ -44,6 +44,28 @@ def test_native_presets_with_real_media(tmp_path, preset, input_codec, expected_
     assert source.read_bytes() == original
 
 
+@pytest.mark.parametrize(("height", "expected_height", "subtitles"), [(800, 720, "strip"), (64, 64, "keep")])
+def test_native_conversion_settings_cap_resolution_and_control_subtitles(tmp_path, height, expected_height, subtitles):
+    source = tmp_path / "original.mkv"
+    captions = tmp_path / "captions.srt"
+    captions.write_text("1\n00:00:00,000 --> 00:00:00,400\nSynthetic subtitle\n", encoding="utf-8")
+    dest = tmp_path / "reserved"
+    dest.mkdir()
+    identity = dest.stat()
+    subprocess.run([str(FFMPEG), "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size=96x{height}:rate=10",
+                    "-i", str(captions), "-t", "0.5", "-c:v", "libx264", "-c:s", "srt", str(source)],
+                   check=True, timeout=10)
+    original = source.read_bytes()
+    local_conversion.convert_in_reserved_folder(str(source), str(dest), identity.st_dev, identity.st_ino,
+                                                resolution="720p", subtitles=subtitles)
+    details = inspect_media(str(dest / "Converted.mp4"))
+    assert [s["height"] for s in details["streams"] if s["type"] == "video"] == [expected_height]
+    assert [s["codec"] for s in details["streams"] if s["type"] == "subtitle"] == (
+        ["mov_text"] if subtitles == "keep" else []
+    )
+    assert source.read_bytes() == original
+
+
 def test_local_h264_opus_converts_only_audio_and_preserves_input(tmp_path):
     source = tmp_path / "input.mkv"; output = tmp_path / "Movie - macOS.mp4"
     subprocess.run([str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",

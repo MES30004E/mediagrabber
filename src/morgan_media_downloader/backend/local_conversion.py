@@ -1,26 +1,38 @@
 """Narrow local conversion entry point for the native console worker."""
 from pathlib import Path
+from dataclasses import replace
 import os
 import stat
 from threading import Event
 from typing import Callable
 from uuid import uuid4
 
-from ..local_converter import ConversionCancelled, convert_local_video
+from ..local_converter import ConversionCancelled, convert_local_video, preset_options
 
 NATIVE_PRESETS = {
     "quicktime": "macOS / QuickTime",
     "small-file": "Small File",
     "remux": "Original / Remux",
 }
+NATIVE_RESOLUTIONS = {"original": "Keep Original", "1080p": "1080p", "720p": "720p"}
 
 
 def convert_in_reserved_folder(source_path: str, destination_path: str, device: int, inode: int,
                                *, cancelled: Event | None = None,
                                progress: Callable[[dict[str, object]], None] | None = None,
-                               preset: str = "quicktime") -> None:
+                               preset: str = "quicktime", resolution: str = "original",
+                               subtitles: str = "keep") -> None:
     if preset not in NATIVE_PRESETS:
         raise ValueError("Unknown native conversion preset")
+    if (resolution not in NATIVE_RESOLUTIONS or subtitles not in {"keep", "strip"}
+            or (preset == "remux" and resolution != "original")):
+        raise ValueError("Invalid native conversion options")
+    profile = NATIVE_PRESETS[preset]
+    options = profile
+    if resolution != "original" or subtitles != "keep":
+        options = replace(preset_options(profile), resolution=NATIVE_RESOLUTIONS[resolution])
+        if subtitles == "strip":
+            options = replace(options, subtitle_mode="Strip subtitles")
     source = Path(source_path)
     destination = Path(destination_path)
     if not all(path.is_absolute() and '..' not in path.parts for path in (source, destination)):
@@ -41,7 +53,7 @@ def convert_in_reserved_folder(source_path: str, destination_path: str, device: 
     pending = destination / f'.native-conversion-{uuid4().hex}.mp4'
     output = destination / 'Converted.mp4'
     try:
-        convert_local_video(str(source), str(pending), NATIVE_PRESETS[preset], cancelled=cancelled, progress=progress)
+        convert_local_video(str(source), str(pending), options, cancelled=cancelled, progress=progress)
         check_destination()
         entry = pending.lstat()
         if not stat.S_ISREG(entry.st_mode) or entry.st_size <= 0:

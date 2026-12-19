@@ -5,6 +5,12 @@ import MorganBackendClient
 enum NativeLocalConversion {
     enum Failure: Error { case unsupportedWorker, incompatiblePreset, failed }
 
+    enum Resolution: String, CaseIterable, Identifiable, Sendable {
+        case original, hd = "1080p", compact = "720p"
+        var id: Self { self }
+        var title: String { self == .original ? "Original size" : "Up to " + rawValue }
+    }
+
     enum Preset: String, CaseIterable, Identifiable, Sendable {
         case quickTime = "quicktime"
         case smallFile = "small-file"
@@ -54,7 +60,8 @@ enum NativeLocalConversion {
     }
 
     static func convert(_ source: URL, in parent: URL, worker: WorkerConfiguration,
-                        preset: Preset = .quickTime, progress: AsyncStream<Int>.Continuation? = nil) async throws -> URL {
+                        preset: Preset = .quickTime, resolution: Resolution = .original,
+                        keepSubtitles: Bool = true, progress: AsyncStream<Int>.Continuation? = nil) async throws -> URL {
         defer { progress?.finish() }
         guard worker.arguments.isEmpty else { throw Failure.unsupportedWorker }
         try Task.checkCancellation()
@@ -66,7 +73,11 @@ enum NativeLocalConversion {
         process.executableURL = worker.executable
         process.arguments = ["--convert-local", source.path, destination.directory.path,
                              String(destination.workerDevice), String(destination.workerInode)]
-        if preset != .quickTime { process.arguments?.append(preset.rawValue) }
+        if resolution != .original || !keepSubtitles {
+            process.arguments?.append(contentsOf: [preset.rawValue, resolution.rawValue, keepSubtitles ? "keep" : "strip"])
+        } else if preset != .quickTime {
+            process.arguments?.append(preset.rawValue)
+        }
         var environment = worker.environment ?? [:]
         environment["MEDIAGRABBER_LOCAL_CONVERSION"] = "1"
         process.environment = environment

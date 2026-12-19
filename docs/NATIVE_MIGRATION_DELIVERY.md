@@ -790,7 +790,11 @@ completion after validating the published output. The source-engine tests
 exercise all three presets with generated video, including rejecting
 incompatible stream copy. The packaged-worker smoke check now also exercises
 HEVC, successful remux, and rejected remux with the bundled tools and no
-network or user media. Hosted results and advanced settings remain open.
+network or user media. The native Advanced Options disclosure offers a
+1080p or 720p height cap without upscaling and a switch to omit subtitles.
+Stream copy cannot resize, and the worker rejects that combination before
+opening the source. Source-engine tests verify retained/omitted subtitles
+and actual frame dimensions. Other advanced settings and hosted results remain open.
 Stop Conversion closes the
 owner pipe; the worker terminates and reaps an active encoder, removes its
 partial output, and reports cancellation without changing the original. A

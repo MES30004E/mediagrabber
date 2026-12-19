@@ -80,14 +80,14 @@ def test_native_worker_cancels_when_owner_closes_stdin():
     script = '''
 import runpy, sys
 from morgan_media_downloader.backend import local_conversion
-def wait_for_owner(*args, cancelled, progress, preset):
-    assert preset == 'small-file'
+def wait_for_owner(*args, cancelled, progress, preset, resolution, subtitles):
+    assert (preset, resolution, subtitles) == ('small-file', '720p', 'strip')
     for value in (5, 30, 30, 10, "private path", True, 99, 100):
         progress({"progress": value, "stage": "/private/source.mov"})
     assert cancelled.wait(5), "owner EOF did not reach the conversion"
     raise local_conversion.ConversionCancelled()
 local_conversion.convert_in_reserved_folder = wait_for_owner
-sys.argv = ['backend_worker_launcher.py', '--convert-local', '/original', '/reserved', '1', '1', 'small-file']
+sys.argv = ['backend_worker_launcher.py', '--convert-local', '/original', '/reserved', '1', '1', 'small-file', '720p', 'strip']
 runpy.run_path(sys.argv[0], run_name='__main__')
 '''
     result = subprocess.run([sys.executable, '-c', script], cwd=root, input=b'', capture_output=True,
@@ -99,3 +99,13 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 def test_unknown_native_preset_never_reaches_input():
     with pytest.raises(ValueError, match="Unknown native conversion preset"):
         local_conversion.convert_in_reserved_folder("/original", "/reserved", 1, 1, preset="arbitrary")
+
+
+@pytest.mark.parametrize("options", [
+    {"preset": "remux", "resolution": "720p"},
+    {"resolution": "custom"},
+    {"subtitles": "extract"},
+])
+def test_native_conversion_rejects_unsupported_options_before_opening_input(options):
+    with pytest.raises(ValueError, match="Invalid native conversion options"):
+        local_conversion.convert_in_reserved_folder("/original", "/reserved", 1, 1, **options)
