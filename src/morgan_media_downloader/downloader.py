@@ -21,6 +21,7 @@ from .logging_setup import redact_secrets
 from .media_verification import verify_requested_postprocessing
 from .models import DownloadJob, JobStatus, MediaItem
 from .media_details import details_from_info
+from .media_identity import identity_from_extraction
 from .network import classify_tor_target
 from .parsing import as_yt_dlp_target, ensure_output_directory, input_kind, is_watch_later
 from .paths import find_binary
@@ -75,6 +76,7 @@ def _media_from_info(info: dict[str, Any], original: str, confidence: float | No
         thumbnail_headers={key: str(value) for key, value in (info.get("http_headers") or {}).items()
                            if key.casefold() in {"user-agent", "referer", "origin", "accept", "accept-language"}},
         inspection=details_from_info(info) if "formats" in info else {},
+        media_identity=identity_from_extraction(info),
     )
 
 

@@ -41,6 +41,7 @@ class MediaItem:
     automatic_captions: list[str] = field(default_factory=list)
     thumbnail_headers: dict[str, str] = field(default_factory=dict, repr=False)
     inspection: dict[str, Any] = field(default_factory=dict, repr=False)
+    media_identity: str = ""
 
 
 @dataclass

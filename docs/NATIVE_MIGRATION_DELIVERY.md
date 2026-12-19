@@ -105,3 +105,13 @@ with verified worker/resource discovery.
   sizes, and report actual geometry. No backend, personal data, screen-wide
   capture or image upload. Five portable verifier tests pass. This gate still
   requires hosted execution and is not itself a human visual review.
+
+### Duplicate prevention foundation
+
+The shared Python extractor now retains optional versioned YouTube video keys
+from validated full and flat extraction results. Case-sensitive video IDs are
+distinct, unsupported or conflicting extractor declarations remain unknown,
+and existing saved jobs still decode without guessing an ID. This deliberately
+does not change the Swift protocol, queue admission, filenames or cleanup.
+The archive still needs final-extraction identity reconciliation and durable
+artifact/volume verification before any automatic skip or relink is enabled.
