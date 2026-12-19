@@ -1,6 +1,12 @@
 import subprocess
+import os
+import sys
 from pathlib import Path
+from threading import Event
 
+import pytest
+
+from morgan_media_downloader import local_converter
 from morgan_media_downloader.local_converter import analyse_local_video, convert_local_video, default_conversion_output
 
 
@@ -26,3 +32,40 @@ def test_default_output_never_selects_input_and_avoids_existing_file(tmp_path):
     source = tmp_path / "Movie.mp4"; source.write_bytes(b"source")
     first = Path(default_conversion_output(str(source))); first.write_bytes(b"existing")
     assert default_conversion_output(str(source)).endswith("Movie - converted 2.mp4")
+
+
+def test_cancellation_reaps_encoder_and_removes_partial_output(tmp_path, monkeypatch):
+    source = tmp_path / "original.mp4"
+    source.write_bytes(b"original")
+    output = tmp_path / "converted.mp4"
+    child_pid = tmp_path / "child.pid"
+    stop = Event()
+    monkeypatch.setattr(local_converter, "inspect_media", lambda *args, **kwargs: {
+        "duration": 1, "size": 8,
+        "streams": [{"type": "video", "codec": "h264"}, {"type": "audio", "codec": "aac"}],
+    })
+    monkeypatch.setattr(local_converter, "detect_ffmpeg_encoders", lambda *_: {"H.264 / AVC": True, "AAC": True})
+    monkeypatch.setattr(local_converter, "_build_command", lambda source, partial, *rest: [
+        sys.executable, "-c",
+        "import os, pathlib, signal, sys, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "pathlib.Path(sys.argv[1]).write_text(str(os.getpid()))\n"
+        "pathlib.Path(sys.argv[2]).write_bytes(b'partial')\n"
+        "sys.stderr.buffer.write(b'x' * 200_000); sys.stderr.flush()\n"
+        "print('progress=continue', flush=True)\n"
+        "time.sleep(5)\n",
+        str(child_pid), str(partial),
+    ])
+
+    def progress(event):
+        if "elapsed" in event:
+            stop.set()
+
+    with pytest.raises(local_converter.ConversionCancelled):
+        convert_local_video(str(source), str(output), progress=progress, ffmpeg="unused", cancelled=stop)
+    assert stop.is_set()
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(child_pid.read_text()), 0)
+    assert source.read_bytes() == b"original"
+    assert not output.exists()
+    assert not list(tmp_path.glob(".*.convert-*"))

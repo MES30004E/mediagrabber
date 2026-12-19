@@ -10,6 +10,8 @@ struct ConversionWorkspace: View {
     @State private var choosingSource = false
     @State private var choosingDestination = false
     @State private var converting = false
+    @State private var conversion: Task<Void, Never>?
+    @State private var stopping = false
     @State private var message = "Choose a local video to make a QuickTime-compatible MP4 copy."
     @State private var output: URL?
 
@@ -18,17 +20,22 @@ struct ConversionWorkspace: View {
             Text("Convert").font(.title2.bold())
             Text(message).foregroundColor(.secondary)
             HStack {
-                Button("Choose Video…") { choosingSource = true }
+                Button("Choose Video…") { choosingSource = true }.disabled(converting)
                 if let source { Text(source.lastPathComponent).lineLimit(1) }
             }
             HStack {
-                Button("Choose Output Folder…") { choosingDestination = true }
+                Button("Choose Output Folder…") { choosingDestination = true }.disabled(converting)
                 if let destination { Text(destination.path).lineLimit(1).truncationMode(.middle) }
             }
             Text("The original file stays unchanged. The copy goes into a new folder.").foregroundColor(.secondary)
             Button("Convert to MP4", action: convert)
                 .disabled(converting || source == nil || destination == nil || worker?.arguments.isEmpty != true)
-            if converting { ProgressView("Converting…") }
+            if converting {
+                HStack {
+                    ProgressView(stopping ? "Stopping…" : "Converting…")
+                    Button("Stop Conversion") { stop() }.disabled(stopping)
+                }
+            }
             if let output {
                 Button("Show Converted File") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
             }
@@ -38,7 +45,7 @@ struct ConversionWorkspace: View {
             Spacer()
         }
         .padding(16)
-        .disabled(converting)
+        .onDisappear { stop() }
         .fileImporter(isPresented: $choosingSource, allowedContentTypes: [.movie]) { result in
             if case .success(let url) = result { source = url; output = nil }
         }
@@ -49,21 +56,32 @@ struct ConversionWorkspace: View {
         }
     }
 
+    private func stop() {
+        guard let conversion, !stopping else { return }
+        stopping = true
+        conversion.cancel()
+    }
+
     private func convert() {
         guard !converting, let worker, let source, let destination else { return }
         converting = true
+        stopping = false
         output = nil
-        Task { @MainActor in
+        conversion = Task { @MainActor in
             let sourceAccess = source.startAccessingSecurityScopedResource()
             let destinationAccess = destination.startAccessingSecurityScopedResource()
             defer {
                 if sourceAccess { source.stopAccessingSecurityScopedResource() }
                 if destinationAccess { destination.stopAccessingSecurityScopedResource() }
                 converting = false
+                stopping = false
+                conversion = nil
             }
             do {
                 output = try await NativeLocalConversion.convert(source, in: destination, worker: worker)
                 message = "Conversion complete. The original was kept."
+            } catch is CancellationError {
+                message = "Conversion stopped. The original was kept."
             } catch {
                 message = "Conversion couldn’t finish. Check the source, destination, and bundled media tools. The original was kept."
             }

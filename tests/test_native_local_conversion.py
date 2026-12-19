@@ -1,4 +1,8 @@
 from pathlib import Path
+import os
+import subprocess
+import sys
+from threading import Event
 
 import pytest
 
@@ -12,7 +16,7 @@ def test_native_conversion_uses_existing_engine_and_keeps_original(tmp_path, mon
     destination.mkdir()
     identity = destination.stat()
 
-    def convert(path, output, profile):
+    def convert(path, output, profile, *, cancelled=None):
         assert Path(path) == source and profile == 'macOS / QuickTime'
         Path(output).write_bytes(b'verified output')
 
@@ -31,7 +35,7 @@ def test_native_conversion_never_overwrites_a_file_that_appears_during_conversio
     identity = destination.stat()
     existing = destination / 'Converted.mp4'
 
-    def convert(path, output, profile):
+    def convert(path, output, profile, *, cancelled=None):
         Path(output).write_bytes(b'verified output')
         existing.write_bytes(b'keep')
 
@@ -39,6 +43,7 @@ def test_native_conversion_never_overwrites_a_file_that_appears_during_conversio
     with pytest.raises(FileExistsError):
         local_conversion.convert_in_reserved_folder(str(source), str(destination), identity.st_dev, identity.st_ino)
     assert existing.read_bytes() == b'keep'
+    assert list(destination.iterdir()) == [existing]
     assert source.read_bytes() == b'original'
 
 
@@ -48,3 +53,41 @@ def test_native_conversion_rejects_wrong_reservation_before_engine(tmp_path, mon
     monkeypatch.setattr(local_conversion, 'convert_local_video', lambda *args: pytest.fail('engine should not start'))
     with pytest.raises(ValueError, match='reserved output folder changed'):
         local_conversion.convert_in_reserved_folder(str(source), str(tmp_path), 0, 0)
+
+
+def test_native_conversion_does_not_publish_when_cancelled_after_verification(tmp_path, monkeypatch):
+    source = tmp_path / 'original.mov'
+    source.write_bytes(b'original')
+    destination = tmp_path / 'reserved'
+    destination.mkdir()
+    identity = destination.stat()
+    stop = Event()
+
+    def convert(path, output, profile, *, cancelled):
+        Path(output).write_bytes(b'verified output')
+        cancelled.set()
+
+    monkeypatch.setattr(local_conversion, 'convert_local_video', convert)
+    with pytest.raises(local_conversion.ConversionCancelled):
+        local_conversion.convert_in_reserved_folder(str(source), str(destination), identity.st_dev, identity.st_ino,
+                                                    cancelled=stop)
+    assert list(destination.iterdir()) == []
+    assert source.read_bytes() == b'original'
+
+
+def test_native_worker_cancels_when_owner_closes_stdin():
+    root = Path(__file__).resolve().parents[1]
+    script = '''
+import runpy, sys
+from morgan_media_downloader.backend import local_conversion
+def wait_for_owner(*args, cancelled):
+    assert cancelled.wait(5), "owner EOF did not reach the conversion"
+    raise local_conversion.ConversionCancelled()
+local_conversion.convert_in_reserved_folder = wait_for_owner
+sys.argv = ['backend_worker_launcher.py', '--convert-local', '/original', '/reserved', '1', '1']
+runpy.run_path(sys.argv[0], run_name='__main__')
+'''
+    result = subprocess.run([sys.executable, '-c', script], cwd=root, input=b'', capture_output=True,
+                            env={**os.environ, 'PYTHONPATH': str(root / 'src'),
+                                 'MEDIAGRABBER_LOCAL_CONVERSION': '1'}, timeout=10)
+    assert (result.returncode, result.stdout, result.stderr) == (2, b'', b'')

@@ -91,7 +91,7 @@ jobs:
       - name: Relevant Python backend tests on macOS
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest -q -p no:cacheprovider tests/test_backend_protocol.py tests/test_backend_service.py tests/test_backend_worker.py tests/test_backend_fixtures.py tests/test_swift_protocol_contract.py
+        run: python -m pytest -q -p no:cacheprovider tests/test_backend_protocol.py tests/test_backend_service.py tests/test_backend_worker.py tests/test_backend_fixtures.py tests/test_swift_protocol_contract.py tests/test_native_local_conversion.py
       - name: Native Cocoa UI correctness regressions
         env:
           QT_QPA_PLATFORM: cocoa

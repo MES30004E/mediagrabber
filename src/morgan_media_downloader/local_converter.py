@@ -4,6 +4,8 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
+import threading
 import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -13,6 +15,10 @@ from uuid import uuid4
 from .compatibility import compatibility_summary
 from .media_verification import inspect_media
 from .paths import find_binary
+
+
+class ConversionCancelled(Exception):
+    """The owner requested a stop before publishing the converted file."""
 
 CONTAINERS = ("MP4", "MOV", "M4V", "MKV", "WebM")
 VIDEO_CODECS = ("Auto", "Copy", "H.264 / AVC", "HEVC / H.265", "VP9", "AV1")
@@ -262,7 +268,7 @@ def _build_command(source: Path, temporary: Path, details: dict[str, object], pl
     audios = [s for s in streams if s.get("type") == "audio"]
     subtitles = [s for s in streams if s.get("type") == "subtitle"]
     artwork = next((s for s in streams if s.get("attached_pic") or s.get("type") == "attachment"), None)
-    command = [executable, "-hide_banner", "-y", "-progress", "pipe:1", "-nostats", "-i", str(source)]
+    command = [executable, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats", "-i", str(source)]
     if video: command += ["-map", f"0:{video['index']}"]
     for stream in audios: command += ["-map", f"0:{stream['index']}"]
     if plan.subtitle_action not in {"None", "Strip", "Strip incompatible"}:
@@ -336,7 +342,13 @@ def verify_conversion(path: str, source_details: dict[str, object], plan: Conver
 
 def convert_local_video(path: str, output_path: str, profile: str | ConversionOptions = "macOS / QuickTime",
                         progress: Callable[[dict[str, object]], None] | None = None,
-                        ffmpeg: str | None = None, ffprobe: str | None = None) -> dict[str, object]:
+                        ffmpeg: str | None = None, ffprobe: str | None = None,
+                        *, cancelled: threading.Event | None = None) -> dict[str, object]:
+    def check_cancelled():
+        if cancelled is not None and cancelled.is_set():
+            raise ConversionCancelled()
+
+    check_cancelled()
     source = Path(path)
     if not source.is_file(): raise FileNotFoundError("Input media does not exist")
     options = profile if isinstance(profile, ConversionOptions) else preset_options(profile)
@@ -349,6 +361,7 @@ def convert_local_video(path: str, output_path: str, profile: str | ConversionOp
     executable = ffmpeg or find_binary("ffmpeg")
     if not executable: raise FileNotFoundError("Bundled ffmpeg is unavailable")
     plan = build_conversion_plan(details, options, detect_ffmpeg_encoders(executable))
+    check_cancelled()
     if not plan.valid: raise ValueError("Invalid container/codec combination: " + " ".join(plan.errors))
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -361,33 +374,70 @@ def convert_local_video(path: str, output_path: str, profile: str | ConversionOp
     temporary = output.with_name(f".{output.stem}.convert-{uuid4().hex}{extension}")
     command = _build_command(source, temporary, details, plan, executable)
     if progress: progress({"stage": "Preparing", "progress": 12, "plan": plan.as_dict()})
-    started = time.monotonic(); process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    check_cancelled()
+    started = time.monotonic()
+    diagnostics = tempfile.TemporaryFile()
+    try:
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=diagnostics, text=True)
+    except BaseException:
+        diagnostics.close()
+        raise
+    settled = threading.Event()
+
+    def stop_child():
+        while not settled.wait(.1):
+            if cancelled.is_set():
+                try:
+                    process.terminate()
+                    if not settled.wait(2): process.kill()
+                except ProcessLookupError:
+                    pass
+                return
+
+    watcher = threading.Thread(target=stop_child, daemon=True) if cancelled is not None else None
+    if watcher is not None: watcher.start()
     snapshot: dict[str, str] = {}; duration = float(details.get("duration") or 0)
     assert process.stdout is not None
-    for raw in process.stdout:
-        key, _, value = raw.strip().partition("="); snapshot[key] = value
-        if key == "progress" and progress:
-            try: media_elapsed = int(snapshot.get("out_time_us") or 0) / 1_000_000
-            except ValueError: media_elapsed = 0.0
-            fraction = min(1.0, media_elapsed / duration) if duration else 0.0
-            elapsed = time.monotonic() - started
-            eta = max(0.0, elapsed / fraction - elapsed) if fraction else None
-            stages = []
-            if plan.video_action == "Convert": stages.append("video")
-            if plan.audio_action == "Convert": stages.append("audio")
-            if plan.subtitle_action == "Convert": stages.append("subtitles")
-            stage = "Converting " + " + ".join(stages) if stages else "Remuxing"
-            progress({"stage": stage, "progress": 12 + int(fraction * 78), "elapsed": elapsed,
-                      "eta": eta, "fps": snapshot.get("fps") or "", "speed": snapshot.get("speed") or ""})
-            snapshot = {}
-    stderr = process.stderr.read() if process.stderr else ""; return_code = process.wait()
     try:
+        for raw in process.stdout:
+            key, _, value = raw.strip().partition("="); snapshot[key] = value
+            if key == "progress" and progress:
+                try: media_elapsed = int(snapshot.get("out_time_us") or 0) / 1_000_000
+                except ValueError: media_elapsed = 0.0
+                fraction = min(1.0, media_elapsed / duration) if duration else 0.0
+                elapsed = time.monotonic() - started
+                eta = max(0.0, elapsed / fraction - elapsed) if fraction else None
+                stages = []
+                if plan.video_action == "Convert": stages.append("video")
+                if plan.audio_action == "Convert": stages.append("audio")
+                if plan.subtitle_action == "Convert": stages.append("subtitles")
+                stage = "Converting " + " + ".join(stages) if stages else "Remuxing"
+                progress({"stage": stage, "progress": 12 + int(fraction * 78), "elapsed": elapsed,
+                          "eta": eta, "fps": snapshot.get("fps") or "", "speed": snapshot.get("speed") or ""})
+                snapshot = {}
+        return_code = process.wait()
+    except BaseException:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        temporary.unlink(missing_ok=True)
+        raise
+    finally:
+        settled.set()
+        if watcher is not None: watcher.join()
+        process.stdout.close()
+        diagnostics.seek(max(0, diagnostics.seek(0, os.SEEK_END) - 1200))
+        stderr = diagnostics.read(1200).decode(errors="replace")
+        diagnostics.close()
+    try:
+        check_cancelled()
         if return_code != 0 or not temporary.is_file():
             raise RuntimeError("Conversion failed. Open Console or View Details for ffmpeg diagnostics. " + stderr[-1200:])
         if progress and (options.preserve_metadata or options.preserve_chapters or options.preserve_artwork):
             progress({"stage": "Writing metadata", "progress": 92})
         if progress: progress({"stage": "Verifying", "progress": 94})
         verified = verify_conversion(str(temporary), details, plan, ffprobe)
+        check_cancelled()
         os.replace(temporary, output)
         if options.replace_original and source.resolve() != output.resolve(): source.unlink()
         if progress: progress({"stage": "Completed", "progress": 100})

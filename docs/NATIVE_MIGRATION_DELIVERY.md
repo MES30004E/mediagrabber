@@ -784,7 +784,12 @@ selected local video. The bundled worker delegates to the existing conversion
 engine's QuickTime preset and publishes a verified MP4 copy without overwriting
 the original or an output that appears while it runs. This path requires the
 bundled worker and media tools; converter controls beyond that preset, progress,
-cancellation and hosted end-to-end verification remain open.
+and hosted end-to-end verification remain open. Stop Conversion closes the
+owner pipe; the worker terminates and reaps an active encoder, removes its
+partial output, and reports cancellation without changing the original. A
+conversion already published before cancellation is reported as completed.
+Input probing and output verification use bounded subprocesses and can delay
+cancellation until the current check returns.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers
