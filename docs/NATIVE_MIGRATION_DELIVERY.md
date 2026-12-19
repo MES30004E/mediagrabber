@@ -647,7 +647,14 @@ together by stable media ID in bounded SQL batches. A background batch
 classifier applies the agreed policy using live file evidence. It checks at
 most 32 locations within a cooperative deadline; unprobed candidates remain
 unverified and cancellation returns no plan. The classifier is read-only and
-does not yet change either UI's batch admission.
+does not enqueue by itself. The fallback hands reviewed selections to the
+classifier in an owned worker, then shows one summary if anything was
+previously downloaded, is already queued, or is held. Verified existing
+files skip; confirmed missing files stay eligible; offline or unknown
+evidence remains held. Missing-file retries choose a fresh attempt folder.
+The queue owner rechecks current queued identities
+after the summary. Native playlist admission, fallback Force Re-download
+with safe destination reservation, and full-scale storage checks remain open.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

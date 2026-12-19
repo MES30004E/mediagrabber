@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,7 +26,9 @@ from PySide6.QtWidgets import (
 )
 
 from . import DISPLAY_NAME, __version__
+from .archive_batch import check_archive_batch
 from .archive_file import capture_completion_baseline
+from .archive_policy import Admission, BatchEntry
 from .database import ArchiveFileBaseline, Database
 from .collection_controls import CollectionControls
 from .queue_collections import assign_collections, collection_key
@@ -52,6 +55,7 @@ from .local_converter import (
 from .managed_tor import ManagedTor
 from .models import DownloadJob, DownloadOptions, JobStatus, MediaItem
 from .media_details import language_code
+from .media_identity import verified_media_key
 from .network import ProxyConfig, classify_tor_target, detect_tor, managed_tor_health, test_tor_connection, tor_exit_ip
 from .network import test_media_connection
 from .organisation import organised_folder
@@ -252,6 +256,7 @@ class MainWindow(QMainWindow):
         self.details_dialog_text: QPlainTextEdit | None = None
         self.active: dict[str, str] = {}
         self._dispatch_attempts: dict[str, UUID] = {}
+        self._archive_review_busy = False
         self.analysis_task_id = ""
         self.analysis_contexts: dict[str, AnalysisContext] = {}
         self.displayed_input = ""
@@ -1307,12 +1312,94 @@ class MainWindow(QMainWindow):
             job = DownloadJob(item=item, options=item_options, created_job_directory=created_directory,
                               effective_connection=self.settings.connection_mode, collection_id=collection_id,collection_name=collection_name)
             queued.append(job)
+        if any(verified_media_key(job.item.media_identity) for job in queued):
+            self._review_archive_batch(queued)
+        else:
+            self._persist_queued_jobs(queued)
+
+    def _persist_queued_jobs(self, queued: list[DownloadJob]):
+        if not queued:
+            return
         # The visible queue is published only after the entire admission commits.
         # A failed SQL write/serialization cannot leave phantom runnable entries.
         self.database.save_jobs(queued)
         if queued: self._history_refresh_state.invalidate()
         self.jobs.update((job.id, job) for job in queued)
         self._persist_settings(); self._refresh_queue(); self._refresh_history(); self.tabs.setCurrentIndex(1)
+
+    def _queued_media_identities(self) -> frozenset[str]:
+        return frozenset(key for job in self.jobs.values()
+                         if (job.id in self.active or job.status in {JobStatus.WAITING, JobStatus.PAUSED})
+                         and (key := verified_media_key(job.item.media_identity)))
+
+    def _review_archive_batch(self, queued: list[DownloadJob]):
+        if self._archive_review_busy:
+            self.statusBar().showMessage("Another download batch is already being checked.", 8000)
+            return
+        self._archive_review_busy = True
+        snapshot = tuple(copy.deepcopy(queued))
+        entries = tuple(BatchEntry(verified_media_key(job.item.media_identity) or "") for job in snapshot)
+        active = self._queued_media_identities()
+        database = self.database
+        self.statusBar().showMessage("Checking the selected batch against the download archive…")
+
+        def check(cancel, _progress):
+            return snapshot, check_archive_batch(database, entries, active, cancelled=cancel.is_set)
+
+        try:
+            self.task_manager.start("archive-review", check, on_result=self._archive_review_ready,
+                                    on_error=self._archive_review_error, on_finished=self._archive_review_finished)
+        except (OSError, RuntimeError, ValueError):
+            self._archive_review_busy = False
+            self.statusBar().showMessage("Couldn’t start archive review. Nothing was queued.", 8000)
+
+    def _archive_review_error(self, _message, _details):
+        self.statusBar().showMessage("Couldn’t check the download archive. Nothing was queued.", 8000)
+
+    def _archive_review_finished(self, _task_id):
+        self._archive_review_busy = False
+
+    def _archive_review_ready(self, result):
+        queued, decisions = result
+        if self._closing or decisions is None or len(queued) != len(decisions):
+            return
+        allowed = {Admission.NEW, Admission.MISSING, Admission.IDENTITY_UNKNOWN}
+        selected = [job for job, decision in zip(queued, decisions) if decision in allowed]
+        if any(decision not in {Admission.NEW, Admission.IDENTITY_UNKNOWN} for decision in decisions):
+            counts = Counter(decisions)
+            summary = (
+                f"Ready to queue: {len(selected)}\n"
+                f"Verified existing: {counts[Admission.EXISTING]}\n"
+                f"Previously downloaded — file missing: {counts[Admission.MISSING]}\n"
+                f"Storage unavailable: {counts[Admission.STORAGE_UNAVAILABLE]}\n"
+                f"Needs verification: {counts[Admission.NEEDS_VERIFICATION]}\n"
+                f"Already queued or repeated: {counts[Admission.ALREADY_QUEUED] + counts[Admission.REPEATED]}"
+            )
+            if not selected:
+                QMessageBox.information(self, "Download archive review", summary)
+                return
+            if QMessageBox.question(self, "Download archive review", summary + "\n\nQueue only the ready items?",
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+        if self._closing:
+            return
+        current = self._queued_media_identities()
+        ready = []
+        for job, decision in zip(queued, decisions):
+            if decision not in allowed or verified_media_key(job.item.media_identity) in current:
+                continue
+            if decision == Admission.MISSING:
+                # A new, unshared destination prevents replacing a file that
+                # reappeared after confirmation. The engine creates it on use.
+                target = Path(job.options.download_dir) / f"MediaGrabber-{uuid4()}"
+                job.options.download_dir = str(target)
+                job.created_job_directory = str(target)
+            ready.append(job)
+        try:
+            self._persist_queued_jobs(ready)
+        except (sqlite3.Error, OSError, TypeError, ValueError):
+            self.statusBar().showMessage("Couldn’t save the reviewed batch. Nothing was queued.", 8000)
 
     def _dispatch(self):
         if self.queue_batch.busy: return

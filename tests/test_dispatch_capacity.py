@@ -1,11 +1,13 @@
 """Actual scheduler capacity and immutable-admission contracts; no transfers."""
 import copy
 import sqlite3
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from morgan_media_downloader.models import DownloadJob, DownloadOptions, JobStatus, MediaItem
+from morgan_media_downloader.archive_policy import Admission
 from morgan_media_downloader.settings import AppSettings
 from test_theme_ui import window
 
@@ -198,6 +200,35 @@ def test_only_owned_terminal_result_can_record_archive_candidate(dispatch, monke
     callbacks["on_finished"](dispatch.window.active[job.id])
     callbacks["on_result"](result)
     assert archived == [(attempt, result.output_file)]
+
+
+def test_archive_review_confirms_once_and_does_not_queue_verified_or_offline_items(dispatch, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+
+    jobs = populate(dispatch, ["media"] * 4)
+    for index, job in enumerate(jobs):
+        job.item.media_identity = f"v1:youtube:{index:011d}"
+        job.options.download_dir = str(tmp_path)
+    dispatch.window.jobs = {}
+    admitted, confirmations = [], []
+
+    def confirm(_self, title, message, *_):
+        confirmations.append((title, message))
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", confirm)
+    monkeypatch.setattr(dispatch.window, "_persist_queued_jobs", admitted.extend)
+    dispatch.window._archive_review_ready((
+        jobs, (Admission.EXISTING, Admission.STORAGE_UNAVAILABLE, Admission.MISSING, Admission.NEW),
+    ))
+    assert admitted == jobs[2:]
+    assert len(confirmations) == 1
+    assert "Verified existing: 1" in confirmations[0][1]
+    assert "Storage unavailable: 1" in confirmations[0][1]
+    assert "file missing: 1" in confirmations[0][1]
+    assert Path(jobs[2].options.download_dir).parent == tmp_path
+    assert Path(jobs[2].options.download_dir).name.startswith("MediaGrabber-")
+    assert str(tmp_path) == jobs[3].options.download_dir
 
 
 def test_rejected_media_route_does_not_snapshot_or_starve_torrent(dispatch, monkeypatch):
