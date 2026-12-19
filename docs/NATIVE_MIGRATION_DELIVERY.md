@@ -823,6 +823,9 @@ output actions visible when the window is short or Advanced Options is open.
 Download also separates the scrolling form from its action bar. Analyse,
 Cancel/Stop, and the destination action don't scroll away; the preview
 table retains a bounded viewport for large result sets.
+Switching to another workspace preserves the Download review and active
+transfer but releases its text focus and disables the hidden Analyse and
+Stop keyboard actions. Keyboard behavior still needs interactive review.
 Hosted Download captures seed 24 synthetic rows through ordinary analysis
 events. The fixture has no live worker request or transfer authority, and
 its populated review is separate from the real worker integration tests.

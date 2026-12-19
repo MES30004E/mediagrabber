@@ -158,7 +158,8 @@ private struct MainWorkspace: View {
 
             ZStack {
                 // Keep the preview's input and selection while browsing Library.
-                PreviewWorkspace(service: service, journal: allowsTransfers ? journal : nil)
+                PreviewWorkspace(service: service, journal: allowsTransfers ? journal : nil,
+                                 isVisible: destination == .download)
                     .opacity(destination == .download ? 1 : 0)
                     .allowsHitTesting(destination == .download)
                     .accessibilityHidden(destination != .download)
@@ -203,6 +204,7 @@ private struct MainWorkspace: View {
 private struct PreviewWorkspace: View {
     let service: PreviewService?
     let journal: TransferJournal?
+    let isVisible: Bool
     @State private var input = ""
     @State private var parsedInputs: [String] = []
     @State private var inputIssue: PreviewState.InputIssue? = .empty
@@ -299,7 +301,7 @@ private struct PreviewWorkspace: View {
                     .accessibilityLabel("Links or search terms")
                     .frame(height: 76)
                     .border(Color.secondary.opacity(0.4))
-                    .disabled(work != nil)
+                    .disabled(work != nil || !isVisible)
                 if !transferring {
                     DisclosureGroup("Download Readiness") {
                         Text(DownloadReadiness.scope(workerAvailable: service != nil, transfersEnabled: journal != nil))
@@ -526,10 +528,11 @@ private struct PreviewWorkspace: View {
             HStack {
                 Button("Analyse", action: analyse)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(service == nil || work != nil || runtimeCheck != nil || inputIssue != nil || connection.configuration == nil)
+                    .disabled(!isVisible || service == nil || work != nil || runtimeCheck != nil ||
+                              inputIssue != nil || connection.configuration == nil)
                 if work != nil {
                     Button(cancelLabel, action: stopWork)
-                        .disabled(stopPending)
+                        .disabled(!isVisible || stopPending)
                         .keyboardShortcut(.cancelAction)
                 }
                 if work == nil, canOfferInputGrouping {
@@ -592,7 +595,7 @@ private struct PreviewWorkspace: View {
             }
         }
         .onAppear {
-            inputFocused = true
+            inputFocused = isVisible
             #if DEBUG
             if NativeWindowSmoke.fixtureDirectory() != nil, let fixture = try? NativeWindowSmoke.makeDownloadReview() {
                 preview = fixture
@@ -609,6 +612,11 @@ private struct PreviewWorkspace: View {
             savedPreferences = data
         }
         .onChange(of: input) { updateInputs($0) }
+        .onChange(of: isVisible) { visible in
+            // The workspace stays mounted to retain review and transfers.
+            // Its hidden editor must not keep receiving keyboard input.
+            inputFocused = visible && work == nil
+        }
         .task(id: key) { @MainActor in
             guard !Task.isCancelled, key == filterKey else { return }
             guard let key else { filteredPreview = nil; return }
@@ -698,10 +706,10 @@ private struct PreviewWorkspace: View {
     }
 
     private func analyse() {
-        clearBatchReview()
-        guard let base = service, work == nil, runtimeCheck == nil, let route = connection.configuration else { return }
+        guard isVisible, let base = service, work == nil, runtimeCheck == nil, let route = connection.configuration else { return }
         let service = base.using(route, authentication: authentication)
         guard inputIssue == nil else { return }
+        clearBatchReview()
         // Explicit opt-in for one worker scope; a new Analyse starts public.
         let cookieExport = authentication.importedFile
         authentication.allowBrowserSession = false
@@ -951,7 +959,7 @@ private struct PreviewWorkspace: View {
     }
 
     private func stopWork() {
-        guard !stopPending else { return }
+        guard isVisible, !stopPending else { return }
         if runningBatch {
             // A per-item stop can race the boundary between two items. Cancel
             // the owning sequence so no later transfer can start.
