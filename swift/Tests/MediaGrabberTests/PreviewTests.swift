@@ -151,7 +151,7 @@ final class PreviewTests: XCTestCase {
         preview.accept(try completion(current, count: 0))
         XCTAssertEqual(preview.stage, .ready)
         XCTAssertNil(preview.requestID)
-        XCTAssertTrue(preview.rows.isEmpty)
+        XCTAssertTrue(preview.tableRows.isEmpty)
     }
 
     func testCompletionCannotPublishAnIncompleteResultSet() throws {
@@ -179,6 +179,29 @@ final class PreviewTests: XCTestCase {
         preview.select([unscored])
         preview.selectAll()
         XCTAssertEqual(preview.selected, [plain, unscored])
+    }
+
+    func testLargePreviewRetainsTableOrderAndOnlySelectsNonMatchesInBulk() throws {
+        let request = UUID()
+        let ids = (0..<5_000).map { _ in UUID() }
+        var state = PreviewState()
+        state.begin(request)
+        for (offset, source) in ids.enumerated() {
+            let origin = offset.isMultiple(of: 5) ? "https://open.spotify.com/track/test" : "https://example.test/media"
+            state.accept(try item(request, source: source, origin: origin))
+        }
+        XCTAssertTrue(state.tableRows.isEmpty)
+        state.accept(try completion(request, count: ids.count))
+        XCTAssertTrue(state.requiresMatchReview)
+        XCTAssertEqual(state.tableRows.map(\.id), ids)
+        XCTAssertEqual(state.selected.count, 4_000)
+        XCTAssertEqual(state.tableRows.first?.matchLabel, "Unscored")
+        XCTAssertEqual(state.item(withID: ids[1])?.sourceID, ids[1])
+        state.select([ids[0]])
+        state.selectAll()
+        XCTAssertEqual(state.selected.count, 4_001)
+        XCTAssertTrue(state.selected.contains(ids[0]))
+        XCTAssertFalse(state.selected.contains(ids[5]))
     }
 
     private func item(_ id: UUID, source: UUID, origin: String, confidence: Double? = nil) throws -> BackendMessage {
@@ -232,7 +255,7 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(closed, .stopped)
         var result = state
         XCTAssertEqual(result.stage, .ready)
-        let item = try XCTUnwrap(result.rows.first)
+        let item = try XCTUnwrap(result.tableRows.first?.item)
         XCTAssertEqual(item.displayURL, "https://youtube.test/watch")
         XCTAssertEqual(result.selected, [item.sourceID])
         result.select([UUID()])

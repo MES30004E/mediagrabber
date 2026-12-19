@@ -17,7 +17,7 @@ enum ReviewedTransfer {
         guard preview.state.stage == .ready,
               selection.completedRequestID == preview.requestID,
               selection.selected == [sourceID],
-              let item = preview.state.rows.first(where: { $0.sourceID == sourceID }) else { throw BackendError.malformedFrame }
+              let item = preview.state.item(withID: sourceID) else { throw BackendError.malformedFrame }
         let identity = TransferJournal.reviewedMediaIdentity(item.mediaIdentity)
         let admission: TransferJournal.Admission
         let destination: TransferDestination

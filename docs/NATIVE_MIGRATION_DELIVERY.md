@@ -475,6 +475,12 @@ without changing the item's position in the recently added view. This
 removes repeated sorting from view redraws; large-Library interaction timing
 is still unqualified.
 
+Analysis preview now stores table rows and the default selection as worker
+events arrive. Changing selection or updating progress no longer rebuilds the
+entire row array. A synthetic 5,000-row state regression checks ordering and
+that Select Non-Matches never silently selects Spotify candidates. This is
+not a 5,000-row hosted UI benchmark or batch transfer qualification.
+
 The fallback window, About menu, diagnostics, bundle display metadata and
 Chrome Companion interface now use MediaGrabber branding. The current
 fallback bundle filename, GUI executable, native-host registration, extension

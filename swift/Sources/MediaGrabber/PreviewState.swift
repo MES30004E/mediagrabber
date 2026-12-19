@@ -1,16 +1,28 @@
 import Foundation
 import MorganBackendClient
 
+struct PreviewRow: Identifiable {
+    let item: MediaItem
+    let requiresMatchReview: Bool
+    var id: UUID { item.sourceID }
+    var matchLabel: String {
+        guard requiresMatchReview else { return "—" }
+        guard let confidence = item.confidence, confidence.isFinite else { return "Unscored" }
+        return (min(100, max(0, confidence)) / 100).formatted(.percent.precision(.fractionLength(0)))
+    }
+}
+
 struct PreviewState {
     enum Stage: Equatable { case idle, analysing, ready, cancelled, failed }
     private(set) var stage = Stage.idle
     private(set) var requestID: UUID?
     private(set) var completedRequestID: UUID?
-    private(set) var rows: [MediaItem] = []
+    private(set) var tableRows: [PreviewRow] = []
     private(set) var selected: Set<UUID> = []
     private(set) var requiresMatchReview = false
-    private var pending: [MediaItem] = []
+    private var pending: [PreviewRow] = []
     private var seen: Set<UUID> = []
+    private var defaultSelection: Set<UUID> = []
 
     static func inputs(from text: String) -> [String] {
         text.split(whereSeparator: \.isNewline)
@@ -28,12 +40,16 @@ struct PreviewState {
         guard stage == .analysing, message.requestID == requestID, message.eventType != nil else { return }
         switch message.payload {
         case .analysisItem(let value):
-            if seen.insert(value.item.sourceID).inserted { pending.append(value.item) }
+            if seen.insert(value.item.sourceID).inserted {
+                let match = Self.isMatchCandidate(value.item)
+                pending.append(PreviewRow(item: value.item, requiresMatchReview: match))
+                if !match { defaultSelection.insert(value.item.sourceID) }
+            }
         case .analysisCompleted(let value):
             guard value.count == pending.count else { finish(.failed); return }
-            rows = pending
-            requiresMatchReview = rows.contains(where: Self.isMatchCandidate)
-            selected = Set(rows.lazy.filter { !Self.isMatchCandidate($0) }.map(\.sourceID))
+            tableRows = pending
+            requiresMatchReview = defaultSelection.count != tableRows.count
+            selected = defaultSelection
             completedRequestID = requestID
             finish(.ready)
         case .analysisCancelled: finish(.cancelled)
@@ -50,7 +66,11 @@ struct PreviewState {
 
     mutating func selectAll() {
         guard stage == .ready else { return }
-        selected.formUnion(rows.lazy.filter { !Self.isMatchCandidate($0) }.map(\.sourceID))
+        selected.formUnion(defaultSelection)
+    }
+
+    func item(withID id: UUID) -> MediaItem? {
+        tableRows.first(where: { $0.id == id })?.item
     }
 
     static func isMatchCandidate(_ item: MediaItem) -> Bool {
@@ -65,7 +85,8 @@ struct PreviewState {
         requestID = nil
         pending = []
         if result != .ready {
-            seen = []; selected = []; rows = []; requiresMatchReview = false; completedRequestID = nil
+            seen = []; selected = []; tableRows = []; defaultSelection = []
+            requiresMatchReview = false; completedRequestID = nil
         }
     }
 }

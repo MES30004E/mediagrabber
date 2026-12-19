@@ -209,12 +209,12 @@ private struct PreviewWorkspace: View {
                         ProgressView("Preparing transfer…")
                     }
                 }
-                if preview.stage == .ready && !preview.rows.isEmpty {
+                if preview.stage == .ready && !preview.tableRows.isEmpty {
                     if preview.requiresMatchReview {
                         Text("Select the matches you want to keep. Match scores are estimates.")
                             .foregroundColor(.secondary)
                     }
-                    Table(preview.rows.map(PreviewRow.init), selection: Binding(
+                    Table(preview.tableRows, selection: Binding(
                         get: { preview.selected }, set: { preview.select($0); forceCandidate = nil }
                     )) {
                         TableColumn("Title", value: \.item.title)
@@ -259,7 +259,7 @@ private struct PreviewWorkspace: View {
             switch result {
             case .success(let parent):
                 guard preview.selected.count == 1, let id = preview.selected.first,
-                      let item = preview.rows.first(where: { $0.sourceID == id }) else { return }
+                      let item = preview.item(withID: id) else { return }
                 proposed = TransferIntent(source: id, name: item.title, parent: parent)
                 confirming = true
             case .failure: status = "The download folder couldn’t be opened."
@@ -304,7 +304,7 @@ private struct PreviewWorkspace: View {
                 if let journal {
                     result = try await service.withReviewedPreview(inputs) { value, owner in
                         preview = value.state
-                        guard value.state.stage == .ready, !value.state.rows.isEmpty else { return value.state }
+                        guard value.state.stage == .ready, !value.state.tableRows.isEmpty else { return value.state }
                         status = "Review the results and select one item to download."
                         let choices = AsyncStream<TransferIntent>(bufferingPolicy: .bufferingNewest(1)) { review = $0 }
                         for await intent in choices {
@@ -360,7 +360,7 @@ private struct PreviewWorkspace: View {
                 try Task.checkCancellation()
                 preview = result
                 switch result.stage {
-                case .ready: status = result.rows.isEmpty ? "No media found." : "\(result.rows.count) items ready to review."
+                case .ready: status = result.tableRows.isEmpty ? "No media found." : "\(result.tableRows.count) items ready to review."
                 case .cancelled: status = "Analysis cancelled."
                 default: status = "Analysis failed. Check the input or use the Python fallback for authenticated analysis."
                 }
@@ -397,15 +397,5 @@ private struct PreviewWorkspace: View {
         guard update.bytesPerSecond > 0 else { return bytes }
         let rate = ByteCountFormatter.string(fromByteCount: update.bytesPerSecond, countStyle: .file)
         return "\(bytes) · \(rate)/s"
-    }
-}
-
-private struct PreviewRow: Identifiable {
-    let item: MediaItem
-    var id: UUID { item.sourceID }
-    var matchLabel: String {
-        guard PreviewState.isMatchCandidate(item) else { return "—" }
-        guard let confidence = item.confidence, confidence.isFinite else { return "Unscored" }
-        return (min(100, max(0, confidence)) / 100).formatted(.percent.precision(.fractionLength(0)))
     }
 }
