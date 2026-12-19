@@ -8,10 +8,13 @@ final class BundledWorkerTests: XCTestCase {
         let report = DownloadReadiness.supportSummary(workerAvailable: true, transfersEnabled: false, status: .responding,
                                                        ffmpeg: true, ffprobe: nil)
         XCTAssertEqual(report.components(separatedBy: "\n"), [
-            "MediaGrabber native readiness", "Protocol: \(ProtocolContract.version)", "Build: analysis only",
+            "MediaGrabber native readiness", "App version: unknown", "Protocol: \(ProtocolContract.version)", "Build: analysis only",
             "Media worker: responding", "FFmpeg: found", "FFprobe: unknown",
             "Codec operation and online access: not tested",
         ])
+        XCTAssertEqual(DownloadReadiness.buildIdentity(version: "0.1.0", revision: String(repeating: "abcd", count: 10)),
+                       "0.1.0 (abcdabcdabcd)")
+        XCTAssertEqual(DownloadReadiness.buildIdentity(version: "/private/path", revision: "https://example.test"), "unknown")
     }
 
     func testReadinessUsesRealWorkerWithoutSubmittingAnalysis() async throws {

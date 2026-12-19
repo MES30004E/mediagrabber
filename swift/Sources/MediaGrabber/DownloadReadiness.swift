@@ -1,3 +1,4 @@
+import Foundation
 import MorganBackendClient
 
 enum DownloadReadiness {
@@ -5,16 +6,26 @@ enum DownloadReadiness {
         case notChecked = "not checked", responding, failed, cancelled
     }
 
-    /// Deliberately accepts no arbitrary strings, paths, account state,
-    /// selected route, stderr, URLs, or worker-supplied error messages.
+    static func buildIdentity(version: String?, revision: String?) -> String {
+        let checkedVersion = version.flatMap {
+            $0.utf8.count <= 20 && $0.range(of: #"\A[0-9]+\.[0-9]+\.[0-9]+\z"#, options: .regularExpression) != nil ? $0 : nil
+        } ?? "unknown"
+        guard let revision, revision.utf8.count == 40,
+              revision.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return checkedVersion }
+        return "\(checkedVersion) (\(revision.prefix(12)))"
+    }
+
+    /// No paths, account state, selected route, stderr, URLs, or
+    /// worker-supplied error messages; bundle metadata is validated above.
     static func supportSummary(workerAvailable: Bool, transfersEnabled: Bool, status: WorkerStatus,
-                               ffmpeg: Bool?, ffprobe: Bool?) -> String {
+                               ffmpeg: Bool?, ffprobe: Bool?, version: String? = nil, revision: String? = nil) -> String {
         func tool(_ present: Bool?) -> String {
             guard let present else { return "unknown" }
             return present ? "found" : "not found"
         }
         return [
             "MediaGrabber native readiness",
+            "App version: \(buildIdentity(version: version, revision: revision))",
             "Protocol: \(ProtocolContract.version)",
             "Build: \(transfersEnabled ? "transfers enabled" : "analysis only")",
             "Media worker: \(workerAvailable ? status.rawValue : "unavailable")",

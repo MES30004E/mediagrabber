@@ -44,7 +44,8 @@ def test_stage_preserves_original_icon_and_never_overwrites_an_existing_bundle(t
     executable = tmp_path / "built"
     executable.write_bytes(b"fixture executable")
     icon = Path(__file__).resolve().parents[1] / "resources" / "AppIcon.icns"
-    first = stage(executable, icon, tmp_path)
+    revision = "0123456789abcdef0123456789abcdef01234567"
+    first = stage(executable, icon, tmp_path, source_revision=revision)
     second = stage(executable, icon, tmp_path)
     assert first != second
     assert first.name == second.name == "MediaGrabber.app"
@@ -53,6 +54,8 @@ def test_stage_preserves_original_icon_and_never_overwrites_an_existing_bundle(t
     assert metadata["CFBundleName"] == metadata["CFBundleDisplayName"] == "MediaGrabber"
     assert metadata["CFBundleIdentifier"] == "com.mediagrabber.preview"
     assert metadata["CFBundlePackageType"] == "APPL"
+    assert metadata["MediaGrabberSourceRevision"] == revision
+    assert "MediaGrabberSourceRevision" not in plistlib.loads((second / "Contents" / "Info.plist").read_bytes())
     assert (contents / "Resources" / metadata["CFBundleIconFile"]).read_bytes() == icon.read_bytes()
     binary = contents / "MacOS" / metadata["CFBundleExecutable"]
     assert binary.read_bytes() == executable.read_bytes()

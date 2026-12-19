@@ -313,7 +313,9 @@ private struct PreviewWorkspace: View {
                         Button(readinessCopied ? "Readiness Summary Copied" : "Copy Readiness Summary") {
                             let summary = DownloadReadiness.supportSummary(workerAvailable: service != nil,
                                 transfersEnabled: journal != nil, status: runtimeStatus,
-                                ffmpeg: runtimeTools?["ffmpeg"], ffprobe: runtimeTools?["ffprobe"])
+                                ffmpeg: runtimeTools?["ffmpeg"], ffprobe: runtimeTools?["ffprobe"],
+                                version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                                revision: Bundle.main.object(forInfoDictionaryKey: "MediaGrabberSourceRevision") as? String)
                             NSPasteboard.general.clearContents()
                             readinessCopied = NSPasteboard.general.setString(summary, forType: .string)
                         }

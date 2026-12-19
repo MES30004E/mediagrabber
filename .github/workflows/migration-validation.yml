@@ -122,7 +122,7 @@ jobs:
           MEDIAGRABBER_SMOKE_STATE=$(mktemp -d "$RUNNER_TEMP/mediagrabber-worker-state.XXXXXX")
           worker_stage=$(mktemp -d "$RUNNER_TEMP/mediagrabber-worker.XXXXXX")
           executable="$(swift build --show-bin-path)/MediaGrabber"
-          bundle="$(python ../scripts/stage_native_preview.py "$executable" ../resources/AppIcon.icns "$RUNNER_TEMP")"
+          bundle="$(python ../scripts/stage_native_preview.py "$executable" ../resources/AppIcon.icns "$RUNNER_TEMP" --source-revision "$GITHUB_SHA")"
           cmp ../resources/AppIcon.icns "$bundle/Contents/Resources/AppIcon.icns"
           python -m PyInstaller --noconfirm --clean --onefile --console --name MediaGrabberWorker \
             --paths ../src --collect-all yt_dlp --distpath "$worker_stage/dist" \
@@ -175,7 +175,7 @@ jobs:
           set -euo pipefail
           swift build --package-path swift
           executable="$(swift build --package-path swift --show-bin-path)/MediaGrabber"
-          bundle="$(python scripts/stage_native_preview.py "$executable" resources/AppIcon.icns "$RUNNER_TEMP" --media-stage "$MORGAN_MEDIA_STAGE" --media-in-worker)"
+          bundle="$(python scripts/stage_native_preview.py "$executable" resources/AppIcon.icns "$RUNNER_TEMP" --media-stage "$MORGAN_MEDIA_STAGE" --media-in-worker --source-revision "$GITHUB_SHA")"
           worker_stage=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-worker.XXXXXX")
           python -m PyInstaller --noconfirm --clean --onefile --console --name MediaGrabberWorker \
             --paths src --collect-all yt_dlp --distpath "$worker_stage/dist" \

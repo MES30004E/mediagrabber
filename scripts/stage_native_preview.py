@@ -6,6 +6,7 @@ import hashlib
 import json
 import plistlib
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
@@ -32,7 +33,9 @@ def checked_media_tools(stage: Path) -> list[Path]:
 
 
 def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path | None = None,
-          media_in_worker: bool = False) -> Path:
+          media_in_worker: bool = False, source_revision: str | None = None) -> Path:
+    if source_revision is not None and re.fullmatch(r"[0-9a-f]{40}", source_revision) is None:
+        raise ValueError("Expected a full lowercase source revision")
     if not executable.is_file() or executable.is_symlink():
         raise ValueError("Expected a built MediaGrabber executable")
     if not icon.is_file() or icon.is_symlink():
@@ -64,7 +67,7 @@ def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path 
         shutil.copyfile(media_stage / "media-build.json", resources / "media-build.json")
         shutil.copytree(media_stage / "licenses" / "media", resources / "licenses" / "media")
     with (contents / "Info.plist").open("wb") as handle:
-        plistlib.dump({
+        metadata = {
             "CFBundleName": "MediaGrabber",
             "CFBundleDisplayName": "MediaGrabber",
             "CFBundleExecutable": "MediaGrabber",
@@ -76,7 +79,10 @@ def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path 
             "CFBundleShortVersionString": "0.1.0",
             "LSMinimumSystemVersion": "15.0" if media_stage is not None else "12.0",
             "NSHighResolutionCapable": True,
-        }, handle)
+        }
+        if source_revision is not None:
+            metadata["MediaGrabberSourceRevision"] = source_revision
+        plistlib.dump(metadata, handle)
     return app
 
 
@@ -87,6 +93,7 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path)
     parser.add_argument("--media-stage", type=Path)
     parser.add_argument("--media-in-worker", action="store_true")
+    parser.add_argument("--source-revision")
     args = parser.parse_args()
     print(stage(args.executable, args.icon, args.destination, media_stage=args.media_stage,
-                media_in_worker=args.media_in_worker))
+                media_in_worker=args.media_in_worker, source_revision=args.source_revision))
