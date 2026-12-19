@@ -53,6 +53,10 @@ actor TransferJournal {
     }
 
     enum Failure: Error { case invalidTransition, invalidRecord, relinkNotVerified, leaseUnavailable }
+    struct CheckedFiles: Sendable {
+        let status: TransferDestination.ArchiveEvidence
+        let verifiedURLs: [URL]
+    }
     enum Admission: Equatable, Sendable { case new, missing, existing, storageUnavailable, needsVerification, active, forced }
     enum Preparation: Sendable {
         case held(Admission)
@@ -89,7 +93,7 @@ actor TransferJournal {
         var sawUnverified = locations.count > 4
         for record in locations.prefix(4) {
             try Task.checkCancellation()
-            switch Self.fileStatus(of: record, volumeAt: volumeAt) {
+            switch Self.checkFiles(of: record, volumeAt: volumeAt).status {
             case .verified: return force ? .forced : .existing
             case .unavailable: sawUnavailable = true
             case .unverified: sawUnverified = true
@@ -124,30 +128,43 @@ actor TransferJournal {
     func checkCompletedFiles(
         _ id: UUID, volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
     ) throws -> TransferDestination.ArchiveEvidence {
+        try checkedCompletedFiles(id, volumeAt: volumeAt).status
+    }
+
+    func checkedCompletedFiles(
+        _ id: UUID, volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
+    ) throws -> CheckedFiles {
         try Task.checkCancellation()
         let record = try readRecord(id)
         guard record.state == .completed else { throw Failure.invalidTransition }
-        return Self.fileStatus(of: record, volumeAt: volumeAt)
+        return Self.checkFiles(of: record, volumeAt: volumeAt)
     }
 
-    private static func fileStatus(
+    private static func checkFiles(
         of record: Record, volumeAt: @escaping @Sendable (URL) -> UUID?
-    ) -> TransferDestination.ArchiveEvidence {
+    ) -> CheckedFiles {
         var linked: TransferDestination.ArchiveEvidence?
         if let relink = record.relink, record.canRelink, let original = record.fileEvidence?.first,
            original.size == relink.file.size, original.sha256 == relink.file.sha256 {
             let folder = URL(fileURLWithPath: relink.file.path).deletingLastPathComponent().path
             linked = TransferDestination.recheckArchive(directory: folder, volumeID: relink.volumeID,
                 files: [relink.file.path], evidence: [relink.file], volumeAt: volumeAt)
-            if linked == .verified { return .verified }
+            if linked == .verified {
+                return CheckedFiles(status: .verified, verifiedURLs: [URL(fileURLWithPath: relink.file.path)])
+            }
         }
         let original = record.volumeID.map {
             TransferDestination.recheckArchive(directory: record.directory, volumeID: $0, files: record.files,
                 evidence: record.fileEvidence, volumeAt: volumeAt)
         } ?? .unverified
-        if original == .verified { return .verified }
-        if original == .unavailable || linked == .unavailable { return .unavailable }
-        return original == .missing && (linked == nil || linked == .missing) ? .missing : .unverified
+        if original == .verified {
+            return CheckedFiles(status: .verified, verifiedURLs: record.files.map { URL(fileURLWithPath: $0) })
+        }
+        if original == .unavailable || linked == .unavailable {
+            return CheckedFiles(status: .unavailable, verifiedURLs: [])
+        }
+        let missing = original == .missing && (linked == nil || linked == .missing)
+        return CheckedFiles(status: missing ? .missing : .unverified, verifiedURLs: [])
     }
 
     /// Keep the archive decision, reservation and ownership claim in one actor

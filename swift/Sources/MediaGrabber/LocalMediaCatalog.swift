@@ -18,12 +18,15 @@ struct LocalMediaCatalog {
     private var known: [URL: URL] = [:]
     private var byTitle: [Entry] = []
 
+    static func kind(of url: URL) -> Kind {
+        let type = UTType(filenameExtension: url.pathExtension)
+        return type?.conforms(to: .audio) == true ? .audio :
+            type?.conforms(to: .movie) == true ? .video : .other
+    }
+
     private static func entry(for url: URL) -> Entry? {
         guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost" else { return nil }
-        let type = UTType(filenameExtension: url.pathExtension)
-        let kind: Kind = type?.conforms(to: .audio) == true ? .audio :
-            type?.conforms(to: .movie) == true ? .video : .other
-        return Entry(url: url, kind: kind)
+        return Entry(url: url, kind: kind(of: url))
     }
 
     @discardableResult

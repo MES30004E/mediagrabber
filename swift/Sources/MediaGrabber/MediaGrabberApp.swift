@@ -133,7 +133,7 @@ private struct MainWorkspace: View {
                     LocalPlaybackWorkspace(library: library)
                 }
                 if destination == .history {
-                    TransferHistoryWorkspace(journal: journal)
+                    TransferHistoryWorkspace(journal: journal, library: library)
                 }
             }
             .onChange(of: destination) { if $0 == nil { destination = .download } }

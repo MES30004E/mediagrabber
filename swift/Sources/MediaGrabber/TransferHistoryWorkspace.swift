@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct TransferHistoryWorkspace: View {
     let journal: TransferJournal?
+    @ObservedObject var library: LibraryStore
     @State private var records: [TransferJournal.Record] = []
     @State private var query = ""
     @State private var status = Status.loading
@@ -13,6 +14,7 @@ struct TransferHistoryWorkspace: View {
     @State private var relinkMessage: String?
     @State private var filter = Filter.all
     @State private var checking = false
+    @State private var importing = false
     @State private var fileCheck: FileCheck?
 
     private enum Status { case loading, ready, failed }
@@ -41,7 +43,7 @@ struct TransferHistoryWorkspace: View {
                 Text("History").font(.title2.bold())
                 Spacer()
                 Button("Refresh") { Task { await refresh() } }
-                    .disabled(status == .loading || journal == nil || relinking || checking)
+                    .disabled(status == .loading || journal == nil || relinking || checking || importing)
             }
             Text("Native transfer attempts. This is separate from the Python fallback’s history.")
                 .foregroundColor(.secondary)
@@ -78,20 +80,28 @@ struct TransferHistoryWorkspace: View {
                                 fileCheck = nil
                                 Task { await checkFiles(for: selected.id) }
                             }
-                            .disabled(journal == nil || checking || relinking || selected?.state != .completed)
+                            .disabled(journal == nil || checking || relinking || importing || selected?.state != .completed)
+                            Button("Add to Library") {
+                                guard let selected else { return }
+                                fileCheck = nil
+                                importing = true
+                                Task { await importVerifiedMedia(for: selected.id) }
+                            }
+                            .disabled(journal == nil || checking || relinking || importing || selected?.state != .completed)
                             Button("Locate Existing File…") {
                                 relinkTarget = selection
                                 relinkMessage = nil
                                 fileCheck = nil
                                 pickingRelink = true
                             }
-                            .disabled(journal == nil || checking || relinking || selected?.canRelink != true)
+                            .disabled(journal == nil || checking || relinking || importing || selected?.canRelink != true)
                         }
                     }
                 }
             }
             if relinking { ProgressView("Verifying the selected file…") }
             if checking { ProgressView("Checking recorded files…") }
+            if importing { ProgressView("Verifying media for Library…") }
             if let fileCheck, fileCheck.id == selected?.id { Text(fileCheck.message).foregroundColor(.secondary) }
             if let relinkMessage { Text(relinkMessage).foregroundColor(.secondary) }
             if status != .ready || results.isEmpty { Spacer() }
@@ -124,15 +134,43 @@ struct TransferHistoryWorkspace: View {
     private func checkFiles(for id: UUID) async {
         defer { checking = false }
         guard let journal else { return }
-        let message: String
         let evidence = (try? await journal.checkCompletedFiles(id)) ?? .unverified
-        switch evidence {
-        case .verified: message = "The recorded files were verified."
-        case .missing: message = "Previously downloaded — file missing."
-        case .unavailable: message = "Storage unavailable. Reconnect the drive to check again."
-        case .unverified: message = "The recorded files couldn’t be verified."
+        fileCheck = FileCheck(id: id, message: Self.message(for: evidence))
+    }
+
+    @MainActor
+    private func importVerifiedMedia(for id: UUID) async {
+        defer { importing = false }
+        guard let journal else { return }
+        let message: String
+        do {
+            let checked = try await journal.checkedCompletedFiles(id)
+            let media = checked.verifiedURLs.filter {
+                let kind = LocalMediaCatalog.kind(of: $0)
+                return kind == .audio || kind == .video
+            }
+            if checked.status != .verified {
+                message = Self.message(for: checked.status)
+            } else if media.isEmpty {
+                message = "No verified audio or video files to add."
+            } else if library.add(media).isEmpty {
+                message = library.message ?? "The files couldn’t be added to Library."
+            } else {
+                message = "Verified media is available in Library. No files were copied."
+            }
+        } catch {
+            message = Self.message(for: .unverified)
         }
         fileCheck = FileCheck(id: id, message: message)
+    }
+
+    private static func message(for evidence: TransferDestination.ArchiveEvidence) -> String {
+        switch evidence {
+        case .verified: return "The recorded files were verified."
+        case .missing: return "Previously downloaded — file missing."
+        case .unavailable: return "Storage unavailable. Reconnect the drive to check again."
+        case .unverified: return "The recorded files couldn’t be verified."
+        }
     }
 
     @MainActor

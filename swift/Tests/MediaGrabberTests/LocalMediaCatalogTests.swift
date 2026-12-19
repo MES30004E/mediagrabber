@@ -3,6 +3,12 @@ import XCTest
 @testable import MediaGrabber
 
 final class LocalMediaCatalogTests: XCTestCase {
+    func testHistoryImportCanExcludeSidecars() {
+        XCTAssertEqual(LocalMediaCatalog.kind(of: URL(fileURLWithPath: "/fixture/movie.mp4")), .video)
+        XCTAssertEqual(LocalMediaCatalog.kind(of: URL(fileURLWithPath: "/fixture/audio.wav")), .audio)
+        XCTAssertEqual(LocalMediaCatalog.kind(of: URL(fileURLWithPath: "/fixture/subtitle.vtt")), .other)
+    }
+
     func testImportRetainsOnlyExplicitLocalReferencesWithoutFilesystemAccess() throws {
         var catalog = LocalMediaCatalog()
         let first = URL(fileURLWithPath: "/missing-fixture/one.mp4")

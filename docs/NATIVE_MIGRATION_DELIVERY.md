@@ -529,3 +529,9 @@ installed app's state or exercise a real download. The generated PCM check
 also starts muted AVPlayer playback, observes advancing media time, then
 pauses and verifies a seek to a known timestamp. It does not qualify the
 transport UI, audible output, or other media formats.
+
+History now has an explicit **Add to Library** action for completed native
+attempts. It rechecks the selected record, prefers a verified relink, and
+adds only references to verified audio/video files, not sidecars. Unavailable,
+missing or unverified files never flow into Library through this action.
+No media data is copied and History remains an independent record of attempts.

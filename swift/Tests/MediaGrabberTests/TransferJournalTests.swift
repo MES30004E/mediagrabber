@@ -90,6 +90,13 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertEqual(offline, .storageUnavailable)
         let verified = try await reopened.checkCompletedFiles(id, volumeAt: available)
         XCTAssertEqual(verified, .verified)
+        let importable = try await reopened.checkedCompletedFiles(id, volumeAt: available)
+        XCTAssertEqual(importable.verifiedURLs, [moved])
+        let blockedImport = try await reopened.checkedCompletedFiles(id, volumeAt: {
+            $0.path == movedPath ? nil : originalVolume
+        })
+        XCTAssertEqual(blockedImport.status, .unavailable)
+        XCTAssertTrue(blockedImport.verifiedURLs.isEmpty)
 
         // A broken unrelated record must not block an explicit relink or
         // let the relink write over that unrelated record.
