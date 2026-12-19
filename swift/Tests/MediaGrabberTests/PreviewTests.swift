@@ -635,11 +635,16 @@ final class PreviewTests: XCTestCase {
         state.accept(try completion(request, count: 3))
         let visible = Set(state.matchingRows(" bravo ").map(\.id))
         XCTAssertEqual(visible, [second, match])
+        XCTAssertEqual(state.hiddenSelectionCount(visible: visible), 1)
         state.selectVisible([match, UUID()], visible: visible)
         XCTAssertEqual(state.selected, [first, match])
         state.selectVisible([], visible: visible)
         XCTAssertEqual(state.selected, [first])
         XCTAssertEqual(state.matchingRows("youtube").map(\.id), [first, second, match])
+        state.select([first, second])
+        state.keepOnlyVisibleSelection(visible.union([UUID()]))
+        XCTAssertEqual(state.selected, [second])
+        XCTAssertEqual(state.hiddenSelectionCount(visible: visible), 0)
     }
 
     func testLargeBackgroundPreviewSearchPreservesOrderAndHiddenSelection() async throws {

@@ -260,6 +260,7 @@ private struct PreviewWorkspace: View {
         var batch: ReviewedTransfer.ConfirmedBatch? = nil
         var preferences = TransferPreferences()
         var overrides: [UUID: TransferPreferences] = [:]
+        var hiddenSelectionCount = 0
         var selection: Set<UUID> { batch.map { Set($0.sources) } ?? [source] }
     }
 
@@ -291,6 +292,7 @@ private struct PreviewWorkspace: View {
         let currentResults = visiblePreview
         let results = isFiltered ? currentResults?.rows ?? [] : preview.tableRows
         let visibleIDs = currentResults?.ids ?? []
+        let hiddenSelected = currentResults.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -474,18 +476,31 @@ private struct PreviewWorkspace: View {
                         .disabled(transferring)
                     }
                     HStack {
-                        Button(preview.requiresMatchReview ? "Select Non-Matches" : "Select All") {
+                        Button(preview.requiresMatchReview ? "Select All Non-Matches" : "Select All Results") {
                             preview.selectAll(); forceCandidate = nil; clearBatchReview()
                         }
                         Button("Select None") { preview.select([]); forceCandidate = nil; clearBatchReview() }
                         Spacer()
-                        if isFiltered {
+                        if currentResults != nil {
                             Text("\(results.count) shown · \(preview.selected.count) selected total")
                         } else {
                             Text("\(preview.selected.count) selected")
                         }
                     }
                     .disabled(transferring)
+                    if hiddenSelected > 0 {
+                        HStack {
+                            Text("\(hiddenSelected) selected outside this search.").foregroundColor(.secondary)
+                            Button("Keep Only Visible Selection") {
+                                guard key == filterKey, let current = visiblePreview else { return }
+                                preview.keepOnlyVisibleSelection(current.ids)
+                                forceCandidate = nil
+                                clearBatchReview()
+                            }
+                            Button("Clear Search") { previewQuery = "" }
+                        }
+                        .disabled(transferring)
+                    }
                     if review != nil {
                         DisclosureGroup("Download Options") {
                             TransferPreferenceControls(preferences: $preferences)
@@ -508,7 +523,7 @@ private struct PreviewWorkspace: View {
                             Button(batchReview == nil ? "Check Selected Downloads" : "Check Selected Downloads Again") {
                                 checkSelectedDownloads()
                             }
-                                .disabled(transferring || batchReviewTask != nil)
+                                .disabled(transferring || batchReviewTask != nil || !canActOnVisibleSelection(preview.selected))
                             if let batchReviewStatus { Text(batchReviewStatus).foregroundColor(.secondary) }
                             if let batchReview { Text(batchReview.review.summary).foregroundColor(.secondary) }
                         }
@@ -578,7 +593,8 @@ private struct PreviewWorkspace: View {
                           Set(batchReview.sources) == selected else { return }
                     let overrides = preferencesBySource.filter { selected.contains($0.key) }
                     proposed = TransferIntent(source: id, name: "\(selected.count) selected items", parent: parent, batch: batchReview,
-                                              preferences: preferences, overrides: overrides)
+                                              preferences: preferences, overrides: overrides,
+                                              hiddenSelectionCount: visiblePreview.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0)
                 } else {
                     proposed = TransferIntent(source: id, name: item.title, parent: parent, preferences: preferencesBySource[id] ?? preferences)
                 }
@@ -589,8 +605,9 @@ private struct PreviewWorkspace: View {
         .confirmationDialog("Start reviewed downloads?", isPresented: $confirming, titleVisibility: .visible,
                             presenting: proposed) { intent in
             Button(intent.force ? "Force Re-download" : (intent.batch == nil ? "Download One Item" : "Download Eligible Items")) {
+                let hiddenNow = visiblePreview.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0
                 guard let review, preview.selected == intent.selection,
-                      canActOnVisibleSelection(intent.selection) else { return }
+                      canActOnVisibleSelection(intent.selection), hiddenNow == intent.hiddenSelectionCount else { return }
                 transferring = true
                 runningBatch = intent.batch != nil
                 review.yield(intent)
@@ -598,7 +615,8 @@ private struct PreviewWorkspace: View {
             Button("Cancel", role: .cancel) { proposed = nil }
         } message: { intent in
             if let batch = intent.batch {
-                Text("\(batch.review.summary)\nDefault: \(intent.preferences.summary). Item overrides: \(intent.overrides.count). Eligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
+                let scope = intent.hiddenSelectionCount > 0 ? "\nIncludes \(intent.hiddenSelectionCount) selections outside the current search." : ""
+                Text("\(batch.review.summary)\(scope)\nDefault: \(intent.preferences.summary). Item overrides: \(intent.overrides.count). Eligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
             } else {
                 Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path). Format: \(intent.preferences.summary).")
             }

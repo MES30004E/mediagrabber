@@ -192,6 +192,15 @@ struct PreviewState {
         selected.formUnion(ids.intersection(visible).intersection(seen))
     }
 
+    func hiddenSelectionCount(visible: Set<UUID>) -> Int {
+        selected.count - selected.intersection(visible).count
+    }
+
+    mutating func keepOnlyVisibleSelection(_ visible: Set<UUID>) {
+        guard stage == .ready else { return }
+        selected.formIntersection(visible)
+    }
+
     func item(withID id: UUID) -> MediaItem? {
         tableRows.first(where: { $0.id == id })?.item
     }
