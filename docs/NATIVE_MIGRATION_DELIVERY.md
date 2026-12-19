@@ -272,3 +272,12 @@ one file exclusively in a disposable destination. Python verifies the fixture
 end to end; the Swift integration test still requires hosted execution. This
 does not qualify live downloads, archive admission, durable scheduling,
 destination reservation or native transfer controls.
+
+The native transfer slice now requires an exclusive child directory under
+an explicitly selected, existing parent. It refuses a reused attempt,
+checks directory identity and emptiness before enqueue, and verifies that
+reported outputs are nonempty regular files directly inside the reservation.
+No cleanup authority is added. These checks do not guarantee resilience
+against every mount change or concurrent external writer: persistent-volume
+checks and overwrite protections at the engine boundary remain required before
+enabling production native queue admission.

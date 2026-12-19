@@ -6,11 +6,12 @@ import MorganBackendClient
 enum ReviewedTransfer {
     static func one(
         sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
-        options: DownloadOptions, timeoutNanoseconds: UInt64 = 300_000_000_000
+        destination: TransferDestination, timeoutNanoseconds: UInt64 = 300_000_000_000
     ) async throws -> DownloadCompleted {
         guard preview.state.stage == .ready,
-              preview.state.selected.contains(sourceID),
-              options.downloadDir.hasPrefix("/") else { throw BackendError.malformedFrame }
+              preview.state.selected.contains(sourceID) else { throw BackendError.malformedFrame }
+        try destination.validateEmpty()
+        let options = DownloadOptions(downloadDir: destination.directory.path)
         let request = UUID()
         return try await withThrowingTaskGroup(of: DownloadCompleted?.self) { group in
             group.addTask {
@@ -44,6 +45,7 @@ enum ReviewedTransfer {
             for try await result in group {
                 if let result { finished = result } else { acknowledged = true }
                 if acknowledged, let finished {
+                    try destination.validateOutputs(finished.finalFiles)
                     group.cancelAll()
                     return finished
                 }
