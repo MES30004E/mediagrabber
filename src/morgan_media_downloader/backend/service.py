@@ -243,6 +243,9 @@ class BackendService:
         if not options.download_dir.strip():
             self._respond(command, 'rejected', code='download.destination_required')
             return
+        if options.destination_inode is not None and len(entries) != 1:
+            self._respond(command, 'rejected', code='analysis.selection_invalid')
+            return
         ops = []
         for source_id, entry in zip(payload.source_ids, entries):
             _, item, analysis_config = entry

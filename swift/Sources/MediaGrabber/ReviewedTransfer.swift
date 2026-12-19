@@ -29,12 +29,15 @@ enum ReviewedTransfer {
         destination: TransferDestination, journal: TransferJournal, record: UUID,
         timeoutNanoseconds: UInt64
     ) async throws -> DownloadCompleted {
-        let options = DownloadOptions(downloadDir: destination.directory.path)
+        var options = DownloadOptions(downloadDir: destination.directory.path)
+        options.destinationDevice = destination.workerDevice
+        options.destinationInode = destination.workerInode
+        let transferOptions = options
         let request = UUID()
         return try await withThrowingTaskGroup(of: DownloadCompleted?.self) { group in
             group.addTask {
                 let reply = try await owner.send(.enqueue(EnqueuePayload(
-                    analysisRequestID: preview.requestID, sourceIDs: [sourceID], options: options
+                    analysisRequestID: preview.requestID, sourceIDs: [sourceID], options: transferOptions
                 )), requestID: request)
                 if let error = reply.operationError { throw error }
                 return nil

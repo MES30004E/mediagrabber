@@ -1,6 +1,8 @@
 import threading
 from pathlib import Path
 
+import pytest
+
 from morgan_media_downloader.downloader import download_job
 from morgan_media_downloader.models import DownloadJob, DownloadOptions, JobStatus, MediaItem
 
@@ -56,6 +58,33 @@ def test_auto_download_starts_without_cookies_and_uses_readable_title(tmp_path, 
     assert result.effective_authentication == "Auto -> None"
     assert Path(result.output_file).name == "Readable title.mp4"
     assert result.final_files == [str((tmp_path / "Readable title.mp4").resolve())]
+
+
+def test_reserved_destination_is_not_recreated_after_it_disappears(tmp_path, monkeypatch):
+    folder = tmp_path / "reserved"
+    folder.mkdir()
+    job, run = _run(folder, monkeypatch)
+    info = folder.stat()
+    job.options.destination_device, job.options.destination_inode = info.st_dev, info.st_ino
+    folder.rename(tmp_path / "relocated")
+    with pytest.raises(FileNotFoundError):
+        run()
+    assert not folder.exists()
+    assert not FakeYDL.attempts
+
+
+def test_reserved_destination_rejects_replacement_before_starting_engine(tmp_path, monkeypatch):
+    folder = tmp_path / "reserved"
+    folder.mkdir()
+    job, run = _run(folder, monkeypatch)
+    info = folder.stat()
+    job.options.destination_device, job.options.destination_inode = info.st_dev, info.st_ino
+    folder.rename(tmp_path / "relocated")
+    folder.mkdir()
+    with pytest.raises(ValueError, match="destination changed"):
+        run()
+    assert not list(folder.iterdir())
+    assert not FakeYDL.attempts
 
 
 def test_auto_login_failure_retries_with_real_chrome_profile(tmp_path, monkeypatch):

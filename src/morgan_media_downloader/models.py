@@ -60,6 +60,8 @@ class DownloadOptions:
     verify_postprocessing: bool = True
     keep_original: bool = False
     protect_distinct_output: bool = False
+    destination_device: int | None = None
+    destination_inode: int | None = None
     subtitle_language: str = "en"
     filename_template: str = "%(title)s.%(ext)s"
     download_dir: str = ""

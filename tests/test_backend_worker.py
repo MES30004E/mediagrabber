@@ -135,9 +135,13 @@ def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path):
         item = read(proc)
         assert item['type'] == 'analysis.item'
         assert read(proc)['type'] == 'analysis.completed'
+        identity = tmp_path.stat()
         job = command('jobs.enqueue', {
             'analysis_request_id': analysis['request_id'],
-            'source_ids': [item['source_id']], 'options': {'download_dir': str(tmp_path)},
+            'source_ids': [item['source_id']], 'options': {
+                'download_dir': str(tmp_path), 'destination_device': identity.st_dev,
+                'destination_inode': identity.st_ino,
+            },
         }, session)
         write(proc, job)
         assert read(proc)['payload']['status'] == 'accepted'

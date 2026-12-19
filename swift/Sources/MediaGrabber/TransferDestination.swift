@@ -8,6 +8,8 @@ struct TransferDestination {
     let volumeID: UUID
     private let device: dev_t
     private let inode: ino_t
+    var workerDevice: UInt64 { UInt64(UInt32(bitPattern: device)) }
+    var workerInode: UInt64 { UInt64(inode) }
     private let volumeAt: @Sendable (URL) -> UUID?
 
     enum Failure: Error { case invalidParent, storageUnavailable, reservationFailed, replaced, notEmpty, outsideReservation }

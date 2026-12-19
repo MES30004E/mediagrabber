@@ -56,6 +56,8 @@ public struct DownloadOptions: Codable, Sendable {
     public var writeSubtitles: Bool?
     public var verifyPostprocessing: Bool?
     public var keepOriginal: Bool?
+    public var destinationDevice: UInt64?
+    public var destinationInode: UInt64?
     enum CodingKeys: String, CodingKey {
         case compatibility, quality, container
         case downloadDir = "download_dir", audioFormat = "audio_format", audioBitrate = "audio_bitrate"
@@ -63,6 +65,7 @@ public struct DownloadOptions: Codable, Sendable {
         case embedThumbnail = "embed_thumbnail", embedMetadata = "embed_metadata", embedChapters = "embed_chapters"
         case embedSubtitles = "embed_subtitles", writeSubtitles = "write_subtitles"
         case verifyPostprocessing = "verify_postprocessing", keepOriginal = "keep_original"
+        case destinationDevice = "destination_device", destinationInode = "destination_inode"
     }
     public init(downloadDir: String) { self.downloadDir = downloadDir }
 }

@@ -45,11 +45,15 @@ OPTION_BOOLS = ('embed_thumbnail', 'embed_metadata', 'embed_chapters', 'embed_su
 
 
 def options_from_payload(value: dict) -> DownloadOptions:
-    object_fields(value, OPTION_STRINGS + OPTION_BOOLS)
+    identity_fields = ('destination_device', 'destination_inode')
+    object_fields(value, OPTION_STRINGS + OPTION_BOOLS + identity_fields)
+    if any(key in value for key in identity_fields) and not all(
+            type(value.get(key)) is int and 0 <= value[key] < 2**64 for key in identity_fields):
+        raise ProtocolError('protocol.invalid_message')
     for key, val in value.items():
         if key in OPTION_STRINGS:
             string(val)
-        elif type(val) is not bool:
+        elif key in OPTION_BOOLS and type(val) is not bool:
             raise ProtocolError('protocol.invalid_message')
     template = PurePosixPath(value.get('filename_template', '%(title)s.%(ext)s').replace('\\', '/'))
     if template.is_absolute() or '..' in template.parts:

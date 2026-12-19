@@ -328,3 +328,12 @@ replaced storage is held even if a directory is still reachable at the same
 path. Tests simulate absent and changed identities without mounting devices.
 Physical external-drive behavior, cross-process ownership and worker-side
 dispatch checks still need qualification.
+
+The native enqueue options now carry the reserved directory's device and inode
+as an optional pair (older protocol fixtures remain compatible). The worker
+checks the exact directory before opening the engine and again before transfer,
+the metadata-refresh retry, and local postprocessing. A missing protected
+directory is not recreated, nor is a replacement used. Legacy clients that
+omit identity keep their existing destination behavior. Local worker tests
+cover both missing and replaced paths and verify the pair reaches the real
+worker. This still is not a file-descriptor sandbox for every engine write.

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import stat
 import sys
 import threading
 import time
@@ -164,7 +165,21 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
                  runtime: RuntimeSnapshot | None = None,
                  console: Callable[[str, str, str], None] | None = None,
                  tor_circuit: Callable[[DownloadJob, int], dict[str, Any]] | None = None) -> DownloadJob:
-    ensure_output_directory(job.options.download_dir)
+    def require_reserved_destination() -> None:
+        if job.options.destination_device is None and job.options.destination_inode is None:
+            return
+        path = Path(job.options.download_dir)
+        if not path.is_absolute() or ".." in path.parts:
+            raise ValueError("Invalid reserved download destination")
+        entry = path.lstat()
+        if (not stat.S_ISDIR(entry.st_mode) or
+                (entry.st_dev, entry.st_ino) != (job.options.destination_device, job.options.destination_inode)):
+            raise ValueError("Reserved download destination changed")
+
+    if job.options.destination_device is None and job.options.destination_inode is None:
+        ensure_output_directory(job.options.download_dir)
+    else:
+        require_reserved_destination()
 
     def transition(status: JobStatus, stage: str, *, extractor=False, transfer=False, postprocess=False) -> None:
         now = time.time(); job.status = status; job.postprocessing_stage = stage
@@ -320,6 +335,7 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
             job.last_state_transition = time.time(); job.postprocessing_stage = "Starting transfer"
             progress(job)
             job.failure_stage = "Video transfer"
+            require_reserved_destination()
             try:
                 result = (ydl.process_ie_result(info, download=True) if hasattr(ydl, "process_ie_result")
                           else ydl.extract_info(job.item.source_url, download=True))
@@ -353,6 +369,7 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
                 job.warnings.extend(w for w in refreshed_warnings if w not in job.warnings)
                 _activate_resolved_format(ydl, refreshed_selector)
                 job.failure_stage = "Video transfer"
+                require_reserved_destination()
                 result = (ydl.process_ie_result(refreshed, download=True) if hasattr(ydl, "process_ie_result")
                           else ydl.extract_info(job.item.source_url, download=True))
             return result or info, ydl
@@ -476,6 +493,7 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
             emit("FFPROBE", f"Validating {job.options.compatibility} compatibility")
             progress(job)
             try:
+                require_reserved_destination()
                 compatible_file, compatibility, conversions = ensure_compatible_output(
                     original_output, job.options.compatibility, keep_original=job.options.keep_original,
                     protect_distinct_output=job.options.protect_distinct_output)
@@ -492,6 +510,7 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
                                              "risks": [safe_compatibility_error]}
                 emit("FFMPEG", warning, "warning")
         try:
+            require_reserved_destination()
             acquire_and_embed_subtitles(successful_auth)
         except BaseException as subtitle_error:
             safe_subtitle_error = redact_secrets(str(subtitle_error))

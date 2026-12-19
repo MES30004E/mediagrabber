@@ -16,6 +16,9 @@ def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnosti
     assert not stop.is_set()
     assert job.item.title == "Reviewed fixture"
     assert job.options.protect_distinct_output
+    if job.options.destination_inode is not None:
+        info = Path(job.options.download_dir).stat()
+        assert (info.st_dev, info.st_ino) == (job.options.destination_device, job.options.destination_inode)
     job.status = JobStatus.DOWNLOADING
     job.total_bytes = 20
     job.progress = 50
