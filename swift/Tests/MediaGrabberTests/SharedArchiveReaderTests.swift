@@ -301,7 +301,7 @@ final class SharedArchiveReaderTests: XCTestCase {
         let files = try await journal.checkedCompletedFiles(nativeID, volumeAt: volumes)
         XCTAssertEqual(files.verifiedURLs, [moved])
         let shared = try archive.recentHistory().entries
-        let merged = await MainActor.run { TransferHistoryWorkspace.merge(native, with: shared) }
+        let merged = await Task.detached { TransferHistoryWorkspace.merge(native, with: shared) }.value
         XCTAssertEqual(merged.records.map(\.id), [nativeID])
         XCTAssertEqual(merged.records.first?.outputLabel, moved.lastPathComponent)
         let linkedAdmission = try await journal.admission(for: key, force: false, volumeAt: volumes)

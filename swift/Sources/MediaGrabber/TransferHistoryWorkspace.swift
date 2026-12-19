@@ -27,6 +27,7 @@ struct TransferHistoryWorkspace: View {
     @State private var fileCheck: FileCheck?
     @State private var fileWork: Task<Void, Never>?
     @State private var searchWork: Task<Void, Never>?
+    @State private var refreshWork: Task<Void, Never>?
     @State private var resolvedSearch: SearchKey?
 
     private enum Status { case loading, ready, failed }
@@ -70,7 +71,7 @@ struct TransferHistoryWorkspace: View {
             HStack {
                 Text("History").font(.title2.bold())
                 Spacer()
-                Button("Refresh") { Task { await refresh() } }
+                Button("Refresh", action: startRefresh)
                     .disabled(status == .loading || journal == nil || relinking || checking || importing)
             }
             Text("Native transfer attempts and recent completed downloads from earlier versions.")
@@ -184,7 +185,7 @@ struct TransferHistoryWorkspace: View {
         .task { await refresh() }
         .onChange(of: query) { _ in updateResults() }
         .onChange(of: filter) { _ in updateResults() }
-        .onDisappear { fileWork?.cancel(); searchWork?.cancel() }
+        .onDisappear { fileWork?.cancel(); searchWork?.cancel(); refreshWork?.cancel() }
         .fileImporter(isPresented: $pickingRelink, allowedContentTypes: [.data]) { result in
             guard let journal, let id = relinkTarget, !relinking else { return }
             let shared = sharedRelinkTarget
@@ -334,6 +335,15 @@ struct TransferHistoryWorkspace: View {
     }
 
     @MainActor
+    private func startRefresh() {
+        guard refreshWork == nil else { return }
+        refreshWork = Task { @MainActor in
+            defer { refreshWork = nil }
+            await refresh()
+        }
+    }
+
+    @MainActor
     private func refresh() async {
         searchWork?.cancel()
         resolvedSearch = nil
@@ -361,9 +371,13 @@ struct TransferHistoryWorkspace: View {
                 sharedHistoryUnavailable = true
             }
             try Task.checkCancellation()
-            let merged = Self.merge(native, with: shared.entries)
-            let numbered = Task.detached(priority: .utility) { try TransferJournal.Record.attemptOrdinals(native) }
-            let ordinals = try await withTaskCancellationHandler { try await numbered.value } onCancel: { numbered.cancel() }
+            let archiveEntries = shared.entries
+            let projection = Task.detached(priority: .utility) {
+                let merged = Self.merge(native, with: archiveEntries)
+                let ordinals = try TransferJournal.Record.attemptOrdinals(native)
+                return (merged, ordinals)
+            }
+            let (merged, ordinals) = try await withTaskCancellationHandler { try await projection.value } onCancel: { projection.cancel() }
             try Task.checkCancellation()
             attemptOrdinals = ordinals
             sharedEntries = merged.sharedEntries
@@ -377,7 +391,7 @@ struct TransferHistoryWorkspace: View {
         }
     }
 
-    static func merge(_ native: [TransferJournal.Record], with shared: [SharedArchiveReader.HistoryEntry])
+    nonisolated static func merge(_ native: [TransferJournal.Record], with shared: [SharedArchiveReader.HistoryEntry])
         -> (records: [TransferJournal.Record], sharedEntries: [UUID: SharedArchiveReader.HistoryEntry]) {
         let ids = Set(native.map(\.id))
         let outputs = Set(native.filter { $0.state == .completed }.flatMap(\.files))

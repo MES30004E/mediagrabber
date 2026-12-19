@@ -940,6 +940,9 @@ History search now debounces typing and filters the loaded snapshot off the
 main actor. A newer query cancels obsolete work, and unrelated view changes
 do not recompute the entire result list. This does not page the on-disk journal.
 History also hides stale results and their file actions during a new search.
+Refresh merges native and shared records and computes retry labels off the
+UI thread. Leaving the workspace cancels a manual refresh so its results
+cannot replace the next view’s state.
 Library and Download review also filter snapshots off the main actor. While a
 new query is running, row actions cannot use old results. Download review still
 preserves selections hidden by the current search, and Library lookup of the
