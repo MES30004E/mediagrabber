@@ -5,6 +5,7 @@ struct PreviewState {
     enum Stage: Equatable { case idle, analysing, ready, cancelled, failed }
     private(set) var stage = Stage.idle
     private(set) var requestID: UUID?
+    private(set) var completedRequestID: UUID?
     private(set) var rows: [MediaItem] = []
     private(set) var selected: Set<UUID> = []
     private(set) var requiresMatchReview = false
@@ -33,6 +34,7 @@ struct PreviewState {
             rows = pending
             requiresMatchReview = rows.contains(where: Self.isMatchCandidate)
             selected = Set(rows.lazy.filter { !Self.isMatchCandidate($0) }.map(\.sourceID))
+            completedRequestID = requestID
             finish(.ready)
         case .analysisCancelled: finish(.cancelled)
         case .failure:
@@ -62,6 +64,8 @@ struct PreviewState {
         stage = result
         requestID = nil
         pending = []
-        if result != .ready { seen = []; selected = []; rows = []; requiresMatchReview = false }
+        if result != .ready {
+            seen = []; selected = []; rows = []; requiresMatchReview = false; completedRequestID = nil
+        }
     }
 }

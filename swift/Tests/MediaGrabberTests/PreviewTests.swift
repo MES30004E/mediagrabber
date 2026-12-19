@@ -42,6 +42,42 @@ final class PreviewTests: XCTestCase {
                        [":ytwatchlater", "artist - track"])
     }
 
+    func testDispatchRejectsNoSelectionMultipleSelectionAndStalePreviewBeforeJournaling() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let destination = try TransferDestination.reserve(in: root)
+        let journal = TransferJournal(directory: root.appendingPathComponent("journal"))
+        let request = UUID(), first = UUID(), second = UUID()
+        func build(_ id: UUID) throws -> PreviewState {
+            var state = PreviewState()
+            state.begin(id)
+            try state.accept(item(id, source: first, origin: "https://example.test/first"))
+            try state.accept(item(id, source: second, origin: "https://example.test/second"))
+            try state.accept(completion(id, count: 2))
+            return state
+        }
+        let multiple = try build(request)
+        var absent = multiple
+        absent.select([])
+        var stale = try build(UUID())
+        stale.select([first])
+        let preview = ReviewedPreview(state: multiple, requestID: request)
+        let owner = BackendClient()
+        for selection in [multiple, absent, stale] {
+            do {
+                _ = try await ReviewedTransfer.one(selection: selection, sourceID: first, preview: preview,
+                                                   owner: owner, destination: destination, journal: journal)
+                XCTFail("Invalid consent should be rejected")
+            } catch BackendError.malformedFrame {
+                // Must reject before any journal write or attempt to use the idle worker.
+            }
+        }
+        let records = try await journal.recover()
+        XCTAssertTrue(records.isEmpty)
+        try destination.validateEmpty()
+    }
+
     func testCompletionFromAnOldRequestDoesNotFinishTheCurrentPreview() throws {
         var preview = PreviewState()
         let current = UUID()

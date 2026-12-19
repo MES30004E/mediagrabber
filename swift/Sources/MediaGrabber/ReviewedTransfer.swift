@@ -10,6 +10,7 @@ enum ReviewedTransfer {
         timeoutNanoseconds: UInt64 = 300_000_000_000
     ) async throws -> DownloadCompleted {
         guard preview.state.stage == .ready,
+              selection.completedRequestID == preview.requestID,
               selection.selected == [sourceID],
               preview.state.rows.contains(where: { $0.sourceID == sourceID }) else { throw BackendError.malformedFrame }
         try destination.validateEmpty()
