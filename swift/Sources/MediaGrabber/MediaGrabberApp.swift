@@ -305,8 +305,31 @@ private struct PreviewWorkspace: View {
                                 }
                                 .disabled(preferences.isAudio)
                             }
+                            HStack {
+                                Picker("Subtitles", selection: $preferences.subtitles) {
+                                    ForEach(TransferPreferences.SubtitleMode.allCases, id: \.self) {
+                                        Text($0.rawValue).tag($0).disabled(preferences.isAudio && $0 == .embed)
+                                    }
+                                }
+                                if preferences.subtitles != .off {
+                                    Picker("Source", selection: $preferences.subtitleSource) {
+                                        ForEach(TransferPreferences.SubtitleSource.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                                    }
+                                    TextField("Language code", text: $preferences.subtitleLanguage)
+                                        .accessibilityLabel("Subtitle language code")
+                                        .frame(width: 105)
+                                }
+                            }
+                            if preferences.subtitles != .off {
+                                Text(preferences.subtitlesAreValid ? "Availability is checked by the download worker." :
+                                    "Enter a language code such as en or zh-Hant. Audio outputs can use separate subtitle files only.")
+                                    .foregroundColor(.secondary)
+                            }
                         }
                         .disabled(transferring)
+                        .onChange(of: preferences.output) { _ in
+                            if preferences.isAudio && preferences.subtitles == .embed { preferences.subtitles = .sidecar }
+                        }
                         if preview.selected.count > 1 {
                             Button("Check Selected Downloads") { checkSelectedDownloads() }
                                 .disabled(transferring || batchReviewTask != nil)
@@ -314,7 +337,7 @@ private struct PreviewWorkspace: View {
                             if let batchReview { Text(batchReview.review.summary).foregroundColor(.secondary) }
                         }
                         Button("Choose Download Folder…") { pickingFolder = true }
-                            .disabled(preview.selected.isEmpty || transferring || batchReviewTask != nil ||
+                            .disabled(preview.selected.isEmpty || transferring || batchReviewTask != nil || !preferences.subtitlesAreValid ||
                                       (preview.selected.count > 1 && (batchReview?.review.readyCount ?? 0) == 0) ||
                                       (isFiltered && preview.selected.isDisjoint(with: visibleIDs)))
                         if let candidate = forceCandidate, preview.selected == [candidate.source],
@@ -326,7 +349,7 @@ private struct PreviewWorkspace: View {
                                 proposed = intent
                                 confirming = true
                             }
-                            .disabled(transferring)
+                            .disabled(transferring || !preferences.subtitlesAreValid)
                         }
                     }
                 } else {
@@ -337,7 +360,7 @@ private struct PreviewWorkspace: View {
             .frame(minWidth: 540, minHeight: 440)
         }
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
-            guard review != nil, !transferring else { return }
+            guard review != nil, !transferring, preferences.subtitlesAreValid else { return }
             switch result {
             case .success(let parent):
                 let selected = preview.selected

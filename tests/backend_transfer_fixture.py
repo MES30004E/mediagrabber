@@ -25,6 +25,8 @@ def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnosti
     if os.environ.get("MEDIAGRABBER_FIXTURE_FORMAT") == "mkv720":
         assert (job.options.quality, job.options.container, job.options.compatibility) == (
             "720p", "MKV", "Original / Best Available")
+        assert (job.options.subtitle_source, job.options.subtitle_language, job.options.write_subtitles,
+                job.options.embed_subtitles) == ("Automatic captions only", "zh-Hant", True, False)
     if job.options.destination_inode is not None:
         info = Path(job.options.download_dir).stat()
         assert (info.st_dev, info.st_ino) == (job.options.destination_device, job.options.destination_inode)

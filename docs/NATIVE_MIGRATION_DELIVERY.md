@@ -726,7 +726,11 @@ fresh checks can only hold additional items that were eligible at confirmation.
 Native reviewed transfers now expose collapsed Download Options for quality
 and common video/audio outputs. The confirmed value applies to each eligible
 item, while the existing worker owns format selection and the reserved folder.
-Subtitles, per-item overrides and option persistence are not included yet.
+The same panel can request one subtitle language and normal, automatic or
+combined sourcing, with separate-file or embedded video output. Audio outputs
+can request separate files but not embedding. Availability is determined by the
+existing worker at transfer time. Per-item overrides and option persistence
+are not included yet.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

@@ -14,10 +14,20 @@ final class PreviewTests: XCTestCase {
         XCTAssertNil(defaults.quality)
         XCTAssertNil(defaults.container)
         XCTAssertNil(defaults.audioFormat)
+        XCTAssertNil(defaults.subtitleLanguage)
+        XCTAssertNil(defaults.embedSubtitles)
         let audio = TransferPreferences(quality: .hd, output: .m4a).options(downloadDir: "/fixture")
         XCTAssertEqual(audio.audioFormat, "M4A")
         XCTAssertNil(audio.quality)
         XCTAssertNil(audio.destinationInode)
+        let incompatible = TransferPreferences(output: .mp3, subtitles: .embed)
+        XCTAssertFalse(incompatible.subtitlesAreValid)
+        XCTAssertNil(incompatible.options(downloadDir: "/fixture").embedSubtitles)
+        let invalid = TransferPreferences(subtitles: .sidecar, subtitleLanguage: ".*")
+        XCTAssertFalse(invalid.subtitlesAreValid)
+        let normal = TransferPreferences(subtitles: .embed, subtitleLanguage: "es-419")
+        XCTAssertEqual(normal.options(downloadDir: "/fixture").subtitleLanguage, "es-419")
+        XCTAssertEqual(normal.options(downloadDir: "/fixture").embedSubtitles, true)
     }
 
     func testReviewedBatchFailureRetainsCompletedCountAndPartialHistory() async throws {
@@ -88,7 +98,8 @@ final class PreviewTests: XCTestCase {
                 return try await ReviewedTransfer.batch(selection: preview.state, preview: preview, owner: owner,
                     parent: output, journal: journal,
                     confirmed: .init(request: preview.requestID, sources: rows.map(\.id), review: review),
-                    preferences: .init(quality: .compact, output: .mkv))
+                    preferences: .init(quality: .compact, output: .mkv, subtitles: .sidecar,
+                                       subtitleSource: .automatic, subtitleLanguage: "zh-Hant"))
             }
             XCTAssertFalse(failSecond)
             XCTAssertEqual(result, .init(completed: holdSecond ? 1 : 2, held: holdSecond ? 1 : 0, repeated: 1))

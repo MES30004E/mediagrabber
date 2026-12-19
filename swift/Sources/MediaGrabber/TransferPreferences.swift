@@ -8,18 +8,37 @@ struct TransferPreferences: Equatable, Sendable {
     enum Output: String, CaseIterable, Sendable {
         case automatic = "Automatic", mp4 = "MP4", mkv = "MKV", m4a = "M4A audio", mp3 = "MP3 audio"
     }
+    enum SubtitleMode: String, CaseIterable, Sendable {
+        case off = "Off", sidecar = "Separate file", embed = "Embed in video"
+    }
+    enum SubtitleSource: String, CaseIterable, Sendable {
+        case manual = "Normal subtitles", both = "Normal + automatic captions", automatic = "Automatic captions only"
+    }
 
     var quality = Quality.best
     var output = Output.automatic
+    var subtitles = SubtitleMode.off
+    var subtitleSource = SubtitleSource.manual
+    var subtitleLanguage = "en"
 
     var summary: String {
-        switch output {
-        case .m4a, .mp3: return output.rawValue
-        default: return "\(output.rawValue) · \(quality.rawValue)"
-        }
+        let format = isAudio ? output.rawValue : "\(output.rawValue) · \(quality.rawValue)"
+        guard let language = requestedSubtitleLanguage else { return format }
+        return "\(format) · \(subtitles.rawValue): \(language) (\(subtitleSource.rawValue))"
     }
 
     var isAudio: Bool { output == .m4a || output == .mp3 }
+
+    var requestedSubtitleLanguage: String? {
+        guard subtitles != .off, !(isAudio && subtitles == .embed),
+              subtitleLanguage.utf8.count <= 35,
+              subtitleLanguage.range(of: #"\A[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*\z"#, options: .regularExpression) != nil else {
+            return nil
+        }
+        return subtitleLanguage
+    }
+
+    var subtitlesAreValid: Bool { subtitles == .off || requestedSubtitleLanguage != nil }
 
     func options(downloadDir: String) -> DownloadOptions {
         var options = DownloadOptions(downloadDir: downloadDir)
@@ -32,6 +51,12 @@ struct TransferPreferences: Equatable, Sendable {
         case .m4a: options.audioFormat = "M4A"
         case .mp3: options.audioFormat = "MP3"
         case .automatic: break
+        }
+        if let language = requestedSubtitleLanguage {
+            options.subtitleLanguage = language
+            options.subtitleSource = subtitleSource.rawValue
+            options.writeSubtitles = subtitles == .sidecar
+            options.embedSubtitles = subtitles == .embed
         }
         return options
     }

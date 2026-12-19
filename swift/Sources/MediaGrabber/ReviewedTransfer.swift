@@ -114,6 +114,7 @@ enum ReviewedTransfer {
         started: @escaping @MainActor @Sendable (TransferJournal.Admission) -> Void,
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void
     ) async throws -> DownloadCompleted {
+        guard preferences.subtitlesAreValid else { throw BackendError.malformedFrame }
         let identity = TransferJournal.reviewedMediaIdentity(item.mediaIdentity)
         let admission: TransferJournal.Admission
         let destination: TransferDestination
