@@ -1,4 +1,5 @@
 """Test-only engine boundary for reviewed native transfer integration."""
+import os
 from pathlib import Path
 
 from morgan_media_downloader.backend import service
@@ -22,6 +23,14 @@ def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnosti
     job.status = JobStatus.DOWNLOADING
     job.total_bytes = 20
     job.progress = 50
+    if os.environ.get("MEDIAGRABBER_FIXTURE_INTERRUPT") == "1":
+        partial = Path(job.options.download_dir) / "reviewed-fixture.mp4.part"
+        with partial.open("xb") as handle:
+            handle.write(b"synthetic partial")
+        progress(job)
+        if not stop.wait(15):
+            raise RuntimeError("Cancellation fixture did not receive a stop request")
+        return job
     progress(job)
     path = Path(job.options.download_dir) / "reviewed-fixture.mp4"
     with path.open("xb") as handle:

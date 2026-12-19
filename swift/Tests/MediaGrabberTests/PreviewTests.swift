@@ -37,6 +37,51 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(recovered.first?.files, [expected.path])
     }
 
+    func testCancelReviewedTransferRetainsPartialAndRecoversInterrupted() async throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: output) }
+        let destination = try TransferDestination.reserve(in: output)
+        let journalPath = output.appendingPathComponent("journal")
+        let journal = TransferJournal(directory: journalPath)
+        let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
+        var environment = ProcessInfo.processInfo.environment
+        environment["PYTHONPATH"] = root.appendingPathComponent("src").path
+        environment["MEDIAGRABBER_FIXTURE_INTERRUPT"] = "1"
+        let service = PreviewService(configuration: WorkerConfiguration(
+            executable: URL(fileURLWithPath: python),
+            arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
+            workingDirectory: root, environment: environment
+        ))
+        let progress = expectation(description: "The worker wrote its partial file")
+        progress.assertForOverFulfill = false
+        let transfer = Task {
+            try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
+                let source = try XCTUnwrap(preview.state.selected.first)
+                return try await ReviewedTransfer.one(
+                    selection: preview.state, sourceID: source, preview: preview, owner: owner,
+                    destination: destination, journal: journal, timeoutNanoseconds: 10_000_000_000
+                ) { _ in progress.fulfill() }
+            }
+        }
+        await fulfillment(of: [progress], timeout: 6)
+        transfer.cancel()
+        do {
+            _ = try await transfer.value
+            XCTFail("A cancelled transfer must not report completion")
+        } catch {
+            // The owner can observe Swift cancellation or the bridge's abort error.
+        }
+        let recovered = try await TransferJournal(directory: journalPath).recover()
+        XCTAssertEqual(recovered.map(\.state), [.interrupted])
+        XCTAssertTrue(recovered.allSatisfy { $0.files.isEmpty })
+        let partial = destination.directory.appendingPathComponent("reviewed-fixture.mp4.part")
+        XCTAssertEqual(try Data(contentsOf: partial), Data("synthetic partial".utf8))
+    }
+
     func testInputPreservesExtractorAliasesAndOrdinarySearch() {
         XCTAssertEqual(PreviewState.inputs(from: " :ytwatchlater \r\n\n artist - track \n"),
                        [":ytwatchlater", "artist - track"])

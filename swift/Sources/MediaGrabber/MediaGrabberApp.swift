@@ -172,7 +172,9 @@ private struct PreviewWorkspace: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(service == nil || work != nil || PreviewState.inputs(from: input).isEmpty)
                     if work != nil {
-                        Button(review == nil ? "Cancel" : "Discard Review") { work?.cancel() }
+                        Button(transferring ? "Stop Transfer" : (review == nil ? "Cancel" : "Discard Review")) {
+                            work?.cancel()
+                        }
                             .keyboardShortcut(.cancelAction)
                     }
                 }

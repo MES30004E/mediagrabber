@@ -374,3 +374,10 @@ and bytes/rate come from reported values. Same-stage updates are limited to
 five per second; a stage change is shown promptly, and terminal completion
 still depends on accepted and validated outputs. Swift presentation tests
 and hosted interaction verification are pending.
+
+The Stop Transfer path has a hosted regression fixture that emits progress only
+after writing a synthetic partial. It cancels the scoped Swift operation,
+expects no successful completion, then reopens the native journal and checks
+both the interrupted status and the exact retained partial bytes. This models
+interruption, not resumability or cooperative cancellation of every ffmpeg
+child; hosted execution is still pending.
