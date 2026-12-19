@@ -213,3 +213,9 @@ distribution or artifact upload is involved. The bundle does not yet ship the
 Python worker or media tools; it is not a standalone download application.
 Four local staging tests and five window-verifier tests passed. The bundled
 native launch still needs hosted execution.
+
+Playback also loads AVFoundation's audio and subtitle selection groups. Only
+playable options from the open item are offered, with automatic selection and
+Off where the group permits it. A stale menu cannot change a replacement item.
+The generated PCM test checks that no subtitle menu is invented for plain audio;
+multi-track media selection and actual playback remain hosted/manual QA work.

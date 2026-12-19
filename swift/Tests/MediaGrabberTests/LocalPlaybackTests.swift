@@ -29,5 +29,8 @@ final class LocalPlaybackTests: XCTestCase {
         let asset = try await LocalPlayback.asset(at: url)
         let duration = try await asset.load(.duration)
         XCTAssertEqual(duration.seconds, 1, accuracy: 0.05)
+        let tracks = await PlaybackTracks.load(for: asset)
+        XCTAssertFalse(tracks.groups.contains { $0.title == "Subtitles" })
+        XCTAssertTrue(tracks.groups.allSatisfy { !$0.options.isEmpty })
     }
 }

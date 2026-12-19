@@ -35,6 +35,7 @@ struct LocalPlaybackWorkspace: View {
     @State private var hasPlayerItem = false
     @State private var showingImporter = false
     @State private var scopedURL: URL?
+    @State private var tracks: PlaybackTracks?
 
     var body: some View {
         let results = library.catalog.matching(query, kind: filter, order: order)
@@ -95,6 +96,9 @@ struct LocalPlaybackWorkspace: View {
                 Button("Open in Default Player…") { NSWorkspace.shared.open(selected) }
             }
             if hasPlayerItem && !failed {
+                if let tracks, let item = player.currentItem {
+                    PlaybackTrackMenus(tracks: tracks, player: player, item: item)
+                }
                 NativePlayerView(player: player)
                     .frame(minHeight: 220)
             } else {
@@ -140,6 +144,8 @@ struct LocalPlaybackWorkspace: View {
                         }
                     }
                 }
+                let discovered = await PlaybackTracks.load(for: asset)
+                if !Task.isCancelled && player.currentItem === item { tracks = discovered }
             } catch {
                 if Task.isCancelled { return }
                 showFailure()
@@ -160,6 +166,7 @@ struct LocalPlaybackWorkspace: View {
         readiness = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
+        tracks = nil
         scopedURL?.stopAccessingSecurityScopedResource()
         scopedURL = nil
         hasPlayerItem = false
