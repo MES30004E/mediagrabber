@@ -599,6 +599,12 @@ The Download workspace distinguishes that preflight from a running transfer:
 started worker to stop cooperatively. Cancellation copy no longer assumes
 downloaded files or a History entry exist when preflight was cancelled.
 
+Fallback dispatch now delegates its FIFO and independent media/torrent slot
+policy to a UI-independent module. It avoids scanning waiting rows when all
+slots are occupied. Settings, persistence and worker ownership are still
+owned by the fallback UI; this extracts reusable policy, not a second
+scheduler or native access to the fallback database.
+
 New native attempts retain the reviewed item's bounded, single-line title.
 History shows and searches that title even when an attempt was interrupted
 before a final filename was available. Old records fall back to the output

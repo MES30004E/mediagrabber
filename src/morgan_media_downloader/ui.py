@@ -57,6 +57,7 @@ from .parsing import input_kind, split_input
 from .paths import application_support_dir, logs_dir
 from .provider import check_provider
 from .settings import AppSettings, SettingsStore
+from .scheduler_policy import DispatchCapacity
 from .settings_window import SettingsWindow
 from .tasks import TaskManager
 from .thumbnail_cache import fetch_thumbnail
@@ -1319,21 +1320,15 @@ class MainWindow(QMainWindow):
 
     def _dispatch(self):
         if self.queue_batch.busy: return
-        active_media = sum(1 for job_id in self.active if self.jobs.get(job_id) and self.jobs[job_id].kind == "media")
-        active_torrents = sum(1 for job_id in self.active if self.jobs.get(job_id) and self.jobs[job_id].kind == "torrent")
-        media_slots = max(0, self.settings.concurrent_downloads - active_media)
-        torrent_slots = max(0, self.settings.torrent_max_active - active_torrents)
-        waiting = [job for job in self.jobs.values() if job.status == JobStatus.WAITING]
-        for job in waiting:
-            if not media_slots and not torrent_slots: break
+        capacity = DispatchCapacity.from_queue(
+            self.jobs, self.active, self.settings.concurrent_downloads, self.settings.torrent_max_active,
+        )
+        for job in capacity.waiting(self.jobs.values()):
             if job.kind == "torrent":
-                if not torrent_slots: continue
                 settings = copy.deepcopy(self.settings)
                 operation = lambda cancel, progress, j=copy.deepcopy(job), s=settings: _torrent_download_operation(j, s, cancel, progress)
-                torrent_slots -= 1
                 job.status = JobStatus.FETCHING_METADATA if job.torrent_source.startswith("magnet:?") else JobStatus.DOWNLOADING
             else:
-                if not media_slots: continue
                 try: proxy = self._proxy()
                 except (ValueError, ConnectionError): continue
                 settings = copy.deepcopy(self.settings)
@@ -1352,7 +1347,7 @@ class MainWindow(QMainWindow):
                     job.tor_current_exit_ip = tor.current_exit_ip; job.tor_previous_exit_ip = tor.previous_exit_ip
                     job.tor_last_circuit_change = tor.last_circuit_change
                 operation = lambda cancel, progress, j=copy.deepcopy(job), p=proxy, s=settings, r=runtime, t=tor: _media_download_operation(j, p, s, r, cancel, progress, t)
-                media_slots -= 1
+            capacity.consume(job.kind)
             task_id = f"job-{job.id}"
             self.active[job.id] = task_id; self.database.save_job(job); self._history_refresh_state.invalidate()
             self.task_manager.start(f"download-{job.kind}", operation, task_id=task_id,
