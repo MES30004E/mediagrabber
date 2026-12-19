@@ -6,6 +6,28 @@ import XCTest
 @testable import MediaGrabber
 
 final class SharedArchiveReaderTests: XCTestCase {
+    func testBatchRowLabelsDistinguishMissingFilesFromUnavailableStorage() throws {
+        let old = "v1:youtube:AAAAAAAAAAA"
+        let missing = "v1:youtube:BBBBBBBBBBB"
+        let offline = "v1:youtube:CCCCCCCCCCC"
+        let fresh = "v1:youtube:DDDDDDDDDDD"
+        var inspected: [String] = []
+        let review = try ArchiveBatchReview.evaluate([old, missing, offline, fresh, missing, nil], active: []) {
+            inspected.append($0)
+            switch $0 {
+            case old: return .existing
+            case missing: return .missing
+            case offline: return .storageUnavailable
+            default: return .new
+            }
+        }
+        XCTAssertEqual(review.labels, ["Verified existing — skip", "Previously downloaded — file missing",
+                                       "Storage unavailable", "New", "Repeated in selection", "Identity unknown"])
+        XCTAssertEqual(review.decisions, [.existing, .ready, .held, .ready, .repeated, .ready])
+        XCTAssertEqual(review.readyCount, 3)
+        XCTAssertEqual(inspected, [old, missing, offline, fresh])
+    }
+
     private let key = "v1:youtube:abcdefghijk"
 
     private func sql(_ db: OpaquePointer, _ statement: String) throws {

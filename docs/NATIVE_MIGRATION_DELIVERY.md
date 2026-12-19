@@ -841,6 +841,11 @@ process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers
 and never retries anything automatically. This is not a restartable queue;
 native durable playlist dispatch and live storage/scale qualification remain open.
+After checking a selected batch, the Download table shows the archive
+classification beside each reviewed item, including verified existing,
+previously downloaded but missing, and storage unavailable. The review
+still checks each stable identity once, and those labels do not grant
+permission to start a download before the normal per-item recheck.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

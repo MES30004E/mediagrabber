@@ -222,6 +222,7 @@ private struct PreviewWorkspace: View {
     @State private var stopPending = false
     @State private var runningBatch = false
     @State private var batchReview: ReviewedTransfer.ConfirmedBatch?
+    @State private var batchArchiveLabels: [UUID: String] = [:]
     @State private var batchReviewStatus: String?
     @State private var batchReviewTask: Task<Void, Never>?
     @State private var preferences = TransferPreferences()
@@ -373,7 +374,10 @@ private struct PreviewWorkspace: View {
                         )) {
                             TableColumn("Title", value: \.item.title)
                             TableColumn("Uploader", value: \.item.uploader)
-                            TableColumn("Source", value: \.item.source)
+                            TableColumn("Source / Archive") { row in
+                                let label = batchArchiveLabels[row.id] ?? row.item.source
+                                Text(label).help(label)
+                            }
                             TableColumn("Match") { row in
                                 Text(row.matchLabel)
                             }
@@ -720,6 +724,7 @@ private struct PreviewWorkspace: View {
         batchReviewTask?.cancel()
         batchReviewTask = nil
         batchReview = nil
+        batchArchiveLabels = [:]
         batchReviewStatus = nil
     }
 
@@ -737,6 +742,7 @@ private struct PreviewWorkspace: View {
                 let checked = try await journal.reviewBatch(identities)
                 guard !Task.isCancelled, preview.completedRequestID == request, preview.selected == selected else { return }
                 batchReview = .init(request: request, sources: rows.map(\.id), review: checked)
+                batchArchiveLabels = Dictionary(uniqueKeysWithValues: zip(rows.map(\.id), checked.labels))
                 batchReviewStatus = "Archive review only. No downloads were started."
             } catch {
                 guard !Task.isCancelled else { return }

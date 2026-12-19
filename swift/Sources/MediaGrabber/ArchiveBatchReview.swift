@@ -7,6 +7,7 @@ struct ArchiveBatchReview: Equatable, Sendable {
         case ready, existing, held, repeated
     }
     private(set) var decisions: [Decision] = []
+    private(set) var labels: [String] = []
     var new = 0
     var existing = 0
     var missing = 0
@@ -30,21 +31,26 @@ struct ArchiveBatchReview: Equatable, Sendable {
         for identity in identities {
             try Task.checkCancellation()
             guard let key = TransferJournal.reviewedMediaIdentity(identity) else {
-                result.unknownIdentity += 1; result.decisions.append(.ready); continue
+                result.unknownIdentity += 1; result.append(.ready, "Identity unknown"); continue
             }
             guard seen.insert(key).inserted else {
-                result.repeated += 1; result.decisions.append(.repeated); continue
+                result.repeated += 1; result.append(.repeated, "Repeated in selection"); continue
             }
-            if active.contains(key) { result.active += 1; result.decisions.append(.held); continue }
+            if active.contains(key) { result.active += 1; result.append(.held, "Already active"); continue }
             switch try inspect(key) {
-            case .new: result.new += 1; result.decisions.append(.ready)
-            case .existing, .forced: result.existing += 1; result.decisions.append(.existing)
-            case .missing: result.missing += 1; result.decisions.append(.ready)
-            case .storageUnavailable: result.unavailable += 1; result.decisions.append(.held)
-            case .needsVerification, .verificationBusy: result.uncertain += 1; result.decisions.append(.held)
-            case .active: result.active += 1; result.decisions.append(.held)
+            case .new: result.new += 1; result.append(.ready, "New")
+            case .existing, .forced: result.existing += 1; result.append(.existing, "Verified existing — skip")
+            case .missing: result.missing += 1; result.append(.ready, "Previously downloaded — file missing")
+            case .storageUnavailable: result.unavailable += 1; result.append(.held, "Storage unavailable")
+            case .needsVerification, .verificationBusy: result.uncertain += 1; result.append(.held, "Needs verification")
+            case .active: result.active += 1; result.append(.held, "Already active")
             }
         }
         return result
+    }
+
+    private mutating func append(_ decision: Decision, _ label: String) {
+        decisions.append(decision)
+        labels.append(label)
     }
 }
