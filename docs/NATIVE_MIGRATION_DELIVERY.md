@@ -447,3 +447,10 @@ pending ownership write without yielding between them. Two windows
 confirming the same known item cannot both create attempt folders; a second
 confirmation is held even if it requested Force. This does not provide
 cross-process or native/fallback arbitration.
+
+For unavailable imported Library files, **Locate File…** now lets the user
+select and confirm a new location. AVFoundation verifies playability before
+the catalog can change, and a failed save keeps the prior entry. Imported
+entries do not carry archive fingerprints, so the confirmation explicitly
+disclaims identity verification. This Library action does not change
+download History, duplicate admission, or any media file.

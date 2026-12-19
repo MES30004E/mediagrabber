@@ -55,4 +55,30 @@ final class LibraryStoreTests: XCTestCase {
         try Data(#"{"version":1,"urls":["https://example.test/remote.mp4"]}"#.utf8).write(to: file.url)
         XCTAssertThrowsError(try file.load())
     }
+
+    func testReplacementPersistsInOriginalOrderAndRefusesExistingEntry() throws {
+        let file = try fixture()
+        let store = LibraryStore(file: file)
+        let original = URL(fileURLWithPath: "/fixture/missing.mp4")
+        let other = URL(fileURLWithPath: "/fixture/other.mp4")
+        let moved = URL(fileURLWithPath: "/fixture/moved.mp4")
+        XCTAssertEqual(store.add([original, other]), [original, other])
+        XCTAssertFalse(store.replaceReference(original, with: other))
+        XCTAssertTrue(store.replaceReference(original, with: moved))
+        XCTAssertEqual(try file.load().entries.map(\.url), [moved, other])
+        XCTAssertFalse(store.replaceReference(original, with: other))
+        XCTAssertEqual(store.catalog.entries.map(\.url), [moved, other])
+    }
+
+    func testFailedReplacementWriteDoesNotChangeCatalog() throws {
+        let file = try fixture()
+        let store = LibraryStore(file: file)
+        let original = URL(fileURLWithPath: "/fixture/missing.mp4")
+        XCTAssertEqual(store.add([original]), [original])
+        try FileManager.default.removeItem(at: file.url)
+        try FileManager.default.createDirectory(at: file.url, withIntermediateDirectories: false)
+        XCTAssertFalse(store.replaceReference(original, with: URL(fileURLWithPath: "/fixture/moved.mp4")))
+        XCTAssertEqual(store.catalog.entries.map(\.url), [original])
+        XCTAssertNotNil(store.message)
+    }
 }

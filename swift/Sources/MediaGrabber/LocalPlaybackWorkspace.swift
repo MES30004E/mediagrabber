@@ -5,13 +5,21 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum LocalPlayback {
-    enum Failure: Error { case notLocal, unavailable, unsupported }
+    enum Failure: Error, Equatable { case notLocal, unavailable, unsupported }
+
+    static func isUnavailable(_ error: Error) -> Bool {
+        if (error as? Failure) == .unavailable { return true }
+        guard let cocoa = error as? CocoaError else { return false }
+        return [.fileNoSuchFile, .fileReadNoSuchFile, .fileReadNoPermission].contains(cocoa.code)
+    }
 
     static func asset(at url: URL) async throws -> AVURLAsset {
         guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost" else {
             throw Failure.notLocal
         }
-        let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey])
+        // A saved URL may cache resource attributes. Check the current path
+        // while retaining the original URL for the security-scoped asset.
+        let info = try URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isRegularFileKey, .isReadableKey])
         guard info.isRegularFile == true, info.isReadable == true else { throw Failure.unavailable }
         let asset = AVURLAsset(url: url)
         guard try await asset.load(.isPlayable) else { throw Failure.unsupported }
@@ -32,10 +40,19 @@ struct LocalPlaybackWorkspace: View {
     @State private var work: Task<Void, Never>?
     @State private var readiness: NSKeyValueObservation?
     @State private var failed = false
+    @State private var unavailable = false
     @State private var hasPlayerItem = false
     @State private var showingImporter = false
     @State private var scopedURL: URL?
     @State private var tracks: PlaybackTracks?
+    @State private var choosingReplacement = false
+    @State private var confirmingReplacement = false
+    @State private var replacement: Replacement?
+
+    private struct Replacement {
+        let previous: URL
+        let candidate: URL
+    }
 
     var body: some View {
         let results = library.catalog.matching(query, kind: filter, order: order)
@@ -93,7 +110,12 @@ struct LocalPlaybackWorkspace: View {
                 Text(status).foregroundColor(failed ? .primary : .secondary)
             }
             if failed, let selected {
-                Button("Open in Default Player…") { NSWorkspace.shared.open(selected) }
+                if unavailable {
+                    Button("Locate File…") { choosingReplacement = true }
+                        .disabled(work != nil)
+                } else {
+                    Button("Open in Default Player…") { NSWorkspace.shared.open(selected) }
+                }
             }
             if hasPlayerItem && !failed {
                 if let tracks, let item = player.currentItem {
@@ -118,6 +140,24 @@ struct LocalPlaybackWorkspace: View {
             case .failure:
                 status = "The selected media couldn’t be imported."
             }
+        }
+        .background {
+            // Separate import presenters keep Add and Locate callbacks distinct.
+            Color.clear.fileImporter(isPresented: $choosingReplacement, allowedContentTypes: [.movie, .audio]) { result in
+                guard unavailable, let selected, case .success(let candidate) = result else { return }
+                replacement = Replacement(previous: selected, candidate: candidate)
+                confirmingReplacement = true
+            }
+        }
+        .confirmationDialog("Use a new location for this Library entry?", isPresented: $confirmingReplacement,
+                            presenting: replacement) { target in
+            Button("Update Library Location") {
+                guard selected == target.previous, unavailable else { return }
+                validateReplacement(target.candidate, for: target.previous)
+            }
+            Button("Cancel", role: .cancel) { replacement = nil }
+        } message: { target in
+            Text("MediaGrabber will check whether \(target.candidate.lastPathComponent) can play, but can’t prove it’s the original file. No media files will be moved or copied.")
         }
         .onDisappear(perform: clear)
     }
@@ -148,16 +188,40 @@ struct LocalPlaybackWorkspace: View {
                 if !Task.isCancelled && player.currentItem === item { tracks = discovered }
             } catch {
                 if Task.isCancelled { return }
-                showFailure()
+                showFailure(unavailable: LocalPlayback.isUnavailable(error))
             }
             if !Task.isCancelled { work = nil }
         }
     }
 
-    private func showFailure() {
+    private func validateReplacement(_ candidate: URL, for previous: URL) {
+        replacement = nil
+        work = Task { @MainActor in
+            let scoped = candidate.startAccessingSecurityScopedResource()
+            defer { if scoped { candidate.stopAccessingSecurityScopedResource() } }
+            do {
+                _ = try await LocalPlayback.asset(at: candidate)
+                try Task.checkCancellation()
+                guard selected == previous, unavailable else { return }
+                if library.replaceReference(previous, with: candidate) {
+                    marked = candidate
+                    open(candidate)
+                    return
+                }
+            } catch {
+                if Task.isCancelled { return }
+                status = "The selected file couldn’t be played. The Library entry is unchanged."
+            }
+            if !Task.isCancelled { work = nil }
+        }
+    }
+
+    private func showFailure(unavailable: Bool = false) {
         player.pause()
         failed = true
-        status = "This file couldn’t be played here. It may be unavailable or use an unsupported format."
+        self.unavailable = unavailable
+        status = unavailable ? "This file is unavailable. Reconnect its drive or locate the file." :
+            "This file couldn’t be played here. It may use an unsupported format."
     }
 
     private func clear() {
@@ -172,6 +236,10 @@ struct LocalPlaybackWorkspace: View {
         hasPlayerItem = false
         selected = nil
         failed = false
+        unavailable = false
+        replacement = nil
+        choosingReplacement = false
+        confirmingReplacement = false
         status = "Choose a local audio or video file."
     }
 }

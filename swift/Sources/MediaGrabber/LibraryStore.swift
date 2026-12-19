@@ -74,4 +74,22 @@ final class LibraryStore: ObservableObject {
             return []
         }
     }
+
+    func replaceReference(_ old: URL, with new: URL) -> Bool {
+        guard writable else { return false }
+        var next = catalog
+        guard next.replaceReference(old, with: new) else {
+            message = "The Library entry changed, or the selected file is already listed."
+            return false
+        }
+        do {
+            try file?.save(next)
+            catalog = next
+            message = nil
+            return true
+        } catch {
+            message = "The new file location couldn’t be saved. The Library entry is unchanged."
+            return false
+        }
+    }
 }

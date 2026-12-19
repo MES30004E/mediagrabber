@@ -3,6 +3,18 @@ import XCTest
 @testable import MediaGrabber
 
 final class LocalPlaybackTests: XCTestCase {
+    func testMissingFileOffersLocationRecoveryButUnsupportedCodecDoesNot() async throws {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("wav")
+        do {
+            _ = try await LocalPlayback.asset(at: missing)
+            XCTFail("No asset should load from a nonexistent file")
+        } catch {
+            XCTAssertTrue(LocalPlayback.isUnavailable(error))
+        }
+        XCTAssertFalse(LocalPlayback.isUnavailable(LocalPlayback.Failure.unsupported))
+    }
+
     func testRemoteURLIsRejectedBeforeAssetLoad() async throws {
         let url = try XCTUnwrap(URL(string: "https://example.test/media.mp4"))
         do {

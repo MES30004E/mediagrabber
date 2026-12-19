@@ -17,22 +17,41 @@ struct LocalMediaCatalog {
     private(set) var entries: [Entry] = []
     private var known: [URL: URL] = [:]
 
+    private static func entry(for url: URL) -> Entry? {
+        guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost" else { return nil }
+        let type = UTType(filenameExtension: url.pathExtension)
+        let kind: Kind = type?.conforms(to: .audio) == true ? .audio :
+            type?.conforms(to: .movie) == true ? .video : .other
+        return Entry(url: url, kind: kind)
+    }
+
     @discardableResult
     mutating func add(_ urls: [URL]) -> [URL] {
         var accepted: [URL] = []
         for url in urls {
-            guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost" else { continue }
+            guard let entry = Self.entry(for: url) else { continue }
             let key = url.standardizedFileURL
             if known[key] == nil {
                 known[key] = url
-                let type = UTType(filenameExtension: url.pathExtension)
-                let kind: Kind = type?.conforms(to: .audio) == true ? .audio :
-                    type?.conforms(to: .movie) == true ? .video : .other
-                entries.append(Entry(url: url, kind: kind))
+                entries.append(entry)
             }
             if let existing = known[key] { accepted.append(existing) }
         }
         return accepted
+    }
+
+    /// Keep the entry's place; an existing second entry is never merged away.
+    mutating func replaceReference(_ old: URL, with new: URL) -> Bool {
+        let oldKey = old.standardizedFileURL
+        let newKey = new.standardizedFileURL
+        guard oldKey != newKey, known[newKey] == nil, let entry = Self.entry(for: new),
+              let previous = known[oldKey], let index = entries.firstIndex(where: { $0.url == previous }) else {
+            return false
+        }
+        entries[index] = entry
+        known.removeValue(forKey: oldKey)
+        known[newKey] = new
+        return true
     }
 
     func matching(_ query: String, kind: Kind, order: Order) -> [Entry] {
