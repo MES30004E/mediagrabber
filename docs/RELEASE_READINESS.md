@@ -1,9 +1,36 @@
 # Release readiness
 
-Updated 2026-12-07. **Not ready for stable public release.** No release, uploaded
+Updated 2026-12-19. **Not ready for stable public release.** No release, uploaded
 asset, user installation or notarisation is implied by CI success.
 
-## Qualified development source
+## Native Swift development evidence
+
+The native SwiftUI frontend is the product target. Python/PySide6 remains
+the validated fallback, and the native app retains the isolated Python
+worker for extraction and conversion.
+
+- [Run 50522219189](https://github.com/MES30004E/mediagrabber/actions/runs/50522219189)
+  on exact `cb549661809025cf4805ebcaee9c80eeaeb1d418` passed Linux (1,306
+  Python tests and 10 Companion tests) and hosted macOS source/preview
+  checks (Swift 6.1.2, 104 Swift tests, 102 relevant Python backend tests,
+  nine protocol fixtures). The signed preview logs verify worker lifecycle,
+  muted PCM playback and seek, synthetic History recovery and import into
+  Library, and twelve window captures across Download, Library, and History.
+  The large capture request was clamped to 1180×684; that is not evidence
+  of an actual 1180×820 viewport. The packaged-media job was still running
+  at this checkpoint.
+- [Run 50519756965](https://github.com/MES30004E/mediagrabber/actions/runs/50519756965)
+  on exact `e1fcbf756925d98f56874ce934172619dfd447f8` passed all jobs,
+  including the frozen Python fallback queue checks through 5,000 items,
+  replacement, archive round-trip and signature. It does not cover the
+  later bundled native converter.
+- Still needed: exact-tip packaged conversion, playable output and
+  audio/caption switching; review of rendered native windows and manual
+  keyboard/fullscreen/playback acceptance; authorized real transfers,
+  large native queue and recovery checks. See
+  [Native migration delivery](NATIVE_MIGRATION_DELIVERY.md) for the roadmap.
+
+## Historical Python fallback qualification
 
 `96a918040a81daf0d9bcf4d63aff3d7d42d99a92`, development branch
 `improvement/download-reliability`; run47795430893 attempt2 passed all jobs.
@@ -30,8 +57,10 @@ signing or notarisation. No artefact was published or installed.
 - R07/R08: application licence/source-offer/third-party notices, supported native
   platform/codec/new-user matrix, signing/notarisation decisions and explicit
   release approval. Existing validation workflow is not a release workflow.
-- Installation destination: preferred external exFAT bundle path unresolved;
-  framework symlink support must be demonstrated, not assumed. No move/install
+- Installation destination: still undecided. The current My Passport mount
+  reports APFS, but no application layout or target volume was qualified for
+  installation by this check. Framework symlink support must be demonstrated,
+  not assumed, particularly for a candidate exFAT volume. No move/install
   to that path or /Applications and no Desktop launcher without approval.
 
 ## Publication gates

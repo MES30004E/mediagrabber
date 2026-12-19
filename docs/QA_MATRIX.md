@@ -1,6 +1,6 @@
 # Product QA matrix
 
-Updated 2026-12-07. Feature statuses/dependencies live in FEATURE_BACKLOG.md.
+Updated 2026-12-19. Feature statuses/dependencies live in FEATURE_BACKLOG.md.
 Evidence below qualifies stated scopes, not entire roadmap features.
 
 | Area / IDs | Verified evidence | Remaining acceptance |
@@ -8,12 +8,16 @@ Evidence below qualifies stated scopes, not entire roadmap features.
 | Baseline source | 96a918040a81daf0d9bcf4d63aff3d7d42d99a92; run47795430893 attempt2 success, actual logs/reports inspected | New implementation needs its own reviewed tests and relevant hosted qualification |
 | Python / protocol | Hosted Linux1,140passed212.94s/six warnings; macOS backend60passed2.15s; nine protocol fixtures | Live media/account and platform matrix are separate |
 | Native UI / U02,U06 | Hosted268passed147.46s; prior e2f72 Cocoa frames across Light/Dark/System and actual900×650,1180×820,1440×900/fullscreen1920×1080; no new visual layout in96a9180 | History clipping, placeholder/decorative icon contrast, redesign, actualQt6.7, hardware/accessibility certification |
-| Swift preserved | Hosted build and25tests, including two actual Python worker tests | No new Swift work authorized |
+| Swift frontend | Run 50522219189: hosted build, 104 Swift tests including actual Python worker interoperability, protocol fixture check, signed preview launch | Bundled media/codec outcome, real native transfers, and full product qualification remain separate |
 | Companion / AU01–AU02 | JS10/no skips; frozen native protocol5cases; extension identity retained | Manual browser Incognito, consent/Keychain/readiness and real authorized transfer |
 | Bundled tools / R03 | Provider1.3.1, Nodev24.22.0/Canvas PNG; nine synthetic offline media cases; Cocoa launch/clean shutdown | Real token generation, live downloads/torrents, supported OS/codec matrix |
 | Queue / Q01–Q07,Q09,Q11 | Frozen100/800/1000/5000×2,18stages each; strict report validation; real track/label pixels; two owned workers, final0; independent SQL; bounded restart/clear | Long-run retention, production timer cost, remaining GUI gaps, process relaunch/live transfers/real Trash/cross-volume races |
 | Archive / R04,R06 | Strict signatures, exact contents/symlinks/modes, extracted launch, retained backup, source unchanged | User installation/exFAT, durable updater recovery, Developer ID/notarisation |
-| Library / V01–V02 | No implemented playback accepted | Real local playback/track/seek/volume/fallback and packaged codec QA |
+| Library / V01–V02 | Run 50522219189: signed preview performed muted PCM playback and seek; verified History import and synthetic Library captures | Packaged MP4 codec/audio/subtitle/volume/fullscreen checks and manual visual review; captures alone do not prove usability |
+
+The baseline, Python, Cocoa, archive, and queue rows above retain their
+historical fallback evidence. See [Release readiness](RELEASE_READINESS.md)
+for the tracked exact native and fallback commits and current release gaps.
 | Auth/privacy / D01–D03,M02–M04,F01 | Deterministic policy/routing/storage tests only for their documented contracts | Site-scoped lifetimes/onboarding and user-participating private-site/Tor acceptance |
 
 ## Performance baseline, not a release pass
