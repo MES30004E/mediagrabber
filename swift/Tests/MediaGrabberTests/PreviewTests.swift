@@ -17,6 +17,18 @@ final class PreviewTests: XCTestCase {
         XCTAssertNil(PreviewState.inputGroups(from: input + "\n" + giantLine))
     }
 
+    func testInputGroupingKeepsUnicodeLinesWholeWithinEncodedByteBudget() throws {
+        let lines = (0..<5).map { "\($0) " + String(repeating: "🎵", count: 16_000) }
+        let groups = try XCTUnwrap(PreviewState.inputGroups(from: lines.joined(separator: "\n")))
+        XCTAssertEqual(groups.map(\.count), [2, 2, 1])
+        XCTAssertEqual(groups.flatMap { $0 }, lines)
+        for group in groups {
+            XCTAssertLessThanOrEqual(group.joined(separator: "\n").utf8.count, PreviewState.maximumInputBytes)
+        }
+        XCTAssertEqual(PreviewState.inputIssue(["visible\u{0000}hidden"]), .invalidCharacters)
+        XCTAssertNil(PreviewState.inputGroups(from: Array(repeating: "visible\u{001b}", count: 101).joined(separator: "\n")))
+    }
+
     func testMissingWorkerToolsRejectExplicitConversionBeforeReservation() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

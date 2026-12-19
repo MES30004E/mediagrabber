@@ -18,14 +18,17 @@ struct PreviewState {
     // Leave room for JSON escaping, the request envelope and configuration.
     static let maximumInputBytes = 128 * 1024
     static let maximumSingleInputBytes = 65_536
+    // Workspace staging only. Each submitted group still uses the wire budget.
+    static let maximumGroupedInputBytes = 512 * 1024
     enum InputIssue: Error, Equatable {
-        case empty, tooMany(Int), tooLarge
+        case empty, tooMany(Int), tooLarge, invalidCharacters
 
         var message: String {
             switch self {
             case .empty: return "Paste links or search terms to analyse."
             case .tooMany(let limit): return "Analyse up to \(limit) links or searches at a time. A playlist URL counts as one."
             case .tooLarge: return "The pasted input is too large. Split it into smaller requests."
+            case .invalidCharacters: return "An entry contains hidden control characters. Paste plain links or search terms instead."
             }
         }
     }
@@ -54,6 +57,7 @@ struct PreviewState {
         var total = 0
         for input in inputs {
             guard input.utf8.count <= maximumSingleInputBytes else { return .tooLarge }
+            guard !input.utf8.contains(where: { ($0 < 32 && $0 != 9) || $0 == 127 }) else { return .invalidCharacters }
             total += input.utf8.count
             if total > maximumInputBytes { return .tooLarge }
         }
@@ -63,16 +67,26 @@ struct PreviewState {
     /// Split explicit lines only. Never chop a URL or search in half, change
     /// its case, discard a duplicate, or accept a fragment of an overlong line.
     static func inputGroups(from text: String) -> [[String]]? {
-        guard text.utf8.count <= maximumInputBytes else { return nil }
+        guard text.utf8.count <= maximumGroupedInputBytes else { return nil }
         let lines = inputs(from: text)
-        guard lines.count > maximumInputs else { return nil }
+        guard !lines.isEmpty else { return nil }
         var groups: [[String]] = []
-        for start in stride(from: 0, to: lines.count, by: maximumInputs) {
-            let group = Array(lines[start..<min(start + maximumInputs, lines.count)])
-            guard inputIssue(group) == nil else { return nil }
-            groups.append(group)
+        var current: [String] = []
+        var bytes = 0
+        for line in lines {
+            guard inputIssue([line]) == nil else { return nil }
+            let cost = line.utf8.count + (current.isEmpty ? 0 : 1)
+            if current.count == maximumInputs || bytes + cost > maximumInputBytes {
+                groups.append(current)
+                current = []
+                bytes = 0
+            }
+            if !current.isEmpty { bytes += 1 }
+            current.append(line)
+            bytes += line.utf8.count
         }
-        return groups
+        if !current.isEmpty { groups.append(current) }
+        return groups.count > 1 ? groups : nil
     }
 
     mutating func begin(_ id: UUID, maximumRows: Int = PreviewState.maximumPreviewRows) {

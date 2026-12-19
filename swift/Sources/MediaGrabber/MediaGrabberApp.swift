@@ -281,10 +281,10 @@ private struct PreviewWorkspace: View {
                             .disabled(stopPending)
                             .keyboardShortcut(.cancelAction)
                     }
-                    if work == nil, case .some(.tooMany(_)) = inputIssue {
+                    if work == nil, canOfferInputGrouping {
                         Button("Split Input for Review") {
                             guard let groups = PreviewState.inputGroups(from: input) else {
-                                status = "The input contains an overlong entry. Shorten or remove that line before splitting."
+                                status = "This input can’t be split safely. Check for an overlong line or hidden control characters."
                                 return
                             }
                             inputGroups = groups
@@ -569,7 +569,7 @@ private struct PreviewWorkspace: View {
             inputGroups = []
             pendingGroupInput = nil
         }
-        guard value.utf8.count <= PreviewState.maximumInputBytes else {
+        guard value.utf8.count <= PreviewState.maximumGroupedInputBytes else {
             parsedInputs = []
             inputIssue = .tooLarge
             return
@@ -577,6 +577,15 @@ private struct PreviewWorkspace: View {
         let inputs = PreviewState.inputs(from: value)
         parsedInputs = inputs
         inputIssue = PreviewState.inputIssue(inputs)
+    }
+
+    private var canOfferInputGrouping: Bool {
+        switch inputIssue {
+        case .some(.tooMany(_)): return true
+        case .some(.tooLarge):
+            return input.utf8.count > PreviewState.maximumInputBytes && input.utf8.count <= PreviewState.maximumGroupedInputBytes
+        default: return false
+        }
     }
 
     private func loadInputGroup(_ index: Int) {

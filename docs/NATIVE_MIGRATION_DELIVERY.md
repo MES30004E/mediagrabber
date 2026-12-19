@@ -873,8 +873,9 @@ still stop the batch; no failed item is automatically retried.
 An explicit History file check updates the row's displayed file status without
 changing the saved successful attempt. A missing file points to Locate Existing
 File, and unavailable storage offers Check Again after reconnection.
-An explicit multi-line paste with too many items can be split into bounded
-review groups without dropping or automatically submitting any line.
+An explicit multi-line paste with too many items or too many UTF-8 bytes can
+be split into bounded review groups without dropping or automatically
+submitting any line. Overlong entries and hidden ASCII controls are refused.
 Switching groups resets the preview and requires a new explicit Analyse.
 This does not split the remote contents of one oversized playlist URL.
 
