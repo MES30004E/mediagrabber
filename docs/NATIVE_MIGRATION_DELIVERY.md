@@ -573,6 +573,10 @@ History exposes **Cancel Check** and cancels an unfinished explicit file
 check when leaving the workspace. Cancelled checks do not update the status
 message or add Library references. A kernel read already in progress must
 return before the background check can finish unwinding.
+Relink uses that same cancellable background probe slot, keeping its attempt
+lease until verification and persistence finish. Cancellation leaves the
+previous location unchanged; History snapshot reads do not have to wait
+for the selected file to finish hashing.
 
 New native attempts retain the reviewed item's bounded, single-line title.
 History shows and searches that title even when an attempt was interrupted

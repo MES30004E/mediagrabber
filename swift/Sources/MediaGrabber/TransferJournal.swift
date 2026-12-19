@@ -118,8 +118,9 @@ actor TransferJournal {
     func relink(
         _ id: UUID, to selected: URL,
         volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
-    ) throws {
+    ) async throws {
         try Task.checkCancellation()
+        guard !checkingFiles else { throw Failure.verifying }
         // Use a dedicated lock even for legacy completed records. Relinking
         // one item need not read every journal entry, nor race a second UI
         // process writing an older copy of the same record.
@@ -128,10 +129,14 @@ actor TransferJournal {
         }
         defer { withExtendedLifetime(lease) {} }
         var record = try readRecord(id)
-        guard record.canRelink, let original = record.fileEvidence?.first,
-              let (volume, evidence) = TransferDestination.verifyRelink(selected, expected: original, volumeAt: volumeAt)
-        else { throw Failure.relinkNotVerified }
-        try Task.checkCancellation()
+        guard record.canRelink, let original = record.fileEvidence?.first else {
+            throw Failure.relinkNotVerified
+        }
+        let verified = try await runExplicitProbe {
+            TransferDestination.verifyRelink(selected, expected: original, volumeAt: volumeAt)
+        }
+        guard let (volume, evidence) = verified else { throw Failure.relinkNotVerified }
+        guard try readRecord(id) == record else { throw Failure.invalidTransition }
         record.relink = .init(volumeID: volume, file: evidence)
         try JSONEncoder().encode(record).write(to: url(id), options: .atomic)
     }
@@ -150,19 +155,26 @@ actor TransferJournal {
         guard !checkingFiles else { throw Failure.verifying }
         let record = try readRecord(id)
         guard record.state == .completed else { throw Failure.invalidTransition }
+        let checked = try await runExplicitProbe { Self.checkFiles(of: record, volumeAt: volumeAt) }
+        guard try readRecord(id) == record else { throw Failure.invalidTransition }
+        return checked
+    }
+
+    private func runExplicitProbe<Value: Sendable>(_ work: @escaping @Sendable () -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        guard !checkingFiles else { throw Failure.verifying }
         checkingFiles = true
         defer { checkingFiles = false }
-        // Do not hold the journal actor while probing user storage. Limit
-        // explicit probes to one at a time across windows sharing this actor.
-        let probe = Task.detached(priority: .utility) { Self.checkFiles(of: record, volumeAt: volumeAt) }
-        let checked = await withTaskCancellationHandler {
+        // Let the journal handle unrelated requests while storage responds.
+        // Windows sharing this journal still have one explicit probe slot.
+        let probe = Task.detached(priority: .utility, operation: work)
+        let value = await withTaskCancellationHandler {
             await probe.value
         } onCancel: {
             probe.cancel()
         }
         try Task.checkCancellation()
-        guard try readRecord(id) == record else { throw Failure.invalidTransition }
-        return checked
+        return value
     }
 
     private static func checkFiles(

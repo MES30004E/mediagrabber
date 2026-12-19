@@ -107,10 +107,10 @@ struct TransferHistoryWorkspace: View {
                     }
                 }
             }
-            if relinking { ProgressView("Verifying the selected file…") }
-            if checking || importing {
+            if checking || importing || relinking {
                 HStack {
-                    ProgressView(importing ? "Verifying media for Library…" : "Checking recorded files…")
+                    ProgressView(relinking ? "Verifying the selected file…" :
+                                    (importing ? "Verifying media for Library…" : "Checking recorded files…"))
                     Button("Cancel Check") { fileWork?.cancel() }
                 }
             }
@@ -126,16 +126,21 @@ struct TransferHistoryWorkspace: View {
             relinkTarget = nil
             guard case .success(let selected) = result else { return }
             relinking = true
-            Task { @MainActor in
+            fileWork = Task { @MainActor in
                 let scoped = selected.startAccessingSecurityScopedResource()
                 defer {
                     if scoped { selected.stopAccessingSecurityScopedResource() }
                     relinking = false
+                    fileWork = nil
                 }
                 do {
                     try await journal.relink(id, to: selected)
                     await refresh()
                     relinkMessage = "Existing file verified and linked. The file was not moved or copied."
+                } catch is CancellationError {
+                    return
+                } catch TransferJournal.Failure.verifying {
+                    relinkMessage = "Another History file check is running. Try again shortly."
                 } catch {
                     relinkMessage = "The selected file couldn’t be verified and linked. The previous location was kept."
                 }

@@ -46,6 +46,10 @@ final class TransferJournalTests: XCTestCase {
             _ = try await journal.checkedCompletedFiles(id, volumeAt: { _ in volume })
             XCTFail("A second explicit storage probe must not start")
         } catch TransferJournal.Failure.verifying {}
+        do {
+            try await journal.relink(id, to: file, volumeAt: { _ in volume })
+            XCTFail("Relink must share the explicit storage probe slot")
+        } catch TransferJournal.Failure.verifying {}
         check.cancel()
         allow.signal()
         do {
