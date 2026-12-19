@@ -169,4 +169,35 @@ final class SharedArchiveReaderTests: XCTestCase {
         XCTAssertEqual(snapshot.candidates.count, 4)
         XCTAssertEqual(snapshot.admission(force: true, volumeAt: { _ in nil }), .needsVerification)
     }
+
+    func testOlderFallbackJobsAreVisibleButNeverProvideArchiveEvidence() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("downloads.sqlite3")
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path.path, &handle), SQLITE_OK)
+        let db = try XCTUnwrap(handle)
+        defer { sqlite3_close(db) }
+        let older = UUID().uuidString.lowercased()
+        try sql(db, """
+            CREATE TABLE jobs(id TEXT PRIMARY KEY,status TEXT,title TEXT,output_file TEXT,updated_at TEXT,payload TEXT);
+            INSERT INTO jobs VALUES ('\(older)','Completed with warnings','Prior item','/archive/old.mp4',
+                '2025-06-02T01:02:03+00:00','not valid JSON');
+            INSERT INTO jobs VALUES ('\(UUID())','Paused','Partial','/archive/paused.mp4',
+                '2025-06-01T01:02:03+00:00','not read');
+            INSERT INTO jobs VALUES ('\(UUID())','Completed','Temporary','/archive/out.part',
+                '2025-06-01T01:02:03+00:00','not read');
+            """)
+        let archive = SharedArchiveReader(database: path)
+        let recent = try archive.recentHistory()
+        XCTAssertEqual(recent.entries.count, 1)
+        let entry = try XCTUnwrap(recent.entries.first)
+        XCTAssertTrue(entry.legacy)
+        XCTAssertEqual(entry.id.uuidString.lowercased(), older)
+        XCTAssertEqual(entry.title, "Prior item")
+        XCTAssertNil(entry.candidate.original)
+        XCTAssertNil(try archive.historyEntry(entry.id))
+        XCTAssertTrue(try archive.snapshot(key).candidates.isEmpty)
+    }
 }

@@ -695,8 +695,12 @@ an exact row recheck fences out stale results, and only verified local URLs can
 be added. Locate Existing File can update a shared archive entry in place when
 the selected local file matches the original size and digest. The original
 location is kept, and the write transaction rejects stale History selections.
-Older fallback jobs without archive candidates and propagating native-only
-journal relinks to their shared counterparts remain open.
+Native History also projects completed legacy job metadata from the older
+fallback schema, without querying payloads, URLs or file contents. A projected
+legacy row is explicitly unverified and cannot suppress downloads or grant
+Library import/relink authority. Shared and legacy projections have a combined
+500-row display limit; propagating native-only journal relinks to shared
+counterparts and older-history paging remain open.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

@@ -52,7 +52,7 @@ struct TransferHistoryWorkspace: View {
                 Button("Refresh") { Task { await refresh() } }
                     .disabled(status == .loading || journal == nil || relinking || checking || importing)
             }
-            Text("Native transfer attempts and recent completed downloads from the shared archive.")
+            Text("Native transfer attempts and recent completed downloads from earlier versions.")
                 .foregroundColor(.secondary)
             switch status {
             case .loading:
@@ -89,7 +89,9 @@ struct TransferHistoryWorkspace: View {
                     } else {
                         Table(results, selection: $selection) {
                             TableColumn("Item", value: \.itemLabel)
-                            TableColumn("Status", value: \.statusLabel)
+                            TableColumn("Status") { record in
+                                Text(sharedEntries[record.id]?.legacy == true ? "Completed — unverified" : record.statusLabel)
+                            }
                             TableColumn("Date") { Text($0.started, style: .date) }
                             TableColumn("Output", value: \.outputLabel)
                         }
@@ -107,7 +109,8 @@ struct TransferHistoryWorkspace: View {
                                 importing = true
                                 fileWork = Task { await importVerifiedMedia(for: selected.id) }
                             }
-                            .disabled(journal == nil || checking || relinking || importing || selected?.state != .completed)
+                            .disabled(journal == nil || checking || relinking || importing || selected?.state != .completed ||
+                                      selectedShared?.legacy == true)
                             Button("Locate Existing File…") {
                                 relinkTarget = selection
                                 sharedRelinkTarget = selectedShared
@@ -175,8 +178,12 @@ struct TransferHistoryWorkspace: View {
         let message: String
         do {
             if let entry = sharedEntries[id] {
-                let checked = try await journal.checkedSharedHistoryFiles(entry)
-                message = Self.message(for: checked.status)
+                if entry.legacy {
+                    message = "This older record has no file verification evidence. You can add a known file directly in Library."
+                } else {
+                    let checked = try await journal.checkedSharedHistoryFiles(entry)
+                    message = Self.message(for: checked.status)
+                }
             } else {
                 message = Self.message(for: try await journal.checkCompletedFiles(id))
             }

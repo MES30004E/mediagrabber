@@ -28,6 +28,8 @@ struct SharedArchiveReader: Sendable {
         let path: String
         let title: String?
         let candidate: Candidate
+        var legacy = false
+        var fallbackJobID: UUID? = nil
 
         func check(volumeAt: @escaping @Sendable (URL) -> UUID?) -> TransferJournal.CheckedFiles {
             var unavailable = false
@@ -105,7 +107,66 @@ struct SharedArchiveReader: Sendable {
         var limited = false
     }
 
-    func recentHistory() throws -> RecentHistory { try history(id: nil) }
+    func recentHistory() throws -> RecentHistory {
+        try withSnapshot(default: RecentHistory()) { connection, tables in
+            var archived = try Self.history(id: nil, connection: connection, tables: tables)
+            guard tables.contains("jobs"),
+                  try Self.hasJobColumns(connection, requiring: ["id", "status", "title", "output_file", "updated_at"]) else {
+                return archived
+            }
+            let legacy = try Self.legacyHistory(connection)
+            let archivedJobs = Set(archived.entries.compactMap(\.fallbackJobID))
+            archived.entries += legacy.entries.filter { !archivedJobs.contains($0.id) }
+            archived.limited = archived.limited || legacy.limited || archived.entries.count > 500
+            archived.entries.sort {
+                $0.completed == $1.completed ? $0.id.uuidString < $1.id.uuidString : $0.completed > $1.completed
+            }
+            if archived.entries.count > 500 { archived.entries = Array(archived.entries.prefix(500)) }
+            return archived
+        }
+    }
+
+    private static func hasJobColumns(_ connection: OpaquePointer, requiring columns: Set<String>) throws -> Bool {
+        let statement = try prepare(connection, "PRAGMA table_info(jobs)")
+        defer { sqlite3_finalize(statement) }
+        var required = columns
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_DONE: return required.isEmpty
+            case SQLITE_ROW:
+                if let name = text(statement, 1, limit: 64) { required.remove(name) }
+            default: throw Failure.unavailable
+            }
+        }
+    }
+
+    private static func legacyHistory(_ connection: OpaquePointer) throws -> RecentHistory {
+        let statement = try prepare(connection, """
+            SELECT output_file,NULL,NULL,NULL,NULL,NULL,NULL,NULL,id,updated_at,title,id
+            FROM jobs WHERE status IN ('Completed','Completed with warnings') AND output_file != ''
+            ORDER BY updated_at DESC,id LIMIT 501
+            """)
+        defer { sqlite3_finalize(statement) }
+        let precise = ISO8601DateFormatter()
+        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let standard = ISO8601DateFormatter()
+        var result = RecentHistory()
+        var rows = 0
+        while true {
+            try Task.checkCancellation()
+            switch sqlite3_step(statement) {
+            case SQLITE_DONE: return result
+            case SQLITE_ROW:
+                rows += 1
+                if rows > 500 { result.limited = true; return result }
+                if var entry = historyEntry(statement, precise: precise, standard: standard) {
+                    entry.legacy = true
+                    result.entries.append(entry)
+                }
+            default: throw Failure.unavailable
+            }
+        }
+    }
 
     func historyEntry(_ id: UUID) throws -> HistoryEntry? { try history(id: id).entries.first }
 
@@ -118,12 +179,12 @@ struct SharedArchiveReader: Sendable {
     private static func history(id: UUID?, connection: OpaquePointer, tables: Set<String>) throws -> RecentHistory {
         guard tables.contains("archive_candidates_v1") else { return RecentHistory() }
         let (columns, joins) = Self.locations(tables)
-        let hasJobs = tables.contains("jobs")
+        let hasJobs = try tables.contains("jobs") && Self.hasJobColumns(connection, requiring: ["id", "title"])
         let title = hasJobs ? "j.title" : "NULL"
         let jobJoin = hasJobs ? "LEFT JOIN jobs j ON j.id = c.job_id" : ""
         let restriction = id == nil ? "ORDER BY c.rowid DESC LIMIT 501" : "WHERE c.attempt_id IN (?, ?) LIMIT 2"
         let statement = try Self.prepare(connection, """
-            SELECT c.path,\(columns),c.attempt_id,c.completed_at,\(title)
+            SELECT c.path,\(columns),c.attempt_id,c.completed_at,\(title),c.job_id
             FROM archive_candidates_v1 c \(joins) \(jobJoin) \(restriction)
             """)
         defer { sqlite3_finalize(statement) }
@@ -259,13 +320,14 @@ struct SharedArchiveReader: Sendable {
 
     private static func historyEntry(_ row: OpaquePointer, precise: ISO8601DateFormatter,
                                      standard: ISO8601DateFormatter) -> HistoryEntry? {
-        guard let path = text(row, 0, limit: 4096), path.hasPrefix("/"), !path.split(separator: "/").contains(".."),
+        guard let path = text(row, 0, limit: 4096), validPath(path),
               let rawID = text(row, 8, limit: 36), let id = UUID(uuidString: rawID),
               let time = text(row, 9, limit: 64) else { return nil }
         let date = precise.date(from: time) ?? standard.date(from: time)
         guard let date else { return nil }
         let title = TransferJournal.titleForHistory(text(row, 10, limit: 4096))
-        return HistoryEntry(id: id, completed: date, path: path, title: title, candidate: candidate(row))
+        let jobID = text(row, 11, limit: 36).flatMap { UUID(uuidString: $0) }
+        return HistoryEntry(id: id, completed: date, path: path, title: title, candidate: candidate(row), fallbackJobID: jobID)
     }
 
     private func tableNames(_ db: OpaquePointer) throws -> Set<String> {
