@@ -7,7 +7,8 @@ enum ReviewedTransfer {
     static func one(
         selection: PreviewState, sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
         destination: TransferDestination, journal: TransferJournal,
-        timeoutNanoseconds: UInt64 = 300_000_000_000
+        timeoutNanoseconds: UInt64 = 300_000_000_000,
+        progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void = { _ in }
     ) async throws -> DownloadCompleted {
         guard preview.state.stage == .ready,
               selection.completedRequestID == preview.requestID,
@@ -19,7 +20,7 @@ enum ReviewedTransfer {
             try Task.checkCancellation()
             return try await submit(sourceID: sourceID, preview: preview, owner: owner,
                                     destination: destination, journal: journal, record: record,
-                                    timeoutNanoseconds: timeoutNanoseconds)
+                                    timeoutNanoseconds: timeoutNanoseconds, progress: progress)
         } catch {
             await journal.stopTracking(record)
             throw error
@@ -29,7 +30,8 @@ enum ReviewedTransfer {
     private static func submit(
         sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
         destination: TransferDestination, journal: TransferJournal, record: UUID,
-        timeoutNanoseconds: UInt64
+        timeoutNanoseconds: UInt64,
+        progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void
     ) async throws -> DownloadCompleted {
         var options = DownloadOptions(downloadDir: destination.directory.path)
         options.destinationDevice = destination.workerDevice
@@ -45,9 +47,19 @@ enum ReviewedTransfer {
                 return nil
             }
             group.addTask {
+                var latest: TransferProgressSnapshot?
+                var lastPublished: UInt64 = 0
                 for try await message in owner.events {
                     guard message.requestID == request, message.sourceID == sourceID else { continue }
                     switch message.payload {
+                    case .progress(let value):
+                        let next = TransferProgressSnapshot(value)
+                        let now = DispatchTime.now().uptimeNanoseconds
+                        if next != latest && (next.stage != latest?.stage || now - lastPublished >= 200_000_000) {
+                            latest = next
+                            lastPublished = now
+                            await progress(next)
+                        }
                     case .downloadCompleted(let value): return value
                     case .jobCancelled: throw BackendError.cancelled
                     case .failure:

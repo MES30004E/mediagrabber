@@ -367,3 +367,10 @@ reservation and dispatch. Success and interruption refer to the isolated
 History journal. No automatic retry/replay is offered. Production admission is
 still disabled: this slice does not provide a persistent scheduler, archive
 duplicate checks, live provider/media capabilities or qualified bulk downloads.
+
+The opt-in transfer UI now receives correlated progress from the existing
+worker stream. Unknown totals stay indeterminate, estimates are labelled,
+and bytes/rate come from reported values. Same-stage updates are limited to
+five per second; a stage change is shown promptly, and terminal completion
+still depends on accepted and validated outputs. Swift presentation tests
+and hosted interaction verification are pending.

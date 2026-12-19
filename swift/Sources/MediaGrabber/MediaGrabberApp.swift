@@ -146,6 +146,7 @@ private struct PreviewWorkspace: View {
     @State private var confirming = false
     @State private var proposed: TransferIntent?
     @State private var transferring = false
+    @State private var transferProgress: TransferProgressSnapshot?
     @FocusState private var inputFocused: Bool
 
     private struct TransferIntent: Sendable {
@@ -176,6 +177,23 @@ private struct PreviewWorkspace: View {
                     }
                 }
                 Text(service == nil ? "The analysis worker is not configured." : status)
+                if transferring {
+                    if let update = transferProgress {
+                        if let fraction = update.fraction {
+                            ProgressView(value: fraction) {
+                                Text(update.stage)
+                            } currentValueLabel: {
+                                Text((update.estimated ? "Estimated " : "") +
+                                     fraction.formatted(.percent.precision(.fractionLength(0))))
+                            }
+                        } else {
+                            ProgressView(update.stage)
+                        }
+                        Text(transferRateLabel(update)).foregroundColor(.secondary)
+                    } else {
+                        ProgressView("Preparing transfer…")
+                    }
+                }
                 if preview.stage == .ready && !preview.rows.isEmpty {
                     if preview.requiresMatchReview {
                         Text("Select the matches you want to keep. Match scores are estimates.")
@@ -251,6 +269,7 @@ private struct PreviewWorkspace: View {
                 proposed = nil
                 confirming = false
                 transferring = false
+                transferProgress = nil
                 work = nil
             }
             do {
@@ -270,7 +289,9 @@ private struct PreviewWorkspace: View {
                             try Task.checkCancellation()
                             let result = try await ReviewedTransfer.one(selection: preview, sourceID: intent.source,
                                                                        preview: value, owner: owner,
-                                                                       destination: destination, journal: journal)
+                                                                       destination: destination, journal: journal) { update in
+                                transferProgress = update
+                            }
                             status = result.warnings.isEmpty ? "Download complete. See History." :
                                 "Download complete with warnings. See History."
                             break
@@ -298,6 +319,13 @@ private struct PreviewWorkspace: View {
                 }
             }
         }
+    }
+
+    private func transferRateLabel(_ update: TransferProgressSnapshot) -> String {
+        let bytes = ByteCountFormatter.string(fromByteCount: update.downloadedBytes, countStyle: .file)
+        guard update.bytesPerSecond > 0 else { return bytes }
+        let rate = ByteCountFormatter.string(fromByteCount: update.bytesPerSecond, countStyle: .file)
+        return "\(bytes) · \(rate)/s"
     }
 }
 
