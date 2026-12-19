@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -1306,32 +1307,41 @@ class MainWindow(QMainWindow):
             self.jobs, self.active, self.settings.concurrent_downloads, self.settings.torrent_max_active,
         )
         for job in capacity.waiting(self.jobs.values()):
+            # Stage only scalar dispatch metadata. Do not publish active
+            # ownership or mutate the displayed job until SQLite accepts it.
+            staged = copy.copy(job)
             if job.kind == "torrent":
                 settings = copy.deepcopy(self.settings)
                 operation = lambda cancel, progress, j=copy.deepcopy(job), s=settings: _torrent_download_operation(j, s, cancel, progress)
-                job.status = JobStatus.FETCHING_METADATA if job.torrent_source.startswith("magnet:?") else JobStatus.DOWNLOADING
+                staged.status = JobStatus.FETCHING_METADATA if job.torrent_source.startswith("magnet:?") else JobStatus.DOWNLOADING
             else:
                 try: proxy = self._proxy()
                 except (ValueError, ConnectionError): continue
                 settings = copy.deepcopy(self.settings)
                 runtime = self.runtime_manager.snapshot()
-                job.status = JobStatus.ANALYSING; job.postprocessing_stage = "Resolving media"
-                job.active_extractor_task = True; job.active_transfer_task = False; job.active_postprocess_task = False
-                job.last_state_transition = job.last_progress_timestamp = time.time()
+                staged.status = JobStatus.ANALYSING; staged.postprocessing_stage = "Resolving media"
+                staged.active_extractor_task = True; staged.active_transfer_task = False; staged.active_postprocess_task = False
+                staged.last_state_transition = staged.last_progress_timestamp = time.time()
                 tor = self.managed_tor if settings.connection_mode == "Managed Tor" else None
                 if tor:
-                    job.tor_process_state = "Running" if tor.process and tor.process.poll() is None else "Not running"
-                    job.tor_bootstrap = tor.bootstrap_percent
-                    job.tor_socks_state = "Connected" if tor.proxy_url else "Failed"
-                    job.tor_socks_endpoint = f"127.0.0.1:{tor.port}" if tor.port else ""
-                    job.tor_control_endpoint = f"127.0.0.1:{tor.control_port}" if tor.control_port else ""
-                    job.tor_internet_state = self.tor_internet_state
-                    job.tor_current_exit_ip = tor.current_exit_ip; job.tor_previous_exit_ip = tor.previous_exit_ip
-                    job.tor_last_circuit_change = tor.last_circuit_change
-                operation = lambda cancel, progress, j=copy.deepcopy(job), p=proxy, s=settings, r=runtime, t=tor: _media_download_operation(j, p, s, r, cancel, progress, t)
+                    staged.tor_process_state = "Running" if tor.process and tor.process.poll() is None else "Not running"
+                    staged.tor_bootstrap = tor.bootstrap_percent
+                    staged.tor_socks_state = "Connected" if tor.proxy_url else "Failed"
+                    staged.tor_socks_endpoint = f"127.0.0.1:{tor.port}" if tor.port else ""
+                    staged.tor_control_endpoint = f"127.0.0.1:{tor.control_port}" if tor.control_port else ""
+                    staged.tor_internet_state = self.tor_internet_state
+                    staged.tor_current_exit_ip = tor.current_exit_ip; staged.tor_previous_exit_ip = tor.previous_exit_ip
+                    staged.tor_last_circuit_change = tor.last_circuit_change
+                operation = lambda cancel, progress, j=copy.deepcopy(staged), p=proxy, s=settings, r=runtime, t=tor: _media_download_operation(j, p, s, r, cancel, progress, t)
+            try:
+                self.database.save_job(staged)
+            except (sqlite3.Error, OSError, TypeError, ValueError):
+                self.statusBar().showMessage("Couldn’t save the download state. The item remains queued.", 8000)
+                break
+            vars(job).update(vars(staged))
             capacity.consume(job.kind)
             task_id = f"job-{job.id}"
-            self.active[job.id] = task_id; self.database.save_job(job); self._history_refresh_state.invalidate()
+            self.active[job.id] = task_id; self._history_refresh_state.invalidate()
             self.task_manager.start(f"download-{job.kind}", operation, task_id=task_id,
                                     on_result=self._job_changed, on_progress=self._job_progress,
                                     on_error=self._job_error, on_finished=self._job_finished)

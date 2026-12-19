@@ -607,6 +607,10 @@ scheduler or native access to the fallback database.
 The watchdog's job-state reconciliation also lives in this module, where
 headless tests can assert the same behavior without importing Qt. The fallback
 continues to own persistence, UI refresh and cancellation of its live workers.
+Fallback dispatch now persists the staged running state before it publishes
+active ownership or starts a worker. A rejected database write leaves the
+waiting job unchanged and eligible for a later dispatch. This does not yet
+make Qt and Swift share a persistent scheduler.
 
 New native attempts retain the reviewed item's bounded, single-line title.
 History shows and searches that title even when an attempt was interrupted

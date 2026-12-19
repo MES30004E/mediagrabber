@@ -1,5 +1,6 @@
 """Actual scheduler capacity and immutable-admission contracts; no transfers."""
 import copy
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -98,6 +99,31 @@ def test_admitted_workers_keep_independent_job_settings_route_and_runtime_snapsh
     assert received[0][0].item.title == "Fixture 0" and received[0][0] is not waiting[0]
     assert all(proxy == "synthetic-route" and runtime is dispatch.runtime for _, _, proxy, runtime in received[:2])
     assert waiting[3].status == JobStatus.WAITING
+
+
+def test_failed_dispatch_persistence_cannot_publish_active_ownership(dispatch, monkeypatch):
+    job = populate(dispatch, ["media"])[0]
+    before = job.to_dict()
+    attempted = []
+
+    def fail(staged):
+        attempted.append(staged.status)
+        raise sqlite3.OperationalError("synthetic disk error")
+
+    monkeypatch.setattr(dispatch.window.database, "save_job", fail)
+    dispatch.window._dispatch()
+    assert attempted == [JobStatus.ANALYSING]
+    assert job.to_dict() == before
+    assert not dispatch.window.active
+    assert not dispatch.starts
+    assert "remains queued" in dispatch.window.statusBar().currentMessage()
+
+    monkeypatch.setattr(dispatch.window.database, "save_job", lambda staged: dispatch.writes.append(staged.id))
+    dispatch.window._dispatch()
+    assert dispatch.writes == [job.id]
+    assert job.status == JobStatus.ANALYSING
+    assert list(dispatch.window.active) == [job.id]
+    assert len(dispatch.starts) == 1
 
 
 def test_rejected_media_route_does_not_snapshot_or_starve_torrent(dispatch, monkeypatch):
