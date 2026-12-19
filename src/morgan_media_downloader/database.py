@@ -37,6 +37,7 @@ class ArchiveFileBaseline:
 class ArchiveLocation:
     candidate: ArchiveCandidate
     baseline: ArchiveFileBaseline | None
+    relink: tuple[str, ArchiveFileBaseline] | None = None
 
 
 class Database:
@@ -82,6 +83,17 @@ class Database:
                     ON archive_candidates_v1(media_identity);
                 CREATE TABLE IF NOT EXISTS archive_file_baselines_v1 (
                     attempt_id TEXT PRIMARY KEY NOT NULL,
+                    volume_id TEXT NOT NULL,
+                    device INTEGER NOT NULL,
+                    inode TEXT NOT NULL,
+                    size INTEGER NOT NULL,
+                    modified_ns INTEGER NOT NULL,
+                    changed_ns INTEGER NOT NULL,
+                    sha256 TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS archive_relinks_v1 (
+                    attempt_id TEXT PRIMARY KEY NOT NULL,
+                    path TEXT NOT NULL,
                     volume_id TEXT NOT NULL,
                     device INTEGER NOT NULL,
                     inode TEXT NOT NULL,
@@ -158,14 +170,53 @@ class Database:
                 placeholders = ",".join("?" for _ in batch)
                 rows = self._connection.execute(
                     "SELECT c.attempt_id,c.media_identity,c.job_id,c.path,c.completed_at,"
-                    "b.volume_id,b.device,b.inode,b.size,b.modified_ns,b.changed_ns,b.sha256 "
+                    "b.volume_id,b.device,b.inode,b.size,b.modified_ns,b.changed_ns,b.sha256,"
+                    "r.path,r.volume_id,r.device,r.inode,r.size,r.modified_ns,r.changed_ns,r.sha256 "
                     "FROM archive_candidates_v1 c LEFT JOIN archive_file_baselines_v1 b USING (attempt_id) "
+                    "LEFT JOIN archive_relinks_v1 r USING (attempt_id) "
                     f"WHERE c.media_identity IN ({placeholders}) "
                     "ORDER BY c.media_identity,c.completed_at,c.attempt_id", batch,
                 )
-                result.extend(ArchiveLocation(ArchiveCandidate(*row[:5]), self._decode_archive_baseline(row[5:]))
-                              for row in rows)
+                for row in rows:
+                    original = self._decode_archive_baseline(row[5:12])
+                    replacement = self._decode_archive_baseline(row[13:])
+                    relink = None
+                    if (original is not None and replacement is not None and self.valid_archive_relink_path(row[12])
+                            and original.fingerprint.sha256 == replacement.fingerprint.sha256
+                            and original.fingerprint.size == replacement.fingerprint.size):
+                        relink = (row[12], replacement)
+                    result.append(ArchiveLocation(ArchiveCandidate(*row[:5]), original, relink))
         return result
+
+    @staticmethod
+    def valid_archive_relink_path(path: str | None) -> bool:
+        return (isinstance(path, str) and "\0" not in path and Path(path).is_absolute()
+                and ".." not in Path(path).parts
+                and Path(path).suffix.casefold() not in {".part", ".ytdl", ".aria2"})
+
+    def save_archive_relink(self, candidate: ArchiveCandidate, path: str, baseline: ArchiveFileBaseline) -> bool:
+        """Record a caller-verified replacement without modifying the original completion."""
+        fp = baseline.fingerprint
+        values = (str(baseline.volume_id), fp.device, str(fp.inode), fp.size,
+                  fp.modified_ns, fp.changed_ns, fp.sha256)
+        if (not self.valid_archive_relink_path(path) or not isinstance(baseline.volume_id, UUID)
+                or self._decode_archive_baseline(values) is None):
+            return False
+        with self._lock, self._connection:
+            inserted = self._connection.execute(
+                """INSERT INTO archive_relinks_v1
+                       (attempt_id,path,volume_id,device,inode,size,modified_ns,changed_ns,sha256)
+                   SELECT c.attempt_id,?,?,?,?,?,?,?,?
+                   FROM archive_candidates_v1 c JOIN archive_file_baselines_v1 b USING (attempt_id)
+                   WHERE c.attempt_id=? AND c.media_identity=? AND c.job_id=? AND c.path=? AND c.completed_at=?
+                     AND b.size=? AND b.sha256=?
+                   ON CONFLICT(attempt_id) DO UPDATE SET path=excluded.path,volume_id=excluded.volume_id,
+                       device=excluded.device,inode=excluded.inode,size=excluded.size,
+                       modified_ns=excluded.modified_ns,changed_ns=excluded.changed_ns,sha256=excluded.sha256""",
+                (path, *values, candidate.attempt_id, candidate.media_identity, candidate.job_id,
+                 candidate.path, candidate.completed_at, fp.size, fp.sha256),
+            )
+        return inserted.rowcount == 1
 
     def archive_candidates(self, media_identities: Iterable[str]) -> list[ArchiveCandidate]:
         return [location.candidate for location in self.archive_locations(media_identities)]

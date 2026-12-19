@@ -659,6 +659,14 @@ Verified Copies**. Those copies use the exclusive fresh-destination path;
 offline, uncertain and already-queued items remain held. Native playlist
 admission and full-scale storage checks remain open.
 
+The fallback archive now stores a verified relink separately from the original
+completion. The background service reads only the explicitly chosen file and
+records a replacement only when its size and full digest match the original
+baseline. Subsequent batch review checks the replacement and, if necessary,
+the original under the same probe budget. An unplugged linked volume remains
+held unless another verified location exists. This service is not yet exposed
+in the fallback UI and does not connect the Swift journal to SQLite.
+
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The
 signed preview exercised real muted PCM playback and seeking, synthetic

@@ -1,12 +1,34 @@
-"""Read-only batch classification; call from an owned background task."""
+"""Archive admission and explicit relinking; call from an owned background task."""
 from collections.abc import Callable, Sequence, Set
 from pathlib import Path
 import time
 from uuid import UUID
 
-from .archive_file import check_file, macos_volume_at
+from .archive_file import capture_completion_baseline, check_file, macos_volume_at
 from .archive_policy import Admission, BatchEntry, FileEvidence, plan_batch
-from .database import Database
+from .database import ArchiveCandidate, ArchiveFileBaseline, Database
+
+
+def relink_archive_file(
+    database: Database, candidate: ArchiveCandidate, selected: Path, *,
+    volume_at: Callable[[Path], UUID | None] = macos_volume_at,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> FileEvidence:
+    """Verify one user-selected file off the UI thread; never copy or edit it."""
+    if cancelled() or not database.valid_archive_relink_path(str(selected)):
+        return FileEvidence.UNVERIFIED
+    original = database.archive_baseline(candidate)
+    if original is None:
+        return FileEvidence.UNVERIFIED
+    captured = capture_completion_baseline(selected, cancelled, volume_at=volume_at)
+    if captured is None or cancelled():
+        return FileEvidence.UNVERIFIED
+    baseline = ArchiveFileBaseline(*captured)
+    if (baseline.fingerprint.sha256 != original.fingerprint.sha256
+            or baseline.fingerprint.size != original.fingerprint.size):
+        return FileEvidence.CHANGED
+    return (FileEvidence.VERIFIED if database.save_archive_relink(candidate, str(selected), baseline)
+            else FileEvidence.UNVERIFIED)
 
 
 def check_archive_batch(
@@ -33,19 +55,25 @@ def check_archive_batch(
         volume = volume_at(path)
         return str(volume) if volume is not None else None
 
+    def probe(path: str, baseline: ArchiveFileBaseline | None) -> FileEvidence:
+        nonlocal probes
+        if baseline is None or probes >= maximum_probes or stop_probe():
+            return FileEvidence.UNVERIFIED
+        probes += 1
+        status, _ = check_file(Path(path), str(baseline.volume_id), volume_string, baseline.fingerprint,
+                               should_stop=stop_probe, maximum_bytes=64 * 1024 * 1024)
+        return FileEvidence.UNVERIFIED if stop_probe() else status
+
     for location in database.archive_locations(identities):
         if cancelled():
             return None
-        status = FileEvidence.UNVERIFIED
-        if location.baseline is not None and probes < maximum_probes and not stop_probe():
-            probes += 1
-            baseline = location.baseline
-            status, _ = check_file(Path(location.candidate.path), str(baseline.volume_id),
-                                   volume_string, baseline.fingerprint, should_stop=stop_probe,
-                                   maximum_bytes=64 * 1024 * 1024)
-            if stop_probe():
-                status = FileEvidence.UNVERIFIED
-        evidence.setdefault(location.candidate.media_identity, []).append(status)
+        statuses = evidence.setdefault(location.candidate.media_identity, [])
+        if location.relink is not None:
+            linked = probe(*location.relink)
+            statuses.append(linked)
+            if linked == FileEvidence.VERIFIED:
+                continue
+        statuses.append(probe(location.candidate.path, location.baseline))
     if cancelled():
         return None
     return plan_batch(entries, evidence, active)
