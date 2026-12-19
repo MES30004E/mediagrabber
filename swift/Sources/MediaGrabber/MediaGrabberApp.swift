@@ -126,13 +126,27 @@ private struct MainWorkspace: View {
 
     private enum Destination: Hashable { case download, library, history, convert }
 
+    private var conversionWorker: WorkerConfiguration? {
+        #if DEBUG
+        if let worker = NativeWindowSmoke.conversionWorker() { return worker }
+        #endif
+        return service?.configuration
+    }
+
+    private var showsConversion: Bool {
+        #if DEBUG
+        if NativeWindowSmoke.conversionFixture() != nil { return true }
+        #endif
+        return allowsTransfers
+    }
+
     var body: some View {
         NavigationView {
             List(selection: $destination) {
                 Label("Download", systemImage: "arrow.down.circle").tag(Destination.download)
                 Label("Library", systemImage: "play.rectangle").tag(Destination.library)
                 Label("History", systemImage: "clock").tag(Destination.history)
-                if allowsTransfers {
+                if showsConversion {
                     Label("Convert", systemImage: "arrow.triangle.2.circlepath").tag(Destination.convert)
                 }
             }
@@ -151,8 +165,8 @@ private struct MainWorkspace: View {
                 if destination == .history {
                     TransferHistoryWorkspace(journal: journal, library: library)
                 }
-                if allowsTransfers {
-                    ConversionWorkspace(worker: service?.configuration)
+                if showsConversion {
+                    ConversionWorkspace(worker: conversionWorker)
                         .opacity(destination == .convert ? 1 : 0)
                         .allowsHitTesting(destination == .convert)
                         .accessibilityHidden(destination != .convert)
@@ -168,6 +182,7 @@ private struct MainWorkspace: View {
                 case .download: destination = .download
                 case .library: destination = .library
                 case .history: destination = .history
+                case .convert: destination = .convert
                 }
             }
         }

@@ -793,8 +793,11 @@ conversion already published before cancellation is reported as completed.
 Input probing and output verification use bounded subprocesses and can delay
 cancellation until the current check returns. Hosted packaging checks now
 exercise the frozen worker's conversion command with a generated MPEG-4
-fixture and verify that it leaves the original intact; this does not yet test
-the actual Convert window with a human or qualify the converter for release.
+fixture and verify that it leaves the original intact. That same hosted run
+also exercises the native Swift conversion service inside the preview app,
+checks that AVKit can play and seek in the resulting MP4, and captures the
+Convert workspace at both sizes and appearances. This does not replace
+manual interaction or qualify the converter for release.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

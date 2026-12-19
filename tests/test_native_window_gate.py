@@ -85,7 +85,7 @@ def test_smoke_refuses_symlink_or_nonempty_state_without_changing_it(tmp_path):
 
 @pytest.mark.parametrize(("problem", "message"), [
     (None, None),
-    ("missing", "exactly twelve"),
+    ("missing", "exactly 12"),
     ("same appearance", "Light and Dark captures are identical"),
     ("same workspace", "workspace captures are not distinct"),
     ("small", "capture too small"),

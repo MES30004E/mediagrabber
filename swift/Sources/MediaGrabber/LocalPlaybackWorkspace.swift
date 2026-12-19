@@ -53,7 +53,7 @@ enum LocalPlayback {
     /// Used by the isolated app smoke, not by ordinary playback.
     #if DEBUG
     @MainActor
-    static func verifyMutedPlayback(_ asset: AVURLAsset) async throws {
+    static func verifyMutedPlayback(_ asset: AVURLAsset, seekTarget: Double = 0.5) async throws {
         let item = AVPlayerItem(asset: asset)
         let player = AVPlayer(playerItem: item)
         player.isMuted = true
@@ -74,7 +74,7 @@ enum LocalPlayback {
         guard item.status == .readyToPlay, player.currentTime().seconds >= 0.05 else {
             throw Failure.unsupported
         }
-        let target = CMTime(seconds: 0.5, preferredTimescale: 600)
+        let target = CMTime(seconds: seekTarget, preferredTimescale: 600)
         let finished: Bool = await withCheckedContinuation { continuation in
             player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) {
                 continuation.resume(returning: $0)

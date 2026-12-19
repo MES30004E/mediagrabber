@@ -4,10 +4,10 @@ import Darwin
 import MorganBackendClient
 
 /// Hosted debug-only verification of the actual application's own window.
-/// Never captures the desktop. The bundled worker only receives lifecycle IPC.
+/// Never captures the desktop or reads user state.
 @MainActor
 enum NativeWindowSmoke {
-    enum Screen: String, CaseIterable { case download, library, history }
+    enum Screen: String { case download, library, history, convert }
     private static var started = false
 
     static func fixtureDirectory() -> URL? {
@@ -19,6 +19,18 @@ enum NativeWindowSmoke {
 
     static func fixtureURL() -> URL? {
         fixtureDirectory()?.appendingPathComponent("Synthetic Library Fixture.wav")
+    }
+
+    static func conversionFixture() -> URL? {
+        guard let url = fixtureDirectory()?.appendingPathComponent("Synthetic Conversion Input.mkv"),
+              (try? LocalPlayback.checkReadableFile(at: url)) != nil else { return nil }
+        return url
+    }
+
+    static func conversionWorker() -> WorkerConfiguration? {
+        guard conversionFixture() != nil, let state = fixtureDirectory() else { return nil }
+        return BundledWorker.configuration(auxiliaryDirectory: Bundle.main.executableURL?.deletingLastPathComponent(),
+                                           state: state)
     }
 
     static func runIfRequested(
@@ -53,6 +65,21 @@ enum NativeWindowSmoke {
             guard imported == .added([output]),
                   library.catalog.entries.contains(where: { $0.url == output }) else { throw Failure.library }
             print("NATIVE_LIBRARY verified History output imported without copying")
+            var screens: [Screen] = [.download, .library, .history]
+            if let source = conversionFixture() {
+                guard let worker = conversionWorker() else { throw Failure.worker }
+                do {
+                    let original = try Data(contentsOf: source)
+                    let output = try await NativeLocalConversion.convert(source, in: state, worker: worker)
+                    guard try Data(contentsOf: source) == original else { throw Failure.conversion }
+                    let asset = try await LocalPlayback.asset(at: output)
+                    try await LocalPlayback.verifyMutedPlayback(asset, seekTarget: 0.2)
+                    screens.append(.convert)
+                    print("NATIVE_CONVERSION Swift service published a playable MP4")
+                } catch {
+                    throw Failure.conversion
+                }
+            }
             for (appearanceName, label) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
                 guard let appearance = NSAppearance(named: appearanceName) else { throw Failure.appearance }
                 // SwiftUI may propagate an explicit hosting-view appearance
@@ -60,7 +87,7 @@ enum NativeWindowSmoke {
                 // as well as the window, without changing macOS preferences.
                 NSApplication.shared.appearance = appearance
                 window.appearance = appearance
-                for screen in Screen.allCases {
+                for screen in screens {
                     show(screen)
                     for (width, height) in [(900, 650), (1180, 820)] {
                         window.setContentSize(NSSize(width: width, height: height))
@@ -151,6 +178,6 @@ enum NativeWindowSmoke {
         throw Failure.window
     }
 
-    private enum Failure: String, Error { case window, geometry, appearance, image, worker, library, history }
+    private enum Failure: String, Error { case window, geometry, appearance, image, worker, library, history, conversion }
 }
 #endif

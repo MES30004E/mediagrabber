@@ -27,19 +27,20 @@ THEMES = ("light", "dark")
 SIZES = ("900x650", "1180x820")
 
 
-def verify_captures(output: Path) -> None:
-    expected = {f"{screen}-{theme}-{size}.png" for screen in SCREENS for theme in THEMES for size in SIZES}
+def verify_captures(output: Path, *, media_tools: bool = False) -> None:
+    screens = (*SCREENS, "convert") if media_tools else SCREENS
+    expected = {f"{screen}-{theme}-{size}.png" for screen in screens for theme in THEMES for size in SIZES}
     if {path.name for path in output.iterdir()} != expected:
-        raise ValueError("Expected exactly twelve native window captures")
+        raise ValueError(f"Expected exactly {len(expected)} native window captures")
     for name in sorted(expected):
         width, height = check_capture(output / name)
         print(f"Verified {name}: {width}×{height} pixels")
     for size in SIZES:
-        for screen in SCREENS:
+        for screen in screens:
             if (output / f"{screen}-light-{size}.png").read_bytes() == (output / f"{screen}-dark-{size}.png").read_bytes():
                 raise ValueError(f"{screen} {size}: Light and Dark captures are identical")
         for theme in THEMES:
-            if len({(output / f"{screen}-{theme}-{size}.png").read_bytes() for screen in SCREENS}) != len(SCREENS):
+            if len({(output / f"{screen}-{theme}-{size}.png").read_bytes() for screen in screens}) != len(screens):
                 raise ValueError(f"{theme} {size}: native workspace captures are not distinct")
 
 
@@ -52,7 +53,7 @@ def main(executable: str, *, media_tools: bool = False) -> None:
     if media_tools:
         verify_media_tools(Path(executable).parent, Path(env["MEDIAGRABBER_SMOKE_STATE"]))
     subprocess.run([executable, "--native-window-smoke"], env=env, check=True, timeout=60)
-    verify_captures(output)
+    verify_captures(output, media_tools=media_tools)
 
 
 def prepare_library_fixture(state: Path) -> None:
