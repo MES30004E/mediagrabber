@@ -190,6 +190,7 @@ private struct PreviewWorkspace: View {
     @State private var batchReview: ReviewedTransfer.ConfirmedBatch?
     @State private var batchReviewStatus: String?
     @State private var batchReviewTask: Task<Void, Never>?
+    @State private var preferences = TransferPreferences()
     @FocusState private var inputFocused: Bool
 
     private struct TransferIntent: Sendable {
@@ -198,6 +199,7 @@ private struct PreviewWorkspace: View {
         let parent: URL
         var force = false
         var batch: ReviewedTransfer.ConfirmedBatch? = nil
+        var preferences = TransferPreferences()
         var selection: Set<UUID> { batch.map { Set($0.sources) } ?? [source] }
     }
 
@@ -293,6 +295,18 @@ private struct PreviewWorkspace: View {
                     }
                     .disabled(transferring)
                     if review != nil {
+                        DisclosureGroup("Download Options") {
+                            HStack {
+                                Picker("Output", selection: $preferences.output) {
+                                    ForEach(TransferPreferences.Output.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                                }
+                                Picker("Quality", selection: $preferences.quality) {
+                                    ForEach(TransferPreferences.Quality.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                                }
+                                .disabled(preferences.isAudio)
+                            }
+                        }
+                        .disabled(transferring)
                         if preview.selected.count > 1 {
                             Button("Check Selected Downloads") { checkSelectedDownloads() }
                                 .disabled(transferring || batchReviewTask != nil)
@@ -308,6 +322,7 @@ private struct PreviewWorkspace: View {
                             Button("Force Re-download…") {
                                 var intent = candidate
                                 intent.force = true
+                                intent.preferences = preferences
                                 proposed = intent
                                 confirming = true
                             }
@@ -332,9 +347,10 @@ private struct PreviewWorkspace: View {
                 if selected.count > 1 {
                     guard let batchReview, batchReview.review.readyCount > 0,
                           Set(batchReview.sources) == selected else { return }
-                    proposed = TransferIntent(source: id, name: "\(selected.count) selected items", parent: parent, batch: batchReview)
+                    proposed = TransferIntent(source: id, name: "\(selected.count) selected items", parent: parent, batch: batchReview,
+                                              preferences: preferences)
                 } else {
-                    proposed = TransferIntent(source: id, name: item.title, parent: parent)
+                    proposed = TransferIntent(source: id, name: item.title, parent: parent, preferences: preferences)
                 }
                 confirming = true
             case .failure: status = "The download folder couldn’t be opened."
@@ -353,9 +369,9 @@ private struct PreviewWorkspace: View {
             Button("Cancel", role: .cancel) { proposed = nil }
         } message: { intent in
             if let batch = intent.batch {
-                Text("\(batch.review.summary)\nEligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
+                Text("\(batch.review.summary)\nFormat: \(intent.preferences.summary). Eligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
             } else {
-                Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path).")
+                Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path). Format: \(intent.preferences.summary).")
             }
         }
         .onAppear { inputFocused = true }
@@ -430,7 +446,7 @@ private struct PreviewWorkspace: View {
                                 review?.finish()
                                 review = nil
                                 let result = try await ReviewedTransfer.batch(selection: preview, preview: value,
-                                    owner: owner, parent: intent.parent, journal: journal, confirmed: batch,
+                                    owner: owner, parent: intent.parent, journal: journal, confirmed: batch, preferences: intent.preferences,
                                     itemStarted: { index, count, stop in
                                         stopControl = stop
                                         transferProgress = nil
@@ -443,7 +459,7 @@ private struct PreviewWorkspace: View {
                             do {
                                 let result = try await ReviewedTransfer.one(
                                     selection: preview, sourceID: intent.source, preview: value, owner: owner,
-                                    parent: intent.parent, journal: journal, force: intent.force, stop: stop,
+                                    parent: intent.parent, journal: journal, force: intent.force, preferences: intent.preferences, stop: stop,
                                     started: { admission in
                                         review?.finish()
                                         review = nil

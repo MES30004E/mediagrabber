@@ -41,7 +41,7 @@ enum ReviewedTransfer {
     /// reservation, file checks and cancellation ownership as a single item.
     static func batch(
         selection: PreviewState, preview: ReviewedPreview, owner: BackendClient,
-        parent: URL, journal: TransferJournal, confirmed: ConfirmedBatch,
+        parent: URL, journal: TransferJournal, confirmed: ConfirmedBatch, preferences: TransferPreferences = .init(),
         itemStarted: @escaping @MainActor @Sendable (Int, Int, TransferStop) -> Void = { _, _, _ in },
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void = { _ in }
     ) async throws -> BatchResult {
@@ -68,7 +68,7 @@ enum ReviewedTransfer {
                 }
                 let stop = TransferStop(owner: owner)
                 let output = try await transfer(row.item, preview: preview, owner: owner, parent: parent,
-                    journal: journal, force: false, stop: stop, timeoutNanoseconds: 300_000_000_000,
+                    journal: journal, force: false, preferences: preferences, stop: stop, timeoutNanoseconds: 300_000_000_000,
                     started: { _ in itemStarted(index + 1, rows.count, stop) }, progress: progress)
                 result.completed += 1
                 if !output.warnings.isEmpty { result.warnings += 1 }
@@ -92,7 +92,7 @@ enum ReviewedTransfer {
 
     static func one(
         selection: PreviewState, sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
-        parent: URL, journal: TransferJournal, force: Bool = false,
+        parent: URL, journal: TransferJournal, force: Bool = false, preferences: TransferPreferences = .init(),
         stop: TransferStop? = nil,
         timeoutNanoseconds: UInt64 = 300_000_000_000,
         started: @escaping @MainActor @Sendable (TransferJournal.Admission) -> Void = { _ in },
@@ -103,13 +103,14 @@ enum ReviewedTransfer {
               selection.selected == [sourceID],
               let item = preview.state.item(withID: sourceID) else { throw BackendError.malformedFrame }
         return try await transfer(item, preview: preview, owner: owner, parent: parent, journal: journal,
-                                  force: force, stop: stop, timeoutNanoseconds: timeoutNanoseconds,
+                                  force: force, preferences: preferences, stop: stop, timeoutNanoseconds: timeoutNanoseconds,
                                   started: started, progress: progress)
     }
 
     private static func transfer(
         _ item: MorganBackendClient.MediaItem, preview: ReviewedPreview, owner: BackendClient,
-        parent: URL, journal: TransferJournal, force: Bool, stop: TransferStop?, timeoutNanoseconds: UInt64,
+        parent: URL, journal: TransferJournal, force: Bool, preferences: TransferPreferences,
+        stop: TransferStop?, timeoutNanoseconds: UInt64,
         started: @escaping @MainActor @Sendable (TransferJournal.Admission) -> Void,
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void
     ) async throws -> DownloadCompleted {
@@ -128,7 +129,7 @@ enum ReviewedTransfer {
             await started(admission)
             try Task.checkCancellation()
             let result = try await submit(sourceID: item.sourceID, preview: preview, owner: owner,
-                                    destination: destination,
+                                    destination: destination, preferences: preferences,
                                     stop: stop, timeoutNanoseconds: timeoutNanoseconds, progress: progress)
             await stop?.finish()
             try destination.validateOutputs(result.output.finalFiles)
@@ -154,12 +155,12 @@ enum ReviewedTransfer {
 
     private static func submit(
         sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
-        destination: TransferDestination,
+        destination: TransferDestination, preferences: TransferPreferences,
         stop: TransferStop?,
         timeoutNanoseconds: UInt64,
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void
     ) async throws -> (output: DownloadCompleted, attempt: UUID) {
-        var options = DownloadOptions(downloadDir: destination.directory.path)
+        var options = preferences.options(downloadDir: destination.directory.path)
         options.destinationDevice = destination.workerDevice
         options.destinationInode = destination.workerInode
         let transferOptions = options

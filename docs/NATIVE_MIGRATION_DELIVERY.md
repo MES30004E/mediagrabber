@@ -723,6 +723,10 @@ Transfer still uses the worker's cooperative cancellation path.
 The confirmed plan is bound to the exact preview request and ordered source
 selection. Dispatch cannot promote a held or skipped item from that plan;
 fresh checks can only hold additional items that were eligible at confirmation.
+Native reviewed transfers now expose collapsed Download Options for quality
+and common video/audio outputs. The confirmed value applies to each eligible
+item, while the existing worker owns format selection and the reserved folder.
+Subtitles, per-item overrides and option persistence are not included yet.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

@@ -9,6 +9,17 @@ final class PreviewTests: XCTestCase {
         try await checkReviewedBatch(failSecond: false)
     }
 
+    func testNativeFormatPreferencesKeepDefaultsAndIgnoreVideoQualityForAudio() {
+        let defaults = TransferPreferences().options(downloadDir: "/fixture")
+        XCTAssertNil(defaults.quality)
+        XCTAssertNil(defaults.container)
+        XCTAssertNil(defaults.audioFormat)
+        let audio = TransferPreferences(quality: .hd, output: .m4a).options(downloadDir: "/fixture")
+        XCTAssertEqual(audio.audioFormat, "M4A")
+        XCTAssertNil(audio.quality)
+        XCTAssertNil(audio.destinationInode)
+    }
+
     func testReviewedBatchFailureRetainsCompletedCountAndPartialHistory() async throws {
         try await checkReviewedBatch(failSecond: true)
     }
@@ -61,6 +72,7 @@ final class PreviewTests: XCTestCase {
         environment["PYTHONPATH"] = root.appendingPathComponent("src").path
         environment["MEDIAGRABBER_FIXTURE_BATCH"] = "1"
         environment["MEDIAGRABBER_FIXTURE_BATCH_FAILURE"] = failSecond ? "1" : "0"
+        environment["MEDIAGRABBER_FIXTURE_FORMAT"] = "mkv720"
         let service = PreviewService(configuration: WorkerConfiguration(
             executable: URL(fileURLWithPath: python),
             arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
@@ -75,7 +87,8 @@ final class PreviewTests: XCTestCase {
                 }
                 return try await ReviewedTransfer.batch(selection: preview.state, preview: preview, owner: owner,
                     parent: output, journal: journal,
-                    confirmed: .init(request: preview.requestID, sources: rows.map(\.id), review: review))
+                    confirmed: .init(request: preview.requestID, sources: rows.map(\.id), review: review),
+                    preferences: .init(quality: .compact, output: .mkv))
             }
             XCTAssertFalse(failSecond)
             XCTAssertEqual(result, .init(completed: holdSecond ? 1 : 2, held: holdSecond ? 1 : 0, repeated: 1))
