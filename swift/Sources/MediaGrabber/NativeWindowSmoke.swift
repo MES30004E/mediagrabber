@@ -18,22 +18,28 @@ enum NativeWindowSmoke {
             let destination = URL(fileURLWithPath: output, isDirectory: true)
             for (appearanceName, label) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
                 guard let appearance = NSAppearance(named: appearanceName) else { throw Failure.appearance }
+                // SwiftUI may propagate an explicit hosting-view appearance
+                // from the application. Change the debug process's appearance
+                // as well as the window, without changing macOS preferences.
+                NSApplication.shared.appearance = appearance
                 window.appearance = appearance
                 for (width, height) in [(900, 650), (1180, 820)] {
                     window.setContentSize(NSSize(width: width, height: height))
-                    try await Task.sleep(nanoseconds: 350_000_000)
-                    guard window.isVisible, let view = window.contentView else { throw Failure.window }
+                    let view = try await settledContent(of: window, matching: appearanceName)
                     view.layoutSubtreeIfNeeded()
                     view.displayIfNeeded()
                     let bounds = view.bounds
-                    guard bounds.width >= 850, bounds.height >= 550,
-                          view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearanceName,
-                          let bitmap = view.bitmapImageRepForCachingDisplay(in: bounds) else {
+                    let filename = "\(label)-\(width)x\(height).png"
+                    let actual = "\(Int(bounds.width))x\(Int(bounds.height))"
+                    print("NATIVE_LAYOUT \(filename) actual=\(actual) appearance=\(view.effectiveAppearance.name.rawValue)")
+                    guard bounds.width >= 850, bounds.height >= 550 else {
                         throw Failure.geometry
+                    }
+                    guard let bitmap = view.bitmapImageRepForCachingDisplay(in: bounds) else {
+                        throw Failure.image
                     }
                     view.cacheDisplay(in: bounds, to: bitmap)
                     guard let png = bitmap.representation(using: .png, properties: [:]) else { throw Failure.image }
-                    let filename = "\(label)-\(width)x\(height).png"
                     try png.write(to: destination.appendingPathComponent(filename), options: .atomic)
                     print("NATIVE_WINDOW \(filename) actual=\(Int(bounds.width))x\(Int(bounds.height)) pixels=\(bitmap.pixelsWide)x\(bitmap.pixelsHigh)")
                 }
@@ -45,6 +51,17 @@ enum NativeWindowSmoke {
             fputs("MediaGrabber native window smoke failed: \((error as? Failure)?.rawValue ?? "output")\n", stderr)
             exit(EXIT_FAILURE)
         }
+    }
+
+    private static func settledContent(of window: NSWindow, matching appearance: NSAppearance.Name) async throws -> NSView {
+        for _ in 0..<12 {
+            try await Task.sleep(nanoseconds: 150_000_000)
+            guard window.isVisible, let view = window.contentView else { throw Failure.window }
+            if view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearance { return view }
+        }
+        let view = window.contentView?.effectiveAppearance.name.rawValue ?? "none"
+        print("NATIVE_APPEARANCE expected=\(appearance.rawValue) window=\(window.effectiveAppearance.name.rawValue) content=\(view)")
+        throw Failure.appearance
     }
 
     private static func visibleWindow() async throws -> NSWindow {

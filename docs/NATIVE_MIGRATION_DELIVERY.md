@@ -162,3 +162,11 @@ Library tears down this playback session. No catalog, thumbnail index, history
 import or relink wiring is implied. The new local-audio fixture tests asset
 loading, not rendered playback; hosted build, controls, alternate tracks and
 actual video/audio playback still require verification.
+
+Hosted run [50500800504](https://github.com/MES30004E/mediagrabber/actions/runs/50500800504)
+on `9002498` built Swift and passed all 31 tests, including the generated
+AVFoundation audio fixture. The native launch gate captured both Light frames
+but failed with a combined geometry/appearance/capture assertion before producing
+a Dark frame. The runner clamped the 1180×820 Light request to 1180×681. This is
+not visual qualification. Follow-up separates failure categories and tests
+debug-process appearance propagation without modifying system preferences.
