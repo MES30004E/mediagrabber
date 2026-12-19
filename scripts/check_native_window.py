@@ -24,7 +24,7 @@ def main(executable: str) -> None:
     if not output.is_absolute() or not output.is_dir() or any(output.iterdir()):
         raise ValueError("Expected a fresh absolute capture directory")
     env = {key: value for key, value in os.environ.items() if not key.startswith("MEDIAGRABBER_DEV_")}
-    subprocess.run([executable, "--native-window-smoke"], env=env, check=True, timeout=25)
+    subprocess.run([executable, "--native-window-smoke"], env=env, check=True, timeout=60)
     if {path.name for path in output.iterdir()} != expected:
         raise ValueError("Expected exactly four native window captures")
     for name in sorted(expected):

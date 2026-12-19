@@ -1,9 +1,10 @@
 #if DEBUG
 import AppKit
 import Darwin
+import MorganBackendClient
 
 /// Hosted debug-only verification of the actual application's own window.
-/// Never captures the desktop or launches a backend worker.
+/// Never captures the desktop. The bundled worker only receives lifecycle IPC.
 @MainActor
 enum NativeWindowSmoke {
     private static var started = false
@@ -16,6 +17,9 @@ enum NativeWindowSmoke {
         do {
             let window = try await visibleWindow()
             let destination = URL(fileURLWithPath: output, isDirectory: true)
+            guard let state = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_STATE"],
+                  state.hasPrefix("/") else { throw Failure.worker }
+            try await verifyBundledWorker(state: URL(fileURLWithPath: state, isDirectory: true))
             for (appearanceName, label) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
                 guard let appearance = NSAppearance(named: appearanceName) else { throw Failure.appearance }
                 // SwiftUI may propagate an explicit hosting-view appearance
@@ -53,6 +57,22 @@ enum NativeWindowSmoke {
         }
     }
 
+    private static func verifyBundledWorker(state: URL) async throws {
+        guard let configuration = BundledWorker.configuration(
+            auxiliaryDirectory: Bundle.main.executableURL?.deletingLastPathComponent(), state: state
+        ) else { throw Failure.worker }
+        let client = BackendClient()
+        do {
+            _ = try await client.start(configuration)
+            _ = try await client.send(.ping)
+            try await client.shutdown()
+            print("NATIVE_WORKER hello/ping/shutdown passed")
+        } catch {
+            await client.abort()
+            throw Failure.worker
+        }
+    }
+
     private static func settledContent(of window: NSWindow, matching appearance: NSAppearance.Name) async throws -> NSView {
         for _ in 0..<12 {
             try await Task.sleep(nanoseconds: 150_000_000)
@@ -74,6 +94,6 @@ enum NativeWindowSmoke {
         throw Failure.window
     }
 
-    private enum Failure: String, Error { case window, geometry, appearance, image }
+    private enum Failure: String, Error { case window, geometry, appearance, image, worker }
 }
 #endif

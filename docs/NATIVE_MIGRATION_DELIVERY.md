@@ -219,3 +219,11 @@ playable options from the open item are offered, with automatic selection and
 Off where the group permits it. A stale menu cannot change a replacement item.
 The generated PCM test checks that no subtitle menu is invented for plain audio;
 multi-track media selection and actual playback remain hosted/manual QA work.
+
+The next hosted native bundle gate also freezes a dedicated console Python
+worker inside the temporary app. Swift locates only that executable next to
+the app binary, with isolated state and no PATH-based executable discovery.
+Source-mode Python paths are debug-only. The bundle smoke requires the actual
+embedded worker to complete hello/ping/shutdown before testing captures; it
+does not try a live download. Provider/media binaries, native durable queue,
+and frozen extraction behavior are not qualified by this check.

@@ -18,15 +18,36 @@ struct MediaGrabberApp: App {
 
     var body: some Scene {
         WindowGroup("MediaGrabber") {
-            MainWorkspace(service: developmentService(), library: library)
+            MainWorkspace(service: previewService(), library: library)
                 #if DEBUG
                 .task { await NativeWindowSmoke.runIfRequested() }
                 #endif
         }
     }
 
-    // Explicit development paths only. A distributed app needs a separately
-    // qualified bundled-worker locator, not PATH search or environment discovery.
+    private func previewService() -> PreviewService? {
+        #if DEBUG
+        if CommandLine.arguments.contains("--native-window-smoke") { return nil }
+        #endif
+        if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
+           let configuration = BundledWorker.configuration(
+               auxiliaryDirectory: Bundle.main.executableURL?.deletingLastPathComponent(),
+               state: support.appendingPathComponent("MediaGrabber", isDirectory: true)
+           ),
+           let workingDirectory = configuration.workingDirectory,
+           (try? FileManager.default.createDirectory(at: workingDirectory,
+                                                     withIntermediateDirectories: true)) != nil {
+            return PreviewService(configuration: configuration)
+        }
+        #if DEBUG
+        return developmentService()
+        #else
+        return nil
+        #endif
+    }
+
+    #if DEBUG
+    // Explicit source-mode fallback for development only.
     private func developmentService() -> PreviewService? {
         let env = ProcessInfo.processInfo.environment
         guard let python = env["MEDIAGRABBER_DEV_PYTHON"], python.hasPrefix("/"),
@@ -45,6 +66,7 @@ struct MediaGrabberApp: App {
             workingDirectory: repository, environment: workerEnvironment
         ))
     }
+    #endif
 }
 
 private struct MainWorkspace: View {

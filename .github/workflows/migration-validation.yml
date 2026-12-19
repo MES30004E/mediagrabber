@@ -117,13 +117,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          export MEDIAGRABBER_SMOKE_OUTPUT
+          export MEDIAGRABBER_SMOKE_OUTPUT MEDIAGRABBER_SMOKE_STATE
           MEDIAGRABBER_SMOKE_OUTPUT=$(mktemp -d "$RUNNER_TEMP/mediagrabber-window.XXXXXX")
+          MEDIAGRABBER_SMOKE_STATE=$(mktemp -d "$RUNNER_TEMP/mediagrabber-worker-state.XXXXXX")
+          worker_stage=$(mktemp -d "$RUNNER_TEMP/mediagrabber-worker.XXXXXX")
           executable="$(swift build --show-bin-path)/MediaGrabber"
           bundle="$(python ../scripts/stage_native_preview.py "$executable" ../resources/AppIcon.icns "$RUNNER_TEMP")"
           cmp ../resources/AppIcon.icns "$bundle/Contents/Resources/AppIcon.icns"
+          python -m PyInstaller --noconfirm --clean --onefile --console --name MediaGrabberWorker \
+            --paths ../src --collect-all yt_dlp --distpath "$worker_stage/dist" \
+            --workpath "$worker_stage/work" --specpath "$worker_stage" ../backend_worker_launcher.py
+          install -m 755 "$worker_stage/dist/MediaGrabberWorker" "$bundle/Contents/MacOS/MediaGrabberWorker"
+          codesign --verify --strict "$bundle/Contents/MacOS/MediaGrabberWorker"
           codesign --force --sign - "$bundle"
-          codesign --verify --strict "$bundle"
+          codesign --verify --deep --strict "$bundle"
           python ../scripts/check_native_window.py "$bundle/Contents/MacOS/MediaGrabber"
 
   packaged-companion:

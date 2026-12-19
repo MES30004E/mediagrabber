@@ -20,7 +20,7 @@ def test_native_gate_requires_four_distinct_sized_captures(tmp_path, monkeypatch
     def launch(args, *, env, check, timeout):
         assert args == ["/fixture/MediaGrabber", "--native-window-smoke"]
         assert "MEDIAGRABBER_DEV_PYTHON" not in env
-        assert check and timeout == 25
+        assert check and timeout == 60
         for theme in ("light", "dark"):
             for width, height in ((900, 650), (1180, 820)):
                 marker = b"L" if theme == "light" or problem == "same appearance" else b"D"
