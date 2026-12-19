@@ -3,6 +3,25 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testLargeHistorySearchMatchesExistingFilterAndHonorsCancellation() async throws {
+        let records: [TransferJournal.Record] = (0..<5_000).map { index in
+            .init(id: UUID(), directory: "/fixture/\(index)", started: .distantPast,
+                  state: index.isMultiple(of: 2) ? .completed : .interrupted, files: [],
+                  reviewedTitle: index.isMultiple(of: 10) ? "Selected recording" : "Another item")
+        }
+        let matched = try TransferJournal.Record.search(records, query: " recording ", state: .completed)
+        XCTAssertEqual(matched.count, 500)
+        XCTAssertEqual(matched, TransferJournal.Record.matching(records, query: "recording", state: .completed))
+        let stopped = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try TransferJournal.Record.search(records, query: "recording")
+        }
+        do {
+            _ = try await stopped.value
+            XCTFail("Cancelled History search must not publish results")
+        } catch is CancellationError {}
+    }
+
     func testStartingNewBatchPreservesAbandonedReceiptAsPreviousWithoutReplay() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

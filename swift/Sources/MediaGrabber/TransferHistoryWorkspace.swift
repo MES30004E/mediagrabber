@@ -5,6 +5,7 @@ struct TransferHistoryWorkspace: View {
     let journal: TransferJournal?
     @ObservedObject var library: LibraryStore
     @State private var records: [TransferJournal.Record] = []
+    @State private var results: [TransferJournal.Record] = []
     @State private var sharedEntries: [UUID: SharedArchiveReader.HistoryEntry] = [:]
     @State private var sharedHistoryLimited = false
     @State private var sharedHistoryUnavailable = false
@@ -24,6 +25,7 @@ struct TransferHistoryWorkspace: View {
     @State private var importing = false
     @State private var fileCheck: FileCheck?
     @State private var fileWork: Task<Void, Never>?
+    @State private var searchWork: Task<Void, Never>?
 
     private enum Status { case loading, ready, failed }
     private enum Filter: String, CaseIterable {
@@ -45,7 +47,6 @@ struct TransferHistoryWorkspace: View {
     }
 
     var body: some View {
-        let results = TransferJournal.Record.matching(records, query: query, state: filter.state)
         let selected = results.first { $0.id == selection }
         let selectedShared = selected.flatMap { sharedEntries[$0.id] }
         VStack(alignment: .leading, spacing: 12) {
@@ -153,7 +154,9 @@ struct TransferHistoryWorkspace: View {
         }
         .padding(16)
         .task { await refresh() }
-        .onDisappear { fileWork?.cancel() }
+        .onChange(of: query) { _ in updateResults() }
+        .onChange(of: filter) { _ in updateResults() }
+        .onDisappear { fileWork?.cancel(); searchWork?.cancel() }
         .fileImporter(isPresented: $pickingRelink, allowedContentTypes: [.data]) { result in
             guard let journal, let id = relinkTarget, !relinking else { return }
             let shared = sharedRelinkTarget
@@ -267,6 +270,38 @@ struct TransferHistoryWorkspace: View {
     }
 
     @MainActor
+    private func updateResults() {
+        searchWork?.cancel()
+        let snapshot = records
+        let term = query
+        let state = filter.state
+        if term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && state == nil {
+            results = snapshot
+            searchWork = nil
+            return
+        }
+        searchWork = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: 120_000_000)
+                let task = Task.detached(priority: .userInitiated) {
+                    try TransferJournal.Record.search(snapshot, query: term, state: state)
+                }
+                let matched = try await withTaskCancellationHandler {
+                    try await task.value
+                } onCancel: {
+                    task.cancel()
+                }
+                try Task.checkCancellation()
+                guard query == term, filter.state == state else { return }
+                results = matched
+                searchWork = nil
+            } catch {
+                // A newer query or a closed History view supersedes this search.
+            }
+        }
+    }
+
+    @MainActor
     private func refresh() async {
         status = .loading
         fileCheck = nil
@@ -295,6 +330,7 @@ struct TransferHistoryWorkspace: View {
             let merged = Self.merge(native, with: shared.entries)
             sharedEntries = merged.sharedEntries
             records = merged.records
+            updateResults()
             sharedHistoryLimited = shared.limited
             unreadableCount = snapshot?.unreadableCount ?? 0
             status = .ready

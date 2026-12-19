@@ -51,14 +51,23 @@ actor TransferJournal {
 
         static func matching(_ records: [Self], query: String, state: State? = nil) -> [Self] {
             let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            return records.filter {
-                (state == nil || $0.state == state) &&
-                (term.isEmpty || $0.statusLabel.localizedStandardContains(term) ||
-                 $0.itemLabel.localizedStandardContains(term) ||
-                 $0.directory.localizedStandardContains(term) ||
-                 $0.files.contains { $0.localizedStandardContains(term) } ||
-                 $0.relink?.file.path.localizedStandardContains(term) == true)
+            return records.filter { $0.matches(term: term, state: state) }
+        }
+
+        static func search(_ records: [Self], query: String, state: State? = nil) throws -> [Self] {
+            let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            return try records.filter {
+                try Task.checkCancellation()
+                return $0.matches(term: term, state: state)
             }
+        }
+
+        private func matches(term: String, state: State?) -> Bool {
+            (state == nil || self.state == state) &&
+                (term.isEmpty || statusLabel.localizedStandardContains(term) ||
+                 itemLabel.localizedStandardContains(term) || directory.localizedStandardContains(term) ||
+                 files.contains { $0.localizedStandardContains(term) } ||
+                 relink?.file.path.localizedStandardContains(term) == true)
         }
     }
 
