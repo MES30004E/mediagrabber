@@ -104,6 +104,25 @@ def test_options_adapter_has_explicit_types_and_allowlist():
             options_from_payload(invalid)
 
 
+@pytest.mark.parametrize("identity", [
+    {"destination_device": 1}, {"destination_inode": 2},
+    {"destination_device": True, "destination_inode": 2},
+    {"destination_device": 1, "destination_inode": -2},
+    {"destination_device": 1, "destination_inode": 2**64},
+    {"destination_device": "1", "destination_inode": 2},
+])
+def test_native_destination_identity_is_an_unsigned_integer_pair(identity):
+    with pytest.raises(ProtocolError):
+        options_from_payload(identity)
+
+
+def test_native_destination_identity_preserves_large_inodes_and_legacy_omission():
+    options = options_from_payload({"destination_device": 8, "destination_inode": 2**64 - 1})
+    assert (options.destination_device, options.destination_inode) == (8, 2**64 - 1)
+    legacy = options_from_payload({})
+    assert legacy.destination_device is None and legacy.destination_inode is None
+
+
 def test_progress_adapter_expresses_unknown_totals_and_stage():
     job = DownloadJob(MediaItem('url', 'Title'), DownloadOptions())
     job.downloaded_bytes = 32; job.postprocessing_stage = 'Starting transfer'
