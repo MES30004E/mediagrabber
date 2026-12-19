@@ -106,6 +106,7 @@ final class PreviewTests: XCTestCase {
             let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
                 XCTAssertEqual(preview.state.selected.count, 3)
                 let rows = preview.state.tableRows
+                let override = try XCTUnwrap(rows.last?.id)
                 let review = try ArchiveBatchReview.evaluate(rows.map { $0.item.mediaIdentity }, active: []) {
                     holdSecond && $0 == "v1:youtube:BBCDEFGHIJK" ? .needsVerification : .new
                 }
@@ -113,7 +114,8 @@ final class PreviewTests: XCTestCase {
                     parent: output, journal: journal,
                     confirmed: .init(request: preview.requestID, sources: rows.map(\.id), review: review),
                     preferences: .init(quality: .compact, output: .mkv, subtitles: .sidecar,
-                                       subtitleSource: .automatic, subtitleLanguage: "zh-Hant"))
+                                       subtitleSource: .automatic, subtitleLanguage: "zh-Hant"),
+                    overrides: [override: .init(output: .mp3)])
             }
             XCTAssertFalse(failSecond)
             XCTAssertEqual(result, .init(completed: holdSecond ? 1 : 2, held: holdSecond ? 1 : 0, repeated: 1))

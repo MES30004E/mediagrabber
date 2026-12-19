@@ -731,7 +731,10 @@ combined sourcing, with separate-file or embedded video output. Audio outputs
 can request separate files but not embedding. Availability is determined by the
 existing worker at transfer time. Native format and validated subtitle choices
 are saved in a separate versioned preference key and can be reset. Destination,
-URLs, cookies and worker state are not stored there. Per-item overrides remain open.
+URLs, cookies and worker state are not stored there. In a reviewed preview,
+select one item to override its format, quality, or subtitle request, then
+select the batch as usual. Overrides apply only to the confirmed source IDs
+and are discarded on the next analysis; they are not yet durable queue settings.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

@@ -42,6 +42,7 @@ enum ReviewedTransfer {
     static func batch(
         selection: PreviewState, preview: ReviewedPreview, owner: BackendClient,
         parent: URL, journal: TransferJournal, confirmed: ConfirmedBatch, preferences: TransferPreferences = .init(),
+        overrides: [UUID: TransferPreferences] = [:],
         itemStarted: @escaping @MainActor @Sendable (Int, Int, TransferStop) -> Void = { _, _, _ in },
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void = { _ in }
     ) async throws -> BatchResult {
@@ -50,7 +51,9 @@ enum ReviewedTransfer {
               selected.count > 1 else { throw BackendError.malformedFrame }
         let rows = preview.state.tableRows.filter { selected.contains($0.id) }
         guard rows.count == selected.count, confirmed.request == preview.requestID,
-              confirmed.sources == rows.map(\.id), confirmed.review.decisions.count == rows.count else {
+              confirmed.sources == rows.map(\.id), confirmed.review.decisions.count == rows.count,
+              Set(overrides.keys).isSubset(of: selected), preferences.subtitlesAreValid,
+              overrides.values.allSatisfy(\.subtitlesAreValid) else {
             throw BackendError.malformedFrame
         }
         var result = BatchResult()
@@ -68,7 +71,8 @@ enum ReviewedTransfer {
                 }
                 let stop = TransferStop(owner: owner)
                 let output = try await transfer(row.item, preview: preview, owner: owner, parent: parent,
-                    journal: journal, force: false, preferences: preferences, stop: stop, timeoutNanoseconds: 300_000_000_000,
+                    journal: journal, force: false, preferences: overrides[row.id] ?? preferences,
+                    stop: stop, timeoutNanoseconds: 300_000_000_000,
                     started: { _ in itemStarted(index + 1, rows.count, stop) }, progress: progress)
                 result.completed += 1
                 if !output.warnings.isEmpty { result.warnings += 1 }

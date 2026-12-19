@@ -193,6 +193,10 @@ private struct PreviewWorkspace: View {
     @State private var preferences = TransferPreferences()
     @AppStorage("NativeDownloadPreferences-v1") private var savedPreferences = Data()
     @State private var loadedPreferences = false
+    @State private var preferencesBySource: [UUID: TransferPreferences] = [:]
+    @State private var editingOverride = false
+    @State private var overrideTarget: UUID?
+    @State private var overrideDraft = TransferPreferences()
     @FocusState private var inputFocused: Bool
 
     private struct TransferIntent: Sendable {
@@ -202,6 +206,7 @@ private struct PreviewWorkspace: View {
         var force = false
         var batch: ReviewedTransfer.ConfirmedBatch? = nil
         var preferences = TransferPreferences()
+        var overrides: [UUID: TransferPreferences] = [:]
         var selection: Set<UUID> { batch.map { Set($0.sources) } ?? [source] }
     }
 
@@ -298,41 +303,22 @@ private struct PreviewWorkspace: View {
                     .disabled(transferring)
                     if review != nil {
                         DisclosureGroup("Download Options") {
+                            TransferPreferenceControls(preferences: $preferences)
                             HStack {
-                                Picker("Output", selection: $preferences.output) {
-                                    ForEach(TransferPreferences.Output.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                                }
-                                Picker("Quality", selection: $preferences.quality) {
-                                    ForEach(TransferPreferences.Quality.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                                }
-                                .disabled(preferences.isAudio)
-                            }
-                            HStack {
-                                Picker("Subtitles", selection: $preferences.subtitles) {
-                                    ForEach(TransferPreferences.SubtitleMode.allCases, id: \.self) {
-                                        Text($0.rawValue).tag($0).disabled(preferences.isAudio && $0 == .embed)
+                                Button("Reset Download Options") { preferences = .init() }
+                                if preview.selected.count == 1, let id = preview.selected.first {
+                                    Button("Options for Selected Item…") {
+                                        overrideTarget = id
+                                        overrideDraft = preferencesBySource[id] ?? preferences
+                                        editingOverride = true
+                                    }
+                                    if let specific = preferencesBySource[id] {
+                                        Text("Item override: \(specific.summary)").foregroundColor(.secondary)
                                     }
                                 }
-                                if preferences.subtitles != .off {
-                                    Picker("Source", selection: $preferences.subtitleSource) {
-                                        ForEach(TransferPreferences.SubtitleSource.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                                    }
-                                    TextField("Language code", text: $preferences.subtitleLanguage)
-                                        .accessibilityLabel("Subtitle language code")
-                                        .frame(width: 105)
-                                }
                             }
-                            if preferences.subtitles != .off {
-                                Text(preferences.subtitlesAreValid ? "Availability is checked by the download worker." :
-                                    "Enter a language code such as en or zh-Hant. Audio outputs can use separate subtitle files only.")
-                                    .foregroundColor(.secondary)
-                            }
-                            Button("Reset Download Options") { preferences = .init() }
                         }
                         .disabled(transferring)
-                        .onChange(of: preferences.output) { _ in
-                            if preferences.isAudio && preferences.subtitles == .embed { preferences.subtitles = .sidecar }
-                        }
                         if preview.selected.count > 1 {
                             Button("Check Selected Downloads") { checkSelectedDownloads() }
                                 .disabled(transferring || batchReviewTask != nil)
@@ -348,7 +334,7 @@ private struct PreviewWorkspace: View {
                             Button("Force Re-download…") {
                                 var intent = candidate
                                 intent.force = true
-                                intent.preferences = preferences
+                                intent.preferences = preferencesBySource[candidate.source] ?? preferences
                                 proposed = intent
                                 confirming = true
                             }
@@ -373,10 +359,11 @@ private struct PreviewWorkspace: View {
                 if selected.count > 1 {
                     guard let batchReview, batchReview.review.readyCount > 0,
                           Set(batchReview.sources) == selected else { return }
+                    let overrides = preferencesBySource.filter { selected.contains($0.key) }
                     proposed = TransferIntent(source: id, name: "\(selected.count) selected items", parent: parent, batch: batchReview,
-                                              preferences: preferences)
+                                              preferences: preferences, overrides: overrides)
                 } else {
-                    proposed = TransferIntent(source: id, name: item.title, parent: parent, preferences: preferences)
+                    proposed = TransferIntent(source: id, name: item.title, parent: parent, preferences: preferencesBySource[id] ?? preferences)
                 }
                 confirming = true
             case .failure: status = "The download folder couldn’t be opened."
@@ -395,7 +382,7 @@ private struct PreviewWorkspace: View {
             Button("Cancel", role: .cancel) { proposed = nil }
         } message: { intent in
             if let batch = intent.batch {
-                Text("\(batch.review.summary)\nFormat: \(intent.preferences.summary). Eligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
+                Text("\(batch.review.summary)\nDefault: \(intent.preferences.summary). Item overrides: \(intent.overrides.count). Eligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
             } else {
                 Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path). Format: \(intent.preferences.summary).")
             }
@@ -413,7 +400,35 @@ private struct PreviewWorkspace: View {
         }
         .onChange(of: input) { updateInputs($0) }
         .onChange(of: previewQuery) { _ in updatePreviewFilter() }
-        .onChange(of: preview.completedRequestID) { _ in updatePreviewFilter() }
+        .onChange(of: preview.completedRequestID) { _ in
+            preferencesBySource.removeAll()
+            editingOverride = false
+            overrideTarget = nil
+            updatePreviewFilter()
+        }
+        .sheet(isPresented: $editingOverride) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Options for Selected Item").font(.headline)
+                if let id = overrideTarget, let item = preview.item(withID: id) { Text(item.title).lineLimit(2) }
+                TransferPreferenceControls(preferences: $overrideDraft)
+                HStack {
+                    Button("Use Batch Defaults") {
+                        if let id = overrideTarget { preferencesBySource.removeValue(forKey: id) }
+                        editingOverride = false
+                    }
+                    Spacer()
+                    Button("Cancel") { editingOverride = false }.keyboardShortcut(.cancelAction)
+                    Button("Apply to Item") {
+                        if let id = overrideTarget, preview.item(withID: id) != nil { preferencesBySource[id] = overrideDraft }
+                        editingOverride = false
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!overrideDraft.subtitlesAreValid)
+                }
+            }
+            .padding(20)
+            .frame(minWidth: 530)
+        }
         .onDisappear { work?.cancel(); clearBatchReview() }
     }
 
@@ -483,6 +498,7 @@ private struct PreviewWorkspace: View {
                                 review = nil
                                 let result = try await ReviewedTransfer.batch(selection: preview, preview: value,
                                     owner: owner, parent: intent.parent, journal: journal, confirmed: batch, preferences: intent.preferences,
+                                    overrides: intent.overrides,
                                     itemStarted: { index, count, stop in
                                         stopControl = stop
                                         transferProgress = nil
