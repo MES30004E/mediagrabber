@@ -12,8 +12,14 @@ class FixtureYDL:
     def __enter__(self): return self
     def __exit__(self, *_): pass
     def extract_info(self, target, download=False):
-        assert target == ':ytwatchlater'
         assert download is False
+        if target in {'https://example.test/playlist-5000', 'https://example.test/playlist-5001'}:
+            size = int(target.rsplit('-', 1)[1])
+            return {'title': 'Large synthetic playlist', 'entries': [
+                {'title': f'Playlist clip {i}', 'webpage_url': f'https://example.test/clip/{i}'}
+                for i in range(size)
+            ]}
+        assert target == ':ytwatchlater'
         if os.environ.get('MEDIAGRABBER_FIXTURE_ANALYSIS_PACING') == 'progress':
             time.sleep(0.85)
         elif os.environ.get('MEDIAGRABBER_FIXTURE_ANALYSIS_PACING') == 'stall':

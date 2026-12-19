@@ -152,6 +152,53 @@ def test_subprocess_fixture_uses_real_analysis_and_suppresses_library_noise():
         if proc.poll() is None: proc.kill(); proc.communicate()
 
 
+@pytest.mark.parametrize(('size', 'terminal'), [(5000, 'analysis.completed'), (5001, 'analysis.failed')])
+def test_large_playlist_fixture_drains_real_worker_jsonl(size, terminal):
+    proc = launch([str(ROOT / 'tests/backend_subprocess_fixture.py')])
+    try:
+        write(proc, command()); read(proc); ready = read(proc)
+        analysis = command('analysis.start', {'inputs': [f'https://example.test/playlist-{size}']}, ready['session_id'])
+        write(proc, analysis)
+        # Drain with one reader and a bounded deadline instead of spawning
+        # thousands of short-lived threads through read().
+        import concurrent.futures
+
+        def collect():
+            messages = []
+            for line in proc.stdout:
+                message = json.loads(line)
+                messages.append(message)
+                if message['type'] in {'analysis.completed', 'analysis.failed'}:
+                    return messages
+                if len(messages) > 5003:
+                    raise AssertionError('Fixture emitted more than its bounded result set')
+            raise AssertionError('Worker exited before the terminal event')
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            try:
+                messages = executor.submit(collect).result(timeout=15)
+            except TimeoutError:
+                proc.kill()
+                raise
+        assert all(message['request_id'] == analysis['request_id'] for message in messages)
+        assert [message['type'] for message in messages[:2]] == ['analysis.start', 'analysis.started']
+        items = messages[2:-1]
+        assert len(items) == 5000 and all(item['type'] == 'analysis.item' for item in items)
+        assert [item['payload']['item']['title'] for item in items] == [f'Playlist clip {i}' for i in range(5000)]
+        assert messages[-1]['type'] == terminal
+        if size == 5000:
+            assert messages[-1]['payload']['count'] == 5000
+        else:
+            assert messages[-1]['payload']['error']['code'] == 'analysis.capacity'
+        shutdown = command('session.shutdown', {}, ready['session_id'])
+        write(proc, shutdown)
+        assert read(proc)['request_id'] == shutdown['request_id']
+        assert proc.communicate(timeout=10) == ('', '')
+        assert proc.returncode == 0
+    finally:
+        if proc.poll() is None: proc.kill(); proc.communicate()
+
+
 @pytest.mark.parametrize("outcome", ["complete", "cooperative-cancel", "failure", "auth"])
 def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path, monkeypatch, outcome):
     interrupt = outcome == "cooperative-cancel"

@@ -75,8 +75,12 @@ Hosted qualification checkpoints (development only):
   protocol fixtures. The signed analysis-only preview built and ran with
   the pinned plugin, verified worker lifecycle, muted playback/seek and
   History-to-Library import, and passed all 18 own-window captures. The
-  separate media-enabled and fallback package job had not finished when
-  this checkpoint was recorded.
+  separate hosted `Verify signed native preview with packaged media tools`
+  step also passed: its gate required the relocated bundle, frozen worker,
+  real loopback download, playable output, verified History-to-Library import,
+  conversion/track selection, and all 24 own-window captures. Legacy fallback
+  packaging was still running at this checkpoint. This is not human visual
+  review, a live-site download test, or release qualification.
 
 Playback direction: use AVFoundation and an
 [AVPlayerView](https://developer.apple.com/documentation/avkit/avplayerview) for
@@ -1038,8 +1042,11 @@ The native worker now advertises and accepts the full 5,000-row preview budget
 instead of stopping at 4,096. A 5,001st result fails the review and releases its
 unpublished transfer selections. The retained job budget also allows the
 5,000th sequential attempt; concurrent work remains capped at four. Synthetic
-worker tests exercise both boundaries; this is not a frozen-app 5,000-download
-run or evidence of responsiveness and memory use with a live playlist.
+tests exercise both boundaries through the real Python service and JSONL
+subprocess. The hosted Swift regression uses that same offline extractor
+fixture to check ordering, pagination, selections and overflow across the
+actual bridge. This is not a frozen-app 5,000-download run or evidence of
+responsiveness and memory use with a live playlist.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

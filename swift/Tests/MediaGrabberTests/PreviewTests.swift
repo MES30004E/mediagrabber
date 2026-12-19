@@ -5,6 +5,43 @@ import XCTest
 @testable import MediaGrabber
 
 final class PreviewTests: XCTestCase {
+    func testLargePlaylistCrossesRealWorkerPipeWithoutDroppingReviewRows() async throws {
+        let service = try largePlaylistService()
+        var state = try await service.analyse(["https://example.test/playlist-5000"],
+                                               inactivityNanoseconds: 10_000_000_000)
+        XCTAssertEqual(state.stage, .ready)
+        XCTAssertEqual(state.tableRows.map { $0.item.title }, (0..<5000).map { "Playlist clip \($0)" })
+        XCTAssertEqual(state.selected.count, 5000)
+        XCTAssertEqual(PreviewRow.pageCount(for: state.tableRows.count), 25)
+        let firstPage = Set(PreviewRow.page(0, of: state.tableRows).map(\.id))
+        state.selectVisible([], visible: firstPage)
+        XCTAssertEqual(state.selected.count, 4800)
+        XCTAssertTrue(Set(PreviewRow.page(24, of: state.tableRows).map(\.id)).isSubset(of: state.selected))
+    }
+
+    func testOverCapacityPlaylistNeverBecomesTransferableInSwiftReview() async throws {
+        let state = try await largePlaylistService().analyse(["https://example.test/playlist-5001"],
+                                                              inactivityNanoseconds: 10_000_000_000)
+        XCTAssertEqual(state.stage, .failed)
+        XCTAssertEqual(state.failure, .operationFailed("analysis.capacity"))
+        XCTAssertTrue(state.tableRows.isEmpty)
+        XCTAssertTrue(state.selected.isEmpty)
+        XCTAssertNil(state.completedRequestID)
+    }
+
+    private func largePlaylistService() throws -> PreviewService {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
+        return PreviewService(configuration: WorkerConfiguration(
+            executable: URL(fileURLWithPath: python),
+            arguments: [root.appendingPathComponent("tests/backend_subprocess_fixture.py").path],
+            workingDirectory: root,
+            environment: ["PYTHONPATH": root.appendingPathComponent("src").path, "PYTHONDONTWRITEBYTECODE": "1"]
+        ))
+    }
+
     #if DEBUG
     @MainActor
     func testHostedDownloadFixturePresentsCompletedReviewRows() throws {
