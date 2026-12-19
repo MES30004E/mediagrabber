@@ -92,8 +92,12 @@ def test_real_worker_subprocess_has_no_startup_network_or_qt_dependency():
         if proc.poll() is None: proc.kill(); proc.communicate()
 
 
-def test_real_entry_point_eof_smoke():
-    result = subprocess.run([sys.executable, '-m', 'morgan_media_downloader.backend'],
+@pytest.mark.parametrize('entry', [
+    ['-m', 'morgan_media_downloader.backend'],
+    [str(ROOT / 'backend_worker_launcher.py')],
+], ids=['module', 'native-bundle-launcher'])
+def test_real_entry_point_eof_smoke(entry):
+    result = subprocess.run([sys.executable, *entry],
                             input=json.dumps(command()) + '\n', text=True, capture_output=True,
                             cwd=ROOT, env=dict(os.environ, PYTHONPATH=str(ROOT / 'src')), timeout=10)
     assert result.returncode == 0
