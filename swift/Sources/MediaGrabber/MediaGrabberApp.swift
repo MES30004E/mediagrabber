@@ -16,7 +16,11 @@ struct MediaGrabberApp: App {
 
     private static func transferJournal() -> TransferJournal? {
         #if DEBUG
-        if CommandLine.arguments.contains("--native-window-smoke") { return nil }
+        if CommandLine.arguments.contains("--native-window-smoke") {
+            return NativeWindowSmoke.fixtureDirectory().map {
+                TransferJournal(directory: $0.appendingPathComponent("SyntheticHistory", isDirectory: true))
+            }
+        }
         if let root = experimentalState() {
             return TransferJournal(directory: root.appendingPathComponent("TransferJournal-v1", isDirectory: true))
         }
@@ -137,7 +141,7 @@ private struct MainWorkspace: View {
         }
         #if DEBUG
         .task {
-            await NativeWindowSmoke.runIfRequested { screen in
+            await NativeWindowSmoke.runIfRequested(journal: journal) { screen in
                 switch screen {
                 case .download: destination = .download
                 case .library: destination = .library

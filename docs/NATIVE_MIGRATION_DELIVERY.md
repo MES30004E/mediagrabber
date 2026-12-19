@@ -518,3 +518,9 @@ and distinguishes verified files, missing files and unavailable storage.
 It does not trigger a download, scan the volume, or change the attempt's
 historical completion status. Reads use the same bounded evidence checks as
 admission and are not run automatically for every row.
+
+The signed preview smoke also seeds two real native journal entries under
+its disposable state: one completed generated PCM file and one interrupted
+attempt with a preserved partial. It checks the completed file and the
+reopened journal before navigating to History. This does not touch the
+installed app's state or exercise a real download.

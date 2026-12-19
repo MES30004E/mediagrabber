@@ -10,14 +10,18 @@ enum NativeWindowSmoke {
     enum Screen: String, CaseIterable { case download, library, history }
     private static var started = false
 
-    static func fixtureURL() -> URL? {
+    static func fixtureDirectory() -> URL? {
         guard CommandLine.arguments == [CommandLine.arguments[0], "--native-window-smoke"],
               let state = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_STATE"],
               state.hasPrefix("/") else { return nil }
-        return URL(fileURLWithPath: state, isDirectory: true).appendingPathComponent("Synthetic Library Fixture.wav")
+        return URL(fileURLWithPath: state, isDirectory: true)
     }
 
-    static func runIfRequested(show: @MainActor (Screen) -> Void) async {
+    static func fixtureURL() -> URL? {
+        fixtureDirectory()?.appendingPathComponent("Synthetic Library Fixture.wav")
+    }
+
+    static func runIfRequested(journal: TransferJournal?, show: @MainActor (Screen) -> Void) async {
         guard !started, CommandLine.arguments == [CommandLine.arguments[0], "--native-window-smoke"],
               let output = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_OUTPUT"],
               output.hasPrefix("/") else { return }
@@ -25,12 +29,13 @@ enum NativeWindowSmoke {
         do {
             let window = try await visibleWindow()
             let destination = URL(fileURLWithPath: output, isDirectory: true)
-            guard let state = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_STATE"],
-                  state.hasPrefix("/") else { throw Failure.worker }
-            try await verifyBundledWorker(state: URL(fileURLWithPath: state, isDirectory: true))
+            guard let state = fixtureDirectory() else { throw Failure.worker }
+            try await verifyBundledWorker(state: state)
             guard let fixture = fixtureURL() else { throw Failure.library }
             _ = try await LocalPlayback.asset(at: fixture)
             print("NATIVE_LIBRARY synthetic PCM is playable")
+            guard let journal else { throw Failure.history }
+            try await seedHistory(journal, beside: fixture)
             for (appearanceName, label) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
                 guard let appearance = NSAppearance(named: appearanceName) else { throw Failure.appearance }
                 // SwiftUI may propagate an explicit hosting-view appearance
@@ -55,6 +60,26 @@ enum NativeWindowSmoke {
             fputs("MediaGrabber native window smoke failed: \((error as? Failure)?.rawValue ?? "output")\n", stderr)
             exit(EXIT_FAILURE)
         }
+    }
+
+    private static func seedHistory(_ journal: TransferJournal, beside fixture: URL) async throws {
+        let root = fixture.deletingLastPathComponent()
+        let completed = try TransferDestination.reserve(in: root)
+        let output = completed.directory.appendingPathComponent("Synthetic completed.wav")
+        try FileManager.default.copyItem(at: fixture, to: output)
+        let pendingID = try await journal.begin(destination: completed)
+        guard let evidence = completed.captureEvidence(for: [output.path]) else { throw Failure.history }
+        try await journal.complete(pendingID, files: [output.path], fileEvidence: evidence)
+        let interrupted = try TransferDestination.reserve(in: root)
+        let interruptedID = try await journal.begin(destination: interrupted)
+        try Data([1]).write(to: interrupted.directory.appendingPathComponent("synthetic.part"), options: .withoutOverwriting)
+        await journal.stopTracking(interruptedID)
+        let records = try await journal.recover()
+        let verified = try await journal.checkCompletedFiles(pendingID)
+        guard records.count == 2, records.contains(where: { $0.id == pendingID && $0.state == .completed }),
+              records.contains(where: { $0.id == interruptedID && $0.state == .interrupted }),
+              verified == .verified else { throw Failure.history }
+        print("NATIVE_HISTORY synthetic completed and interrupted records recovered")
     }
 
     private static func capture(_ view: NSView, to destination: URL, filename: String) throws {
@@ -108,6 +133,6 @@ enum NativeWindowSmoke {
         throw Failure.window
     }
 
-    private enum Failure: String, Error { case window, geometry, appearance, image, worker, library }
+    private enum Failure: String, Error { case window, geometry, appearance, image, worker, library, history }
 }
 #endif

@@ -52,9 +52,9 @@ def main(executable: str) -> None:
 
 def prepare_library_fixture(state: Path) -> None:
     """Create a tiny generated PCM file in disposable hosted state."""
-    if not state.is_absolute() or not state.is_dir() or any(state.iterdir()):
+    if not state.is_absolute() or state.is_symlink() or not state.is_dir() or any(state.iterdir()):
         raise ValueError("Expected a fresh absolute smoke state directory")
-    with wave.open(str(state / "Synthetic Library Fixture.wav"), "wb") as output:
+    with (state / "Synthetic Library Fixture.wav").open("xb") as file, wave.open(file, "wb") as output:
         output.setparams((1, 2, 8_000, 0, "NONE", "not compressed"))
         output.writeframes(bytes(16_000))
 

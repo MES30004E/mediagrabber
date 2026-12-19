@@ -13,6 +13,21 @@ def fake_png(width, height, marker):
     return b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" + struct.pack(">II", width, height) + marker * 4096
 
 
+def test_smoke_refuses_symlink_or_nonempty_state_without_changing_it(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    link = tmp_path / "redirect"
+    link.symlink_to(state, target_is_directory=True)
+    with pytest.raises(ValueError, match="fresh absolute smoke state"):
+        check_native_window.prepare_library_fixture(link)
+    assert list(state.iterdir()) == []
+    sentinel = state / "existing"
+    sentinel.write_text("keep")
+    with pytest.raises(ValueError, match="fresh absolute smoke state"):
+        check_native_window.prepare_library_fixture(state)
+    assert sentinel.read_text() == "keep"
+
+
 @pytest.mark.parametrize(("problem", "message"), [
     (None, None),
     ("missing", "exactly twelve"),
