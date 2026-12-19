@@ -3,6 +3,34 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testBatchReviewDefersChecksPastBudgetAndCanVerifyThemSeparately() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = TransferJournal(directory: root.appendingPathComponent("journal"))
+        let keys = (0..<33).map { "v1:youtube:\(String(format: "%011d", $0))" }
+        let volume = UUID()
+        let available: @Sendable (URL) -> UUID? = { _ in volume }
+        for key in keys {
+            let attempt = try TransferDestination.reserve(in: root, volumeAt: available)
+            let file = attempt.directory.appendingPathComponent("media.mp4")
+            try Data([1, 2, 3]).write(to: file)
+            let id = try await journal.begin(destination: attempt, mediaIdentity: key)
+            let evidence = try XCTUnwrap(attempt.captureEvidence(for: [file.path]))
+            try await journal.complete(id, files: [file.path], fileEvidence: evidence)
+        }
+        let fresh = "v1:youtube:BBCDEFGHIJK"
+        let review = try await journal.reviewBatch((keys + [fresh]).map(Optional.some), volumeAt: available)
+        XCTAssertEqual(review.existing, 32)
+        XCTAssertEqual(review.deferred, 1)
+        XCTAssertEqual(review.uncertain, 0)
+        XCTAssertEqual(Array(review.decisions.suffix(2)), [.deferred, .ready])
+        let retried = try await journal.reviewBatch([keys.last], volumeAt: available)
+        XCTAssertEqual(retried.decisions, [.existing])
+        let stored = try await journal.recover()
+        XCTAssertEqual(stored.count, keys.count)
+    }
+
     func testAttemptOrdinalsUseOnlyStableIdentityAndKeepEveryAttempt() throws {
         let identity = "v1:youtube:abcdefghijk"
         let first = TransferJournal.Record(id: UUID(), directory: "/fixture/1", started: .distantPast,
