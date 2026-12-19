@@ -4,6 +4,8 @@ import json
 import configparser
 import re
 import io
+import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,6 +16,24 @@ from .yt_runtime import RuntimeSnapshot
 YOUTUBE_ROBOTS_URL = "https://www.youtube.com/robots.txt"
 BROWSER_KEYS = {"Chrome": "chrome", "Chromium": "chromium", "Firefox": "firefox",
                 "Safari": "safari", "Edge": "edge"}
+MAX_IMPORTED_COOKIE_BYTES = 1024 * 1024
+
+
+def _imported_cookie_stream(path: Path) -> io.StringIO:
+    # yt-dlp saves its cookie jar on close. Hand it a disposable stream so
+    # it cannot rewrite the user's selected export or persist new cookies.
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(descriptor, "rb") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError("cookies.txt must be a regular file")
+        data = source.read(MAX_IMPORTED_COOKIE_BYTES + 1)
+    if len(data) > MAX_IMPORTED_COOKIE_BYTES:
+        raise ValueError("cookies.txt exceeds the import size limit")
+    content = data.decode("utf-8", errors="replace")
+    header = content.partition("\n")[0].strip().casefold()
+    if "netscape http cookie file" not in header:
+        raise ValueError("cookies.txt invalid: expected Netscape cookies.txt format")
+    return io.StringIO(content)
 
 
 def normalise_authentication_mode(mode: str) -> str:
@@ -33,17 +53,12 @@ def authentication_options(mode: str, browser: str = "Chrome", profile: str = ""
         browser_key = BROWSER_KEYS.get(browser, browser.casefold())
         return {"cookiesfrombrowser": (browser_key, profile or None, None, None)}
     if mode == "Imported cookies.txt":
-        path = Path(cookies_file).expanduser()
-        if not path.is_file():
-            raise FileNotFoundError(f"cookies.txt not found: {path}")
         try:
-            with path.open("r", encoding="utf-8", errors="replace") as stream:
-                header = stream.readline().strip()
-        except OSError as error:
-            raise ValueError("cookies.txt could not be read") from error
-        if "netscape http cookie file" not in header.casefold():
-            raise ValueError("cookies.txt invalid: expected Netscape cookies.txt format")
-        return {"cookiefile": str(path)}
+            return {"cookiefile": _imported_cookie_stream(Path(cookies_file).expanduser())}
+        except FileNotFoundError:
+            raise FileNotFoundError("cookies.txt not found") from None
+        except OSError:
+            raise ValueError("cookies.txt could not be read") from None
     return {}
 
 

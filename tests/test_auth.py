@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from morgan_media_downloader.auth import YOUTUBE_ROBOTS_URL, authentication_options, browser_profiles
+from morgan_media_downloader.auth import MAX_IMPORTED_COOKIE_BYTES, YOUTUBE_ROBOTS_URL, authentication_options, browser_profiles, fresh_authentication_options
 from morgan_media_downloader.downloader import analyse_target, analyse_with_authentication
 
 
@@ -17,9 +17,30 @@ def test_none_and_auto_do_not_apply_stale_cookie_settings():
     assert authentication_options("Auto", "Chrome", "Profile 9", "/private/cookies.txt") == {}
 
 
-def test_imported_cookie_file_uses_yt_dlp_cookiefile(tmp_path: Path):
-    cookie = tmp_path / "cookies.txt"; cookie.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
-    assert authentication_options("Imported cookies.txt", cookies_file=str(cookie)) == {"cookiefile": str(cookie)}
+def test_imported_cookie_file_uses_disposable_yt_dlp_streams(tmp_path: Path):
+    from yt_dlp.cookies import YoutubeDLCookieJar
+
+    source = "# Netscape HTTP Cookie File\n"
+    cookie = tmp_path / "cookies.txt"; cookie.write_text(source, encoding="utf-8")
+    options = authentication_options("Imported cookies.txt", cookies_file=str(cookie))
+    first = fresh_authentication_options(options)["cookiefile"]
+    second = fresh_authentication_options(options)["cookiefile"]
+    jar = YoutubeDLCookieJar(first)
+    jar.load()
+    jar.save()
+    assert first is not second and second.getvalue() == source
+    assert cookie.read_text(encoding="utf-8") == source
+
+
+def test_imported_cookie_file_rejects_symlink_and_oversize_without_leaking_path(tmp_path: Path):
+    cookie = tmp_path / "private-name.txt"
+    link = tmp_path / "alias.txt"
+    cookie.write_bytes(b"# Netscape HTTP Cookie File\n" + b"x" * MAX_IMPORTED_COOKIE_BYTES)
+    link.symlink_to(cookie)
+    for path in (cookie, link):
+        with pytest.raises(ValueError) as error:
+            authentication_options("Imported cookies.txt", cookies_file=str(path))
+        assert str(tmp_path) not in str(error.value)
 
 
 def test_missing_cookie_file_fails_without_reading_cache():

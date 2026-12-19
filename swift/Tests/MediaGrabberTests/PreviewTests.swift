@@ -17,6 +17,11 @@ final class PreviewTests: XCTestCase {
         NativeAuthentication().apply(to: &config)
         XCTAssertEqual(config.authenticationMode, "None")
         XCTAssertNil(config.cookiesBrowser)
+        let file = URL(fileURLWithPath: "/fixture/export.txt")
+        NativeAuthentication(allowBrowserSession: true, importedFile: file).apply(to: &config)
+        XCTAssertEqual(config.authenticationMode, "Imported cookies.txt")
+        XCTAssertEqual(config.cookiesFile, file.path)
+        XCTAssertNil(config.cookiesBrowser)
     }
     func testNativeConnectionOnlyAcceptsNonSecretEndpoints() throws {
         let system = try XCTUnwrap(NativeConnection(mode: .system, host: "ignored", port: "ignored").configuration)

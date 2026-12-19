@@ -746,7 +746,10 @@ Native analysis can explicitly use a selected signed-in browser for one reviewed
 worker session. The reviewed transfer retains that choice; the next analysis is
 public unless enabled again. Only the browser name and mode cross the protocol;
 Swift does not access browser files or store authentication information. Native
-Companion onboarding, imported cookies, and real account validation remain open.
+Companion onboarding and real account validation remain open. Native review can
+also select an existing cookie export for one worker session. The worker reads
+at most 1 MiB into disposable memory streams so yt-dlp cannot rewrite the
+user-selected export. No file path or cookie contents are saved by the native UI.
 Terminal analysis and transfer errors retain the worker's safe authentication
 category so native review can show recovery instructions instead of a generic
 destination failure. No automatic sign-in or authentication retry is triggered.

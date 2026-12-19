@@ -197,6 +197,7 @@ private struct PreviewWorkspace: View {
     @State private var connection = NativeConnection()
     @State private var authentication = NativeAuthentication()
     @State private var showingAuthentication = false
+    @State private var choosingCookieExport = false
     @State private var preferencesBySource: [UUID: TransferPreferences] = [:]
     @State private var editingOverride = false
     @State private var overrideTarget: UUID?
@@ -261,7 +262,12 @@ private struct PreviewWorkspace: View {
                 }
                 .disabled(work != nil)
                 DisclosureGroup("Authentication", isExpanded: $showingAuthentication) {
-                    Toggle("Use a signed-in browser for this review", isOn: $authentication.allowBrowserSession)
+                    Toggle("Use a signed-in browser for this review", isOn: Binding(
+                        get: { authentication.allowBrowserSession },
+                        set: { enabled in
+                            authentication.allowBrowserSession = enabled
+                            if enabled { authentication.importedFile = nil }
+                        }))
                     if authentication.allowBrowserSession {
                         Picker("Browser", selection: $authentication.browser) {
                             ForEach(NativeAuthentication.Browser.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -269,6 +275,22 @@ private struct PreviewWorkspace: View {
                         Text("Only use a browser session you’re authorized to access. macOS may ask for permission. This choice isn’t saved.")
                             .foregroundColor(.secondary)
                     }
+                    HStack {
+                        Button("Choose Cookie Export…") { choosingCookieExport = true }
+                        if authentication.importedFile != nil {
+                            Text("File selected for one review").foregroundColor(.secondary)
+                            Button("Clear") { authentication.importedFile = nil }
+                        }
+                    }
+                    if authentication.importedFile != nil {
+                        Text("Use only an export from your own authorized session. The worker reads it without changing it.")
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .fileImporter(isPresented: $choosingCookieExport, allowedContentTypes: [.plainText]) { result in
+                    guard work == nil, case .success(let file) = result else { return }
+                    authentication.importedFile = file
+                    authentication.allowBrowserSession = false
                 }
                 .disabled(work != nil)
                 Text(service == nil ? "The analysis worker is not configured." : status)
@@ -493,13 +515,17 @@ private struct PreviewWorkspace: View {
         let service = base.using(route, authentication: authentication)
         guard inputIssue == nil else { return }
         // Explicit opt-in for one worker scope; a new Analyse starts public.
+        let cookieExport = authentication.importedFile
         authentication.allowBrowserSession = false
+        authentication.importedFile = nil
         let inputs = parsedInputs
         preview = PreviewState()
         previewQuery = ""
         status = "Analysing…"
         work = Task { @MainActor in
+            let scoped = cookieExport?.startAccessingSecurityScopedResource() ?? false
             defer {
+                if scoped { cookieExport?.stopAccessingSecurityScopedResource() }
                 review?.finish()
                 review = nil
                 proposed = nil

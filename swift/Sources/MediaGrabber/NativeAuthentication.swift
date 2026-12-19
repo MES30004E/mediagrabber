@@ -1,3 +1,4 @@
+import Foundation
 import MorganBackendClient
 
 /// Per-preview authentication selection. Browser access is delegated to the
@@ -9,11 +10,16 @@ struct NativeAuthentication: Equatable, Sendable {
 
     var allowBrowserSession = false
     var browser = Browser.chrome
+    var importedFile: URL? = nil
 
     func apply(to configuration: inout AnalysisConfiguration) {
-        configuration.authenticationMode = allowBrowserSession ? "Browser Cookies" : "None"
-        configuration.cookiesBrowser = allowBrowserSession ? browser.rawValue : nil
+        let file = importedFile.flatMap { url in
+            url.isFileURL && (url.host == nil || url.host == "" || url.host == "localhost") &&
+                url.path.hasPrefix("/") && !url.path.utf8.contains(0) ? url.path : nil
+        }
+        configuration.authenticationMode = file != nil ? "Imported cookies.txt" : (allowBrowserSession ? "Browser Cookies" : "None")
+        configuration.cookiesBrowser = file == nil && allowBrowserSession ? browser.rawValue : nil
         configuration.browserProfile = nil
-        configuration.cookiesFile = nil
+        configuration.cookiesFile = file
     }
 }
