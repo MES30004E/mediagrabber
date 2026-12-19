@@ -581,6 +581,10 @@ Duplicate admission also uses the background storage probe slot. It holds
 the media identity lease through verification and any reservation, and
 discards the decision if the relevant completed records changed. A blocked
 or cancelled check does not allocate a new output folder.
+The Download workspace distinguishes that preflight from a running transfer:
+**Cancel Check** ends the preparation, while **Stop Transfer** asks the
+started worker to stop cooperatively. Cancellation copy no longer assumes
+downloaded files or a History entry exist when preflight was cancelled.
 
 New native attempts retain the reviewed item's bounded, single-line title.
 History shows and searches that title even when an attempt was interrupted

@@ -201,7 +201,7 @@ private struct PreviewWorkspace: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(service == nil || work != nil || PreviewState.inputs(from: input).isEmpty)
                     if work != nil {
-                        Button(transferring ? "Stop Transfer" : (review == nil ? "Cancel" : "Discard Review")) {
+                        Button(cancelLabel) {
                             stopWork()
                         }
                             .disabled(stopPending)
@@ -223,7 +223,7 @@ private struct PreviewWorkspace: View {
                         }
                         Text(transferRateLabel(update)).foregroundColor(.secondary)
                     } else {
-                        ProgressView("Preparing transfer…")
+                        ProgressView(stopControl == nil ? "Checking download history…" : "Preparing transfer…")
                     }
                 }
                 if preview.stage == .ready && !preview.tableRows.isEmpty {
@@ -420,9 +420,12 @@ private struct PreviewWorkspace: View {
                 }
             } catch {
                 if transferring {
-                    status = Task.isCancelled || (error as? BackendError) == .cancelled ?
-                        "Transfer interrupted. Files were kept; see History." :
-                        "Transfer didn’t finish. Check the destination and see History for any saved attempt."
+                    if Task.isCancelled || (error as? BackendError) == .cancelled {
+                        status = stopControl == nil ? "Download preparation cancelled." :
+                            "Transfer interrupted. Files were kept; see History."
+                    } else {
+                        status = "Transfer didn’t finish. Check the destination and see History for any saved attempt."
+                    }
                 } else {
                     status = Task.isCancelled ? "Analysis cancelled." : "Analysis couldn't finish. Check the worker setup and try again."
                 }
@@ -430,9 +433,21 @@ private struct PreviewWorkspace: View {
         }
     }
 
+    private var cancelLabel: String {
+        if transferring { return stopControl == nil ? "Cancel Check" : "Stop Transfer" }
+        return review == nil ? "Cancel" : "Discard Review"
+    }
+
     private func stopWork() {
-        guard transferring, let stopControl else { work?.cancel(); return }
         guard !stopPending else { return }
+        guard transferring, let stopControl else {
+            if transferring {
+                stopPending = true
+                status = "Cancelling download preparation…"
+            }
+            work?.cancel()
+            return
+        }
         stopPending = true
         Task { @MainActor in
             let result = await stopControl.request()
