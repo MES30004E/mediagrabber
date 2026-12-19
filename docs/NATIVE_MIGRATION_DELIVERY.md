@@ -556,3 +556,9 @@ when the player reports a failure. It clears the failed player item and
 releases scoped access, retaining the catalog entry and offering Locate File
 for unavailable media. It does not delete media or claim the file is gone.
 Actual physical drive removal and reconnection still need manual validation.
+
+Native completion now validates worker output names against the open reserved
+directory descriptor. Only unique, canonical direct children that are
+nonempty regular files on the expected device qualify. Alias paths, leaf
+symlinks, embedded NULs and replaced directories are rejected without changing
+any file. This fences completion; it does not grant cleanup authority.

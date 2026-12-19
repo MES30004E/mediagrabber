@@ -118,7 +118,8 @@ struct TransferDestination: Sendable {
         in parent: URL, attempt: UUID = UUID(),
         volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.writableLocalVolume($0) }
     ) throws -> Self {
-        guard parent.isFileURL, parent.host == nil || parent.host == "" || parent.host == "localhost" else {
+        guard parent.isFileURL, parent.host == nil || parent.host == "" || parent.host == "localhost",
+              parent.path.hasPrefix("/"), !parent.path.utf8.contains(0) else {
             throw Failure.invalidParent
         }
         let root = parent.resolvingSymlinksInPath()
@@ -148,17 +149,27 @@ struct TransferDestination: Sendable {
 
     func validateOutputs(_ paths: [String]) throws {
         try validateIdentity()
-        guard !paths.isEmpty else { throw Failure.outsideReservation }
+        guard !paths.isEmpty, Set(paths).count == paths.count else { throw Failure.outsideReservation }
+        let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw Failure.replaced }
+        defer { _ = close(fd) }
+        var folder = stat()
+        guard fstat(fd, &folder) == 0, folder.st_dev == device, folder.st_ino == inode else {
+            throw Failure.replaced
+        }
         for path in paths {
             let output = URL(fileURLWithPath: path)
+            let name = output.lastPathComponent
             var info = stat()
-            guard path.hasPrefix("/"), !output.pathComponents.contains(".."),
-                  output.deletingLastPathComponent().resolvingSymlinksInPath().path == directory.path,
-                  lstat(path, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+            guard !name.isEmpty, name != ".", name != "..", !path.utf8.contains(0),
+                  path == directory.appendingPathComponent(name).path,
+                  fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                  info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
                   info.st_dev == device, info.st_size > 0 else {
                 throw Failure.outsideReservation
             }
         }
+        try validateIdentity()
     }
 
     /// Best-effort evidence, not completion or duplicate-admission authority.

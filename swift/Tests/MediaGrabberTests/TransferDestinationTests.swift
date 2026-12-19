@@ -40,6 +40,12 @@ final class TransferDestinationTests: XCTestCase {
         XCTAssertThrowsError(try attempt.validateOutputs([file.path]))
         try Data([2]).write(to: file)
         try attempt.validateOutputs([file.path])
+        XCTAssertThrowsError(try attempt.validateOutputs([file.path, file.path]))
+        XCTAssertThrowsError(try attempt.validateOutputs([attempt.directory.path + "/./inside.mp4"]))
+        XCTAssertThrowsError(try attempt.validateOutputs([file.path + "\0other"]))
+        let alias = root.appendingPathComponent("attempt-alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: attempt.directory)
+        XCTAssertThrowsError(try attempt.validateOutputs([alias.appendingPathComponent("inside.mp4").path]))
         let link = attempt.directory.appendingPathComponent("link.mp4")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
         XCTAssertThrowsError(try attempt.validateOutputs([link.path]))
@@ -52,6 +58,10 @@ final class TransferDestinationTests: XCTestCase {
         try FileManager.default.moveItem(at: attempt.directory, to: root.appendingPathComponent("original"))
         try FileManager.default.createDirectory(at: attempt.directory, withIntermediateDirectories: false)
         XCTAssertThrowsError(try attempt.validateEmpty())
+        let impostor = attempt.directory.appendingPathComponent("file")
+        try Data([7]).write(to: impostor)
+        XCTAssertThrowsError(try attempt.validateOutputs([impostor.path]))
+        XCTAssertEqual(try Data(contentsOf: impostor), Data([7]))
         XCTAssertNil(attempt.captureEvidence(for: [attempt.directory.appendingPathComponent("file").path]))
     }
 
