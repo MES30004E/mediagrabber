@@ -21,7 +21,7 @@ enum LocalPlayback {
 }
 
 struct LocalPlaybackWorkspace: View {
-    @Binding var catalog: LocalMediaCatalog
+    @ObservedObject var library: LibraryStore
     @State private var query = ""
     @State private var filter = LocalMediaCatalog.Kind.all
     @State private var order = LocalMediaCatalog.Order.recent
@@ -37,7 +37,7 @@ struct LocalPlaybackWorkspace: View {
     @State private var scopedURL: URL?
 
     var body: some View {
-        let results = catalog.matching(query, kind: filter, order: order)
+        let results = library.catalog.matching(query, kind: filter, order: order)
         VStack(alignment: .leading, spacing: 12) {
             Text("Library").font(.title2.bold())
             HStack {
@@ -51,7 +51,10 @@ struct LocalPlaybackWorkspace: View {
                     Button("Close Media", action: clear)
                 }
             }
-            if !catalog.entries.isEmpty {
+            if let message = library.message {
+                Text(message)
+            }
+            if !library.catalog.entries.isEmpty {
                 HStack {
                     TextField("Search Library", text: $query)
                         .accessibilityLabel("Search Library")
@@ -103,7 +106,7 @@ struct LocalPlaybackWorkspace: View {
                       allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
-                let added = catalog.add(urls)
+                let added = library.add(urls)
                 if added.count == 1, let url = added.first {
                     marked = url
                     open(url)

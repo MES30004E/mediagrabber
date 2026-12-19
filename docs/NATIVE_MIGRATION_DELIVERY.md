@@ -192,3 +192,11 @@ Quick Look thumbnail requests only the selected, explicitly imported local file,
 with no per-row tasks or disk cache. Host verification and visual review of the
 thumbnail are pending. Durable catalog records and archive-managed locations
 remain open.
+
+Explicit imports now have a separate versioned native Library file with atomic
+writes and one in-process store shared across windows. Missing media paths are
+retained without probing them at startup. Unreadable documents are not replaced
+and failed writes are not published as successful imports. Hosted debug smoke
+uses an in-memory library and does not touch the user catalog. This file is
+not the download archive: archive integration, cross-process ownership, and
+bookmark-backed access for a future sandboxed build still need qualification.

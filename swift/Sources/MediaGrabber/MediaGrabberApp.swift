@@ -3,9 +3,22 @@ import SwiftUI
 
 @main
 struct MediaGrabberApp: App {
+    @StateObject private var library = LibraryStore(file: MediaGrabberApp.libraryFile())
+
+    private static func libraryFile() -> LibraryFile? {
+        #if DEBUG
+        if CommandLine.arguments.contains("--native-window-smoke") { return nil }
+        #endif
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return LibraryFile(url: support.appendingPathComponent("MediaGrabber", isDirectory: true)
+            .appendingPathComponent("ImportedLibrary-v1.json"))
+    }
+
     var body: some Scene {
         WindowGroup("MediaGrabber") {
-            MainWorkspace(service: developmentService())
+            MainWorkspace(service: developmentService(), library: library)
                 #if DEBUG
                 .task { await NativeWindowSmoke.runIfRequested() }
                 #endif
@@ -36,8 +49,8 @@ struct MediaGrabberApp: App {
 
 private struct MainWorkspace: View {
     let service: PreviewService?
+    let library: LibraryStore
     @State private var destination: Destination? = .download
-    @State private var library = LocalMediaCatalog()
 
     private enum Destination: Hashable { case download, library }
 
@@ -57,7 +70,7 @@ private struct MainWorkspace: View {
                     .allowsHitTesting(destination != .library)
                     .accessibilityHidden(destination == .library)
                 if destination == .library {
-                    LocalPlaybackWorkspace(catalog: $library)
+                    LocalPlaybackWorkspace(library: library)
                 }
             }
             .frame(minWidth: 540, minHeight: 440)

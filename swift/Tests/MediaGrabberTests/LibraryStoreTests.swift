@@ -1,0 +1,48 @@
+import Foundation
+import XCTest
+@testable import MediaGrabber
+
+final class LibraryStoreTests: XCTestCase {
+    private func fixture() throws -> LibraryFile {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+        return LibraryFile(url: directory.appendingPathComponent("catalog.json"))
+    }
+
+    func testCatalogRoundTripsWithoutCheckingImportedMediaPaths() throws {
+        let file = try fixture()
+        let store = LibraryStore(file: file)
+        XCTAssertNil(store.message)
+        let items = [URL(fileURLWithPath: "/unmounted-fixture/video.mp4"),
+                     URL(fileURLWithPath: "/unmounted-fixture/audio.wav")]
+        XCTAssertEqual(store.add(items), items)
+        XCTAssertEqual(try file.load().entries.map(\.url), items)
+        XCTAssertEqual(LibraryStore(file: file).catalog.entries.map(\.url), items)
+    }
+
+    func testUnreadableDocumentIsNeverClobbered() throws {
+        let file = try fixture()
+        let bytes = Data(#"{"version":2,"urls":[]}"#.utf8)
+        try bytes.write(to: file.url)
+        let store = LibraryStore(file: file)
+        XCTAssertNotNil(store.message)
+        XCTAssertTrue(store.add([URL(fileURLWithPath: "/fixture/audio.wav")]).isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file.url), bytes)
+    }
+
+    func testWriteFailureDoesNotPublishUnsavedImport() throws {
+        let file = try fixture()
+        let store = LibraryStore(file: file)
+        try FileManager.default.createDirectory(at: file.url, withIntermediateDirectories: false)
+        XCTAssertTrue(store.add([URL(fileURLWithPath: "/fixture/audio.wav")]).isEmpty)
+        XCTAssertTrue(store.catalog.entries.isEmpty)
+        XCTAssertNotNil(store.message)
+    }
+
+    func testRemoteReferenceInSavedFileIsRejected() throws {
+        let file = try fixture()
+        try Data(#"{"version":1,"urls":["https://example.test/remote.mp4"]}"#.utf8).write(to: file.url)
+        XCTAssertThrowsError(try file.load())
+    }
+}
