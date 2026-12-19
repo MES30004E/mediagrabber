@@ -13,6 +13,10 @@ enum HistoryLibraryImport {
         _ id: UUID, journal: TransferJournal, library: LibraryStore
     ) async throws -> Result {
         let checked = try await journal.checkedCompletedFiles(id)
+        return try addVerified(checked, to: library)
+    }
+
+    static func addVerified(_ checked: TransferJournal.CheckedFiles, to library: LibraryStore) throws -> Result {
         try Task.checkCancellation()
         guard checked.status == .verified else { return .unavailable(checked.status) }
         let media = checked.verifiedURLs.filter {

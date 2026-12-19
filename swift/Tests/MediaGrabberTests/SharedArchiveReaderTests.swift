@@ -18,6 +18,21 @@ final class SharedArchiveReaderTests: XCTestCase {
 
     private func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "''") + "'" }
 
+    @MainActor
+    func testHistoryKeepsNativeRecordWhenArchiveAlsoIndexesItsOutput() {
+        let timestamp = Date(timeIntervalSince1970: 100)
+        let native = TransferJournal.Record(id: UUID(), directory: "/native", started: timestamp,
+            state: .completed, files: ["/native/song.wav"], reviewedTitle: "Reviewed native")
+        let archiveCopy = SharedArchiveReader.HistoryEntry(id: UUID(), completed: timestamp,
+            path: "/native/song.wav", title: "Duplicate projection", candidate: .init())
+        let older = SharedArchiveReader.HistoryEntry(id: UUID(), completed: timestamp.addingTimeInterval(-20),
+            path: "/fallback/movie.mp4", title: "Prior download", candidate: .init())
+        let merged = TransferHistoryWorkspace.merge([native], with: [older, archiveCopy, older])
+        XCTAssertEqual(merged.records.map(\.itemLabel), ["Reviewed native", "Prior download"])
+        XCTAssertEqual(merged.sharedEntries, [older.id: older])
+        XCTAssertFalse(merged.records[1].canRelink)
+    }
+
     func testNativePreparationHonorsSharedIdentityLeaseBeforeAnyReservation() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let leases = root.appendingPathComponent(".archive-leases-v1")
@@ -48,6 +63,7 @@ final class SharedArchiveReaderTests: XCTestCase {
         let original = originalDir.appendingPathComponent("old.wav")
         let moved = linkedDir.appendingPathComponent("new.wav")
         let originalVolume = UUID(), linkedVolume = UUID()
+        let attempt = UUID().uuidString.lowercased()
         let data = Data([1, 2, 3])
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         try data.write(to: moved)
@@ -66,9 +82,11 @@ final class SharedArchiveReaderTests: XCTestCase {
             CREATE TABLE archive_relinks_v1 (attempt_id TEXT PRIMARY KEY NOT NULL, path TEXT NOT NULL, volume_id TEXT NOT NULL,
                 device INTEGER NOT NULL, inode TEXT NOT NULL, size INTEGER NOT NULL, modified_ns INTEGER NOT NULL,
                 changed_ns INTEGER NOT NULL, sha256 TEXT NOT NULL);
-            INSERT INTO archive_candidates_v1 VALUES ('attempt', \(quote(key)), 'job', \(quote(original.path)), 'today');
-            INSERT INTO archive_file_baselines_v1 VALUES ('attempt', '\(originalVolume)', 0, '0', 3, 0, 0, '\(digest)');
-            INSERT INTO archive_relinks_v1 VALUES ('attempt', \(quote(moved.path)), '\(linkedVolume)', 0, '0', 3, 0, 0, '\(digest)');
+            CREATE TABLE jobs (id TEXT PRIMARY KEY, title TEXT NOT NULL, payload TEXT NOT NULL);
+            INSERT INTO jobs VALUES ('job', 'Fallback title', 'not read');
+            INSERT INTO archive_candidates_v1 VALUES ('\(attempt)', \(quote(key)), 'job', \(quote(original.path)), '2026-12-19T01:00:00.123456+00:00');
+            INSERT INTO archive_file_baselines_v1 VALUES ('\(attempt)', '\(originalVolume)', 0, '0', 3, 0, 0, '\(digest)');
+            INSERT INTO archive_relinks_v1 VALUES ('\(attempt)', \(quote(moved.path)), '\(linkedVolume)', 0, '0', 3, 0, 0, '\(digest)');
             """)
         let archive = SharedArchiveReader(database: dbPath)
         let journal = TransferJournal(directory: root.appendingPathComponent("journal"), sharedArchive: archive)
@@ -83,6 +101,13 @@ final class SharedArchiveReaderTests: XCTestCase {
         XCTAssertEqual(defaultAdmission, .existing)
         XCTAssertEqual(forced, .forced)
         XCTAssertEqual(offline, .storageUnavailable)
+        let history = try await journal.recentSharedHistory()
+        let entry = try XCTUnwrap(history.entries.first)
+        XCTAssertEqual(entry.title, "Fallback title")
+        XCTAssertEqual(entry.path, original.path)
+        let checked = try await journal.checkedSharedHistoryFiles(entry, volumeAt: volumes)
+        XCTAssertEqual(checked.status, .verified)
+        XCTAssertEqual(checked.verifiedURLs, [moved])
         let blocked = try await journal.prepare(in: root, mediaIdentity: key, force: false, volumeAt: volumes)
         guard case .held(.existing) = blocked else { return XCTFail("A verified fallback copy must prevent reservation") }
         XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: root.path).contains {
@@ -90,6 +115,10 @@ final class SharedArchiveReaderTests: XCTestCase {
         })
         try sql(db, "UPDATE archive_relinks_v1 SET sha256 = '\(String(repeating: "0", count: 64))';")
         XCTAssertNil(try archive.snapshot(key).candidates.first?.relink)
+        do {
+            _ = try await journal.checkedSharedHistoryFiles(entry, volumeAt: volumes)
+            XCTFail("A stale History row must not return previously verified file URLs")
+        } catch TransferJournal.Failure.invalidTransition {}
         try sql(db, "UPDATE archive_relinks_v1 SET sha256 = '\(digest)';")
         try FileManager.default.removeItem(at: moved)
         let missing = try await journal.admission(for: key, force: false, volumeAt: volumes)

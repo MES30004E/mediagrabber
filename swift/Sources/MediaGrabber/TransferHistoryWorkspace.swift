@@ -5,6 +5,9 @@ struct TransferHistoryWorkspace: View {
     let journal: TransferJournal?
     @ObservedObject var library: LibraryStore
     @State private var records: [TransferJournal.Record] = []
+    @State private var sharedEntries: [UUID: SharedArchiveReader.HistoryEntry] = [:]
+    @State private var sharedHistoryLimited = false
+    @State private var sharedHistoryUnavailable = false
     @State private var unreadableCount = 0
     @State private var query = ""
     @State private var status = Status.loading
@@ -47,7 +50,7 @@ struct TransferHistoryWorkspace: View {
                 Button("Refresh") { Task { await refresh() } }
                     .disabled(status == .loading || journal == nil || relinking || checking || importing)
             }
-            Text("Native transfer attempts. This is separate from the Python fallback’s history.")
+            Text("Native transfer attempts and recent completed downloads from the shared archive.")
                 .foregroundColor(.secondary)
             switch status {
             case .loading:
@@ -55,12 +58,19 @@ struct TransferHistoryWorkspace: View {
             case .failed:
                 Text("Transfer records couldn’t be read. No records or downloaded files were changed.")
             case .ready:
+                if sharedHistoryUnavailable {
+                    Text("The shared archive couldn’t be read. Native transfer attempts are still shown.")
+                        .foregroundColor(.secondary)
+                }
+                if sharedHistoryLimited {
+                    Text("Showing up to 500 recent shared archive entries.").foregroundColor(.secondary)
+                }
                 if unreadableCount > 0 {
                     Text("\(unreadableCount) transfer records couldn’t be read and were left unchanged.")
                         .foregroundColor(.secondary)
                 }
                 if records.isEmpty {
-                    Text(unreadableCount > 0 ? "No readable transfer attempts." : "No native transfer attempts yet.")
+                    Text(unreadableCount > 0 ? "No readable transfer attempts." : "No transfer attempts yet.")
                         .foregroundColor(.secondary)
                 } else {
                     HStack {
@@ -78,7 +88,7 @@ struct TransferHistoryWorkspace: View {
                         Table(results, selection: $selection) {
                             TableColumn("Item", value: \.itemLabel)
                             TableColumn("Status", value: \.statusLabel)
-                            TableColumn("Started") { Text($0.started, style: .date) }
+                            TableColumn("Date") { Text($0.started, style: .date) }
                             TableColumn("Output", value: \.outputLabel)
                         }
                         HStack {
@@ -154,7 +164,12 @@ struct TransferHistoryWorkspace: View {
         guard let journal else { return }
         let message: String
         do {
-            message = Self.message(for: try await journal.checkCompletedFiles(id))
+            if let entry = sharedEntries[id] {
+                let checked = try await journal.checkedSharedHistoryFiles(entry)
+                message = Self.message(for: checked.status)
+            } else {
+                message = Self.message(for: try await journal.checkCompletedFiles(id))
+            }
         } catch TransferJournal.Failure.verifying {
             message = "Another History file check is running. Try again shortly."
         } catch is CancellationError {
@@ -171,7 +186,14 @@ struct TransferHistoryWorkspace: View {
         guard let journal else { return }
         let message: String
         do {
-            switch try await HistoryLibraryImport.run(id, journal: journal, library: library) {
+            let result: HistoryLibraryImport.Result
+            if let entry = sharedEntries[id] {
+                let checked = try await journal.checkedSharedHistoryFiles(entry)
+                result = try HistoryLibraryImport.addVerified(checked, to: library)
+            } else {
+                result = try await HistoryLibraryImport.run(id, journal: journal, library: library)
+            }
+            switch result {
             case .unavailable(let evidence): message = Self.message(for: evidence)
             case .noMedia: message = "No verified audio or video files to add."
             case .saveFailed: message = library.message ?? "The files couldn’t be added to Library."
@@ -203,11 +225,42 @@ struct TransferHistoryWorkspace: View {
         do {
             let snapshot = try await journal?.historySnapshot()
             try Task.checkCancellation()
-            records = snapshot?.records ?? []
+            let native = snapshot?.records ?? []
+            let shared: SharedArchiveReader.RecentHistory
+            do {
+                shared = try await journal?.recentSharedHistory() ?? .init()
+                sharedHistoryUnavailable = false
+            } catch is CancellationError { return }
+            catch {
+                shared = .init()
+                sharedHistoryUnavailable = true
+            }
+            try Task.checkCancellation()
+            let merged = Self.merge(native, with: shared.entries)
+            sharedEntries = merged.sharedEntries
+            records = merged.records
+            sharedHistoryLimited = shared.limited
             unreadableCount = snapshot?.unreadableCount ?? 0
             status = .ready
         } catch {
             if !Task.isCancelled { status = .failed }
         }
+    }
+
+    static func merge(_ native: [TransferJournal.Record], with shared: [SharedArchiveReader.HistoryEntry])
+        -> (records: [TransferJournal.Record], sharedEntries: [UUID: SharedArchiveReader.HistoryEntry]) {
+        let ids = Set(native.map(\.id))
+        let outputs = Set(native.filter { $0.state == .completed }.flatMap(\.files))
+        var combined = native
+        var sharedEntries: [UUID: SharedArchiveReader.HistoryEntry] = [:]
+        for entry in shared where !ids.contains(entry.id) && !outputs.contains(entry.path) {
+            guard sharedEntries[entry.id] == nil else { continue }
+            sharedEntries[entry.id] = entry
+            let effective = entry.candidate.relink?.path ?? entry.path
+            combined.append(.init(id: entry.id, directory: URL(fileURLWithPath: effective).deletingLastPathComponent().path,
+                started: entry.completed, state: .completed, files: [effective], reviewedTitle: entry.title))
+        }
+        return (combined.sorted { $0.started == $1.started ? $0.id.uuidString < $1.id.uuidString : $0.started > $1.started },
+                sharedEntries)
     }
 }

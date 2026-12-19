@@ -194,6 +194,25 @@ actor TransferJournal {
         return checked.status
     }
 
+    func recentSharedHistory() async throws -> SharedArchiveReader.RecentHistory {
+        guard let archive = sharedArchive else { return .init() }
+        let read = Task.detached(priority: .utility) { try archive.recentHistory() }
+        return try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
+    }
+
+    func checkedSharedHistoryFiles(
+        _ entry: SharedArchiveReader.HistoryEntry,
+        volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
+    ) async throws -> CheckedFiles {
+        guard let archive = sharedArchive else { throw Failure.invalidRecord }
+        return try await runExplicitProbe {
+            guard try archive.historyEntry(entry.id) == entry else { throw Failure.invalidTransition }
+            let checked = entry.check(volumeAt: volumeAt)
+            guard try archive.historyEntry(entry.id) == entry else { throw Failure.invalidTransition }
+            return checked
+        }
+    }
+
     func checkedCompletedFiles(
         _ id: UUID, volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
     ) async throws -> CheckedFiles {
@@ -206,7 +225,7 @@ actor TransferJournal {
         return checked
     }
 
-    private func runExplicitProbe<Value: Sendable>(_ work: @escaping @Sendable () -> Value) async throws -> Value {
+    private func runExplicitProbe<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws -> Value {
         try Task.checkCancellation()
         guard !checkingFiles else { throw Failure.verifying }
         checkingFiles = true
@@ -214,8 +233,8 @@ actor TransferJournal {
         // Let the journal handle unrelated requests while storage responds.
         // Windows sharing this journal still have one explicit probe slot.
         let probe = Task.detached(priority: .utility, operation: work)
-        let value = await withTaskCancellationHandler {
-            await probe.value
+        let value = try await withTaskCancellationHandler {
+            try await probe.value
         } onCancel: {
             probe.cancel()
         }
