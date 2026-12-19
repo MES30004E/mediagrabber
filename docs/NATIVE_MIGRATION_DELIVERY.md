@@ -818,6 +818,10 @@ selection state displayed by the track menus, adds it to Library
 by reference, and captures the Convert workspace at compact, standard,
 and large sizes in both appearances. The compact 720×520 request has
 its own AppKit geometry bounds; larger screenshots cannot stand in for it.
+Convert settings scroll independently, keeping Convert, Stop, and the
+output actions visible when the window is short or Advanced Options is open.
+Hosted media captures prepare the synthetic input and expand Advanced
+Options to exercise the populated form without starting a UI transfer.
 In regular use, Add to Library is explicit and never moves or
 copies the output. Library Actions can also prepare a selected local video
 in Convert without starting a job or changing that video's reference.

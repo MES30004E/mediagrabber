@@ -18,11 +18,47 @@ struct ConversionWorkspace: View {
     @State private var preset: NativeLocalConversion.Preset = .quickTime
     @State private var resolution: NativeLocalConversion.Resolution = .original
     @State private var keepSubtitles = true
+    @State private var advancedOptions = false
     @State private var message = "Choose a local video to make an MP4 copy."
     @State private var output: URL?
     @State private var outputAdded = false
 
     var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                settings
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+            }
+            Divider()
+            actions
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+        }
+        .onAppear {
+            acceptRequestedSource()
+            #if DEBUG
+            if let sample = NativeWindowSmoke.conversionFixture() {
+                prepareSource(sample)
+                destination = NativeWindowSmoke.fixtureDirectory()
+                advancedOptions = true
+            }
+            #endif
+        }
+        .onChange(of: requestedSource) { _ in acceptRequestedSource() }
+        .onChange(of: converting) { if !$0 { acceptRequestedSource() } }
+        .onDisappear { stop() }
+        .fileImporter(isPresented: $choosingSource, allowedContentTypes: LocalMediaCatalog.videoPickerTypes) { result in
+            if case .success(let url) = result { prepareSource(url) }
+        }
+        .background {
+            Color.clear.fileImporter(isPresented: $choosingDestination, allowedContentTypes: [.folder]) { result in
+                if case .success(let url) = result { destination = url; output = nil; outputAdded = false }
+            }
+        }
+    }
+
+    private var settings: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Convert").font(.title2.bold())
             Text(message).foregroundColor(.secondary)
@@ -37,7 +73,7 @@ struct ConversionWorkspace: View {
             }
             .disabled(converting)
             Text(preset.detail).foregroundColor(.secondary)
-            DisclosureGroup("Advanced Options") {
+            DisclosureGroup("Advanced Options", isExpanded: $advancedOptions) {
                 Picker("Resolution", selection: $resolution) {
                     ForEach(NativeLocalConversion.Resolution.allCases) { option in
                         Text(option.title).tag(option)
@@ -57,8 +93,14 @@ struct ConversionWorkspace: View {
                     .font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
                     .accessibilityLabel("Output filename: \(NativeLocalConversion.outputName(for: source))")
             }
-            Button("Convert to MP4", action: convert)
-                .disabled(converting || source == nil || destination == nil || worker?.arguments.isEmpty != true)
+            if worker?.arguments.isEmpty != true {
+                Text("Conversion requires a bundled media worker.").foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private var actions: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if converting {
                 HStack {
                     if let percent, !stopping {
@@ -72,6 +114,10 @@ struct ConversionWorkspace: View {
                     }
                     Button("Stop Conversion") { stop() }.disabled(stopping)
                 }
+            } else {
+                Button("Convert to MP4", action: convert)
+                    .disabled(source == nil || destination == nil || worker?.arguments.isEmpty != true)
+                    .accessibilityIdentifier("convert-start")
             }
             if let output {
                 HStack {
@@ -79,23 +125,6 @@ struct ConversionWorkspace: View {
                     Button(outputAdded ? "Added to Library" : "Add to Library") { addToLibrary(output) }
                         .disabled(outputAdded)
                 }
-            }
-            if worker?.arguments.isEmpty != true {
-                Text("Conversion requires a bundled media worker.").foregroundColor(.secondary)
-            }
-            Spacer()
-        }
-        .padding(16)
-        .onAppear { acceptRequestedSource() }
-        .onChange(of: requestedSource) { _ in acceptRequestedSource() }
-        .onChange(of: converting) { if !$0 { acceptRequestedSource() } }
-        .onDisappear { stop() }
-        .fileImporter(isPresented: $choosingSource, allowedContentTypes: LocalMediaCatalog.videoPickerTypes) { result in
-            if case .success(let url) = result { source = url; output = nil }
-        }
-        .background {
-            Color.clear.fileImporter(isPresented: $choosingDestination, allowedContentTypes: [.folder]) { result in
-                if case .success(let url) = result { destination = url; output = nil }
             }
         }
     }
@@ -109,6 +138,11 @@ struct ConversionWorkspace: View {
     private func acceptRequestedSource() {
         guard let requested = requestedSource, !converting else { return }
         requestedSource = nil
+        prepareSource(requested)
+    }
+
+    private func prepareSource(_ requested: URL) {
+        guard !converting else { return }
         output = nil
         outputAdded = false
         let scoped = requested.startAccessingSecurityScopedResource()
