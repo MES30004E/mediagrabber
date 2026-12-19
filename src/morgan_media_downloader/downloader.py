@@ -259,6 +259,7 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
         progress(job)
 
     def completed_file(filename: str) -> None:
+        require_reserved_destination()
         record_job_file(job, filename, "final")
         job.output_file = filename
 

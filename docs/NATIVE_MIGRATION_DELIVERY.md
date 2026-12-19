@@ -337,3 +337,8 @@ directory is not recreated, nor is a replacement used. Legacy clients that
 omit identity keep their existing destination behavior. Local worker tests
 cover both missing and replaced paths and verify the pair reaches the real
 worker. This still is not a file-descriptor sandbox for every engine write.
+
+Fault-injection tests now also replace the folder after metadata extraction and
+at terminal output reporting. Transfer is blocked in the first case; in the
+second the completion hook refuses to claim a file in the replacement folder.
+The synthetic replacement is kept intact.

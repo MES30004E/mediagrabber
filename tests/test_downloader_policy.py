@@ -87,6 +87,52 @@ def test_reserved_destination_rejects_replacement_before_starting_engine(tmp_pat
     assert not FakeYDL.attempts
 
 
+def test_reserved_destination_rechecks_after_metadata_and_before_transfer(tmp_path, monkeypatch):
+    folder = tmp_path / "reserved"
+    folder.mkdir()
+    job, run = _run(folder, monkeypatch)
+    identity = folder.stat()
+    job.options.destination_device, job.options.destination_inode = identity.st_dev, identity.st_ino
+    extract = FakeYDL.extract_info
+
+    def replace_during_analysis(self, url, download=False):
+        result = extract(self, url, download=download)
+        folder.rename(tmp_path / "relocated")
+        folder.mkdir()
+        return result
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Transfer must not start against replacement storage")
+
+    monkeypatch.setattr(FakeYDL, "extract_info", replace_during_analysis)
+    monkeypatch.setattr(FakeYDL, "process_ie_result", forbidden)
+    result = run()
+    assert result.status == JobStatus.FAILED
+    assert not list(folder.iterdir())
+    assert not result.final_files
+
+
+def test_reserved_destination_swap_at_completion_does_not_claim_replacement_file(tmp_path, monkeypatch):
+    folder = tmp_path / "reserved"
+    folder.mkdir()
+    job, run = _run(folder, monkeypatch)
+    identity = folder.stat()
+    job.options.destination_device, job.options.destination_inode = identity.st_dev, identity.st_ino
+
+    def swap_then_notify(self, info, download=True):
+        folder.rename(tmp_path / "relocated")
+        folder.mkdir()
+        replacement = folder / "Readable title.mp4"
+        replacement.write_bytes(b"unowned fixture")
+        self.params["post_hooks"][0](str(replacement))
+
+    monkeypatch.setattr(FakeYDL, "process_ie_result", swap_then_notify)
+    result = run()
+    assert result.status == JobStatus.FAILED
+    assert not result.final_files
+    assert (folder / "Readable title.mp4").read_bytes() == b"unowned fixture"
+
+
 def test_auto_login_failure_retries_with_real_chrome_profile(tmp_path, monkeypatch):
     job, run = _run(tmp_path, monkeypatch, profile="Profile 2")
     FakeYDL.require_login = True
