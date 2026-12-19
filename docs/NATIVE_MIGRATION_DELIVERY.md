@@ -179,12 +179,16 @@ on the respective content views. Swift build and all 31 tests passed, as did
 60 backend tests, 288 Cocoa fallback regressions and nine protocol fixtures.
 This proves automated native launch and appearance capture, not human visual
 review, fullscreen QA, or playback-control qualification. The smoke run does
-not upload the images. Linux and fallback packaging have separate results.
+not upload the images. Linux passed 1,205 Python and 10 JavaScript tests,
+with zero JavaScript skips; fallback packaging has started separately.
 
 Library now has a session catalog of explicitly imported local files, with
 multi-file import, title search, type filtering, and title/recent sorting. The
 catalog is kept when switching within a window; leaving Library stops playback.
 Import does not scan storage or infer archive membership. New Swift tests cover
 local-only references, repeated import, and stable selection IDs through search
-and sort; these tests still require the next hosted run. Durable catalog records,
-thumbnails and archive-managed locations remain open.
+and sort; these tests still require the next hosted run. A selected-file
+Quick Look thumbnail requests only the selected, explicitly imported local file,
+with no per-row tasks or disk cache. Host verification and visual review of the
+thumbnail are pending. Durable catalog records and archive-managed locations
+remain open.

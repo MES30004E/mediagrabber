@@ -72,6 +72,12 @@ struct LocalPlaybackWorkspace: View {
                     }
                     .frame(minHeight: 110, maxHeight: hasPlayerItem ? 150 : .infinity)
                 }
+                if !hasPlayerItem, let entry = results.first(where: { $0.id == marked }) {
+                    HStack(spacing: 12) {
+                        LibraryThumbnail(url: entry.url).id(entry.id)
+                        Text(entry.title).lineLimit(2)
+                    }
+                }
             }
             if let selected {
                 Text(selected.lastPathComponent).font(.headline).lineLimit(2)
