@@ -78,6 +78,22 @@ final class SharedArchiveReaderTests: XCTestCase {
         XCTAssertTrue(uncertain.guidance.contains { $0.contains("Check their files in History") })
     }
 
+    func testBatchSeparatesDeferredChecksFromActualUncertainty() throws {
+        let checked = "v1:youtube:AAAAAAAAAAA", deferred = "v1:youtube:BBBBBBBBBBB"
+        let unrelated = "v1:youtube:CCCCCCCCCCC"
+        let ids = [checked, deferred, deferred, unrelated]
+        let review = try ArchiveBatchReview.evaluate(ids, active: []) { key in
+            if key == deferred { return nil }
+            return key == checked ? .needsVerification : .new
+        }
+        XCTAssertEqual(review.uncertain, 1)
+        XCTAssertEqual(review.deferred, 1)
+        XCTAssertEqual(review.decisions, [.held, .deferred, .repeated, .ready])
+        XCTAssertEqual(review.actionSummary, "1 ready · 1 skipped · 2 held")
+        XCTAssertTrue(review.summary.contains("Deferred checks: 1"))
+        XCTAssertEqual(zip(ids, review.decisions).compactMap { id, value in value == .deferred ? id : nil }, [deferred])
+    }
+
     private let key = "v1:youtube:abcdefghijk"
 
     private func sql(_ db: OpaquePointer, _ statement: String) throws {

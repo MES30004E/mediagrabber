@@ -123,7 +123,7 @@ enum ReviewedTransfer {
         var result = BatchResult()
         if Task.isCancelled { throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: true) }
         result.existing = confirmed.review.existing
-        result.held = confirmed.review.unavailable + confirmed.review.uncertain + confirmed.review.active
+        result.held = confirmed.review.unavailable + confirmed.review.uncertain + confirmed.review.active + confirmed.review.deferred
         result.repeated = confirmed.review.repeated
         let receipt = try await journal.beginBatchReceipt(selectedCount: rows.count, result: result)
         await batchProgress(.init(selected: rows.count, result: result))

@@ -233,7 +233,7 @@ actor TransferJournal {
                 let records = local[key] ?? []
                 let evidence = shared[key]
                 if records.isEmpty && evidence == nil { return journal.unreadableCount == 0 ? .new : .needsVerification }
-                guard remaining > 0, DispatchTime.now() < deadline else { return .needsVerification }
+                guard remaining > 0, DispatchTime.now() < deadline else { return nil }
                 remaining -= 1
                 let boundedVolume: @Sendable (URL) -> UUID? = { url in
                     guard !Task.isCancelled, DispatchTime.now() < deadline else { return nil }
@@ -241,7 +241,7 @@ actor TransferJournal {
                 }
                 let native: Admission = records.isEmpty ? .new : Self.classify(records, force: false, volumeAt: boundedVolume)
                 let fallback = evidence?.admission(force: false, volumeAt: boundedVolume) ?? .new
-                if DispatchTime.now() >= deadline { return .needsVerification }
+                if DispatchTime.now() >= deadline { return nil }
                 let outcome = Self.mergeAdmission(native, fallback)
                 if journal.unreadableCount != 0 && outcome == .missing { return .needsVerification }
                 return outcome

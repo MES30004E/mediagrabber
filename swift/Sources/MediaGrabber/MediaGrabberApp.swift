@@ -534,6 +534,17 @@ private struct PreviewWorkspace: View {
                                 ForEach(batchReview.review.guidance, id: \.self) { message in
                                     Text(message).font(.callout).foregroundColor(.secondary)
                                 }
+                                if batchReview.review.deferred > 0 {
+                                    Button("Select Deferred Checks") {
+                                        preview.select(Set(zip(batchReview.sources, batchReview.review.decisions).compactMap { id, decision in
+                                            decision == .deferred ? id : nil
+                                        }))
+                                        previewQuery = ""
+                                        forceCandidate = nil
+                                        clearBatchReview()
+                                    }
+                                    .disabled(transferring || batchReviewTask != nil)
+                                }
                             }
                         }
                         if selectionNeedsMediaTools && (preview.selected.count == 1 || batchReview != nil) {

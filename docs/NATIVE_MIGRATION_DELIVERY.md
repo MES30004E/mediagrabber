@@ -899,6 +899,9 @@ permission to start a download before the normal per-item recheck.
 The same review and confirmation summarize ready, skipped, and held items.
 The review explains missing-file recovery and flags any ready item without a
 duplicate identity instead of implying it has already been cleared.
+When the bounded file-check budget runs out, the remaining checks are
+marked deferred, not failed. Users can select just those rows for a separate
+check. Deferred rows never become eligible without verification.
 Choosing a destination also runs the archive check if the selection has not
 been checked yet; the separate check remains available as a preview. A batch
 with nothing eligible never opens the folder chooser on first check or
