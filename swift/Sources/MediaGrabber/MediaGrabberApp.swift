@@ -5,7 +5,7 @@ import SwiftUI
 struct MediaGrabberApp: App {
     var body: some Scene {
         WindowGroup("MediaGrabber") {
-            PreviewWorkspace(service: developmentService())
+            MainWorkspace(service: developmentService())
                 #if DEBUG
                 .task { await NativeWindowSmoke.runIfRequested() }
                 #endif
@@ -34,6 +34,36 @@ struct MediaGrabberApp: App {
     }
 }
 
+private struct MainWorkspace: View {
+    let service: PreviewService?
+    @State private var destination: Destination? = .download
+
+    private enum Destination: Hashable { case download, library }
+
+    var body: some View {
+        NavigationView {
+            List(selection: $destination) {
+                Label("Download", systemImage: "arrow.down.circle").tag(Destination.download)
+                Label("Library", systemImage: "play.rectangle").tag(Destination.library)
+            }
+            .listStyle(.sidebar)
+            .frame(minWidth: 150, idealWidth: 165)
+
+            ZStack {
+                // Keep the preview's input and selection while browsing Library.
+                PreviewWorkspace(service: service)
+                    .opacity(destination == .library ? 0 : 1)
+                    .allowsHitTesting(destination != .library)
+                    .accessibilityHidden(destination == .library)
+                if destination == .library {
+                    LocalPlaybackWorkspace()
+                }
+            }
+            .frame(minWidth: 540, minHeight: 440)
+        }
+    }
+}
+
 private struct PreviewWorkspace: View {
     let service: PreviewService?
     @State private var input = ""
@@ -43,14 +73,7 @@ private struct PreviewWorkspace: View {
     @FocusState private var inputFocused: Bool
 
     var body: some View {
-        NavigationView {
-            List {
-                Label("Download", systemImage: "arrow.down.circle")
-                    .accessibilityAddTraits(.isSelected)
-            }
-            .listStyle(.sidebar)
-            .frame(minWidth: 150, idealWidth: 165)
-
+        Group {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Download").font(.title2.bold())
                 Text("Links or search terms").font(.headline)

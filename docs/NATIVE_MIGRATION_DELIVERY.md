@@ -151,3 +151,14 @@ The full local regression suite including archive candidate persistence passed
 1,194 tests (five existing Qt warnings). The isolated file-evidence and relink
 changes were added afterward; the focused archive, identity and window-gate
 suite passed 45 tests.
+
+### Native playback slice
+
+The Swift sidebar now separates Download and Library. Library can open an
+explicitly chosen local media file, check AVFoundation playability, and present
+`AVPlayerView` controls with fullscreen enabled. Unsupported/unavailable inputs
+have a clear failure and a user-triggered default-player fallback. Leaving the
+Library tears down this playback session. No catalog, thumbnail index, history
+import or relink wiring is implied. The new local-audio fixture tests asset
+loading, not rendered playback; hosted build, controls, alternate tracks and
+actual video/audio playback still require verification.

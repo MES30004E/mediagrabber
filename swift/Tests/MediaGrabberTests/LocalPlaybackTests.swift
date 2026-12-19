@@ -1,0 +1,33 @@
+import AVFoundation
+import XCTest
+@testable import MediaGrabber
+
+final class LocalPlaybackTests: XCTestCase {
+    func testRemoteURLIsRejectedBeforeAssetLoad() async throws {
+        let url = try XCTUnwrap(URL(string: "https://example.test/media.mp4"))
+        do {
+            _ = try await LocalPlayback.asset(at: url)
+            XCTFail("Remote input must not be handed to playback")
+        } catch LocalPlayback.Failure.notLocal {
+            // Expected before touching disk or network.
+        }
+    }
+
+    func testRealAVFoundationReadsLocalPCMFixture() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathExtension("wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1))
+        let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8_000))
+        pcm.frameLength = 8_000
+        let channel = try XCTUnwrap(pcm.floatChannelData?[0])
+        for index in 0..<8_000 { channel[index] = 0 }
+        do {
+            let output = try AVAudioFile(forWriting: url, settings: format.settings)
+            try output.write(from: pcm)
+        }
+        let asset = try await LocalPlayback.asset(at: url)
+        let duration = try await asset.load(.duration)
+        XCTAssertEqual(duration.seconds, 1, accuracy: 0.05)
+    }
+}
