@@ -265,8 +265,9 @@ private struct PreviewWorkspace: View {
         let isFiltered = !previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let results = isFiltered ? filteredRows : preview.tableRows
         let visibleIDs = filteredIDs
-        Group {
-            VStack(alignment: .leading, spacing: 12) {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
                 Text("Download").font(.title2.bold())
                 Text("Links or search terms").font(.headline)
                 TextEditor(text: $input)
@@ -276,28 +277,6 @@ private struct PreviewWorkspace: View {
                     .frame(height: 76)
                     .border(Color.secondary.opacity(0.4))
                     .disabled(work != nil)
-                HStack {
-                    Button("Analyse", action: analyse)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(service == nil || work != nil || runtimeCheck != nil || inputIssue != nil || connection.configuration == nil)
-                    if work != nil {
-                        Button(cancelLabel) {
-                            stopWork()
-                        }
-                            .disabled(stopPending)
-                            .keyboardShortcut(.cancelAction)
-                    }
-                    if work == nil, canOfferInputGrouping {
-                        Button("Split Input for Review") {
-                            guard let groups = PreviewState.inputGroups(from: input) else {
-                                status = "This input can’t be split safely. Check for an overlong line or hidden control characters."
-                                return
-                            }
-                            inputGroups = groups
-                            loadInputGroup(0)
-                        }
-                    }
-                }
                 if !transferring {
                     DisclosureGroup("Download Readiness") {
                         Text(DownloadReadiness.scope(workerAvailable: service != nil, transfersEnabled: journal != nil))
@@ -453,6 +432,7 @@ private struct PreviewWorkspace: View {
                                 Text(row.matchLabel)
                             }
                         }
+                        .frame(minHeight: 210, idealHeight: 280, maxHeight: 340)
                         .disabled(transferring)
                     }
                     HStack {
@@ -494,10 +474,6 @@ private struct PreviewWorkspace: View {
                             if let batchReviewStatus { Text(batchReviewStatus).foregroundColor(.secondary) }
                             if let batchReview { Text(batchReview.review.summary).foregroundColor(.secondary) }
                         }
-                        Button("Choose Download Folder…") { chooseDownloadFolder() }
-                            .disabled(preview.selected.isEmpty || transferring || batchReviewTask != nil || !preferences.subtitlesAreValid ||
-                                      (selectionNeedsMediaTools && (preview.selected.count == 1 || batchReview != nil)) ||
-                                      (isFiltered && preview.selected.isDisjoint(with: visibleIDs)))
                         if selectionNeedsMediaTools && (preview.selected.count == 1 || batchReview != nil) {
                             Text("Some selected options need FFmpeg and FFprobe. Choose Automatic without embedded subtitles, or use a build with both tools.")
                                 .foregroundColor(.secondary)
@@ -514,13 +490,42 @@ private struct PreviewWorkspace: View {
                             .disabled(transferring || !preferences.subtitlesAreValid || selectionNeedsMediaTools)
                         }
                     }
-                } else {
-                    Spacer()
+                }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            }
+            Divider()
+            HStack {
+                Button("Analyse", action: analyse)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(service == nil || work != nil || runtimeCheck != nil || inputIssue != nil || connection.configuration == nil)
+                if work != nil {
+                    Button(cancelLabel, action: stopWork)
+                        .disabled(stopPending)
+                        .keyboardShortcut(.cancelAction)
+                }
+                if work == nil, canOfferInputGrouping {
+                    Button("Split Input for Review") {
+                        guard let groups = PreviewState.inputGroups(from: input) else {
+                            status = "This input can’t be split safely. Check for an overlong line or hidden control characters."
+                            return
+                        }
+                        inputGroups = groups
+                        loadInputGroup(0)
+                    }
+                }
+                Spacer()
+                if review != nil, preview.stage == .ready {
+                    Button("Choose Download Folder…", action: chooseDownloadFolder)
+                        .disabled(preview.selected.isEmpty || transferring || batchReviewTask != nil || !preferences.subtitlesAreValid ||
+                                  (selectionNeedsMediaTools && (preview.selected.count == 1 || batchReview != nil)) ||
+                                  (isFiltered && preview.selected.isDisjoint(with: visibleIDs)))
                 }
             }
             .padding(16)
-            .frame(minWidth: 540, minHeight: 440)
         }
+        .frame(minWidth: 540, minHeight: 440)
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
             guard review != nil, !transferring, preferences.subtitlesAreValid, !selectionNeedsMediaTools else { return }
             switch result {
