@@ -18,6 +18,16 @@ struct ArchiveBatchReview: Equatable, Sendable {
     var unknownIdentity = 0
 
     var readyCount: Int { new + missing + unknownIdentity }
+    var emptyActionMessage: String? {
+        guard readyCount == 0 else { return nil }
+        if unavailable > 0 {
+            return "No items are ready. Reconnect the original storage, then check again."
+        }
+        if existing > 0 && uncertain == 0 && active == 0 {
+            return "No items need downloading. To re-download a verified item, select that item on its own."
+        }
+        return "No items are ready. Review the archive statuses, then check again."
+    }
 
     var summary: String {
         "New: \(new) · Existing: \(existing) · Missing: \(missing) · Storage unavailable: \(unavailable)\n" +

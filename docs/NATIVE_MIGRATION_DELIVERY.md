@@ -846,6 +846,11 @@ classification beside each reviewed item, including verified existing,
 previously downloaded but missing, and storage unavailable. The review
 still checks each stable identity once, and those labels do not grant
 permission to start a download before the normal per-item recheck.
+Choosing a destination also runs the archive check if the selection has not
+been checked yet; the separate check remains available as a preview. A batch
+with nothing eligible never opens the folder chooser on first check or
+starts a transfer, and explains how to recover or select a verified item
+for an explicit re-download.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

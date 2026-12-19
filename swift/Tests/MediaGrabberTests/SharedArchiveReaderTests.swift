@@ -25,7 +25,18 @@ final class SharedArchiveReaderTests: XCTestCase {
                                        "Storage unavailable", "New", "Repeated in selection", "Identity unknown"])
         XCTAssertEqual(review.decisions, [.existing, .ready, .held, .ready, .repeated, .ready])
         XCTAssertEqual(review.readyCount, 3)
+        XCTAssertNil(review.emptyActionMessage)
         XCTAssertEqual(inspected, [old, missing, offline, fresh])
+    }
+
+    func testBatchWithNoEligibleItemsExplainsHowToProceed() throws {
+        let key = "v1:youtube:AAAAAAAAAAA"
+        let existing = try ArchiveBatchReview.evaluate([key, key], active: []) { _ in .existing }
+        XCTAssertTrue(try XCTUnwrap(existing.emptyActionMessage).contains("select that item on its own"))
+        let offline = try ArchiveBatchReview.evaluate([key], active: []) { _ in .storageUnavailable }
+        XCTAssertTrue(try XCTUnwrap(offline.emptyActionMessage).contains("Reconnect"))
+        let missing = try ArchiveBatchReview.evaluate([key], active: []) { _ in .missing }
+        XCTAssertNil(missing.emptyActionMessage)
     }
 
     private let key = "v1:youtube:abcdefghijk"

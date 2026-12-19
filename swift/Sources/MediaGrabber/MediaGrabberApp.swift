@@ -416,16 +416,18 @@ private struct PreviewWorkspace: View {
                         }
                         .disabled(transferring)
                         if preview.selected.count > 1 {
-                            Button("Check Selected Downloads") { checkSelectedDownloads() }
+                            Button(batchReview == nil ? "Check Selected Downloads" : "Check Selected Downloads Again") {
+                                checkSelectedDownloads()
+                            }
                                 .disabled(transferring || batchReviewTask != nil)
                             if let batchReviewStatus { Text(batchReviewStatus).foregroundColor(.secondary) }
                             if let batchReview { Text(batchReview.review.summary).foregroundColor(.secondary) }
                         }
-                        Button("Choose Download Folder…") { pickingFolder = true }
-                            .disabled(preview.selected.isEmpty || transferring || batchReviewTask != nil || !preferences.subtitlesAreValid || selectionNeedsMediaTools ||
-                                      (preview.selected.count > 1 && (batchReview?.review.readyCount ?? 0) == 0) ||
+                        Button("Choose Download Folder…") { chooseDownloadFolder() }
+                            .disabled(preview.selected.isEmpty || transferring || batchReviewTask != nil || !preferences.subtitlesAreValid ||
+                                      (selectionNeedsMediaTools && (preview.selected.count == 1 || batchReview != nil)) ||
                                       (isFiltered && preview.selected.isDisjoint(with: visibleIDs)))
-                        if selectionNeedsMediaTools {
+                        if selectionNeedsMediaTools && (preview.selected.count == 1 || batchReview != nil) {
                             Text("Some selected options need FFmpeg and FFprobe. Choose Automatic without embedded subtitles, or use a build with both tools.")
                                 .foregroundColor(.secondary)
                         }
@@ -729,7 +731,23 @@ private struct PreviewWorkspace: View {
     }
 
     @MainActor
-    private func checkSelectedDownloads() {
+    private func chooseDownloadFolder() {
+        if preview.selected.count > 1 {
+            if let batchReview, Set(batchReview.sources) == preview.selected {
+                if let message = batchReview.review.emptyActionMessage {
+                    batchReviewStatus = message
+                    return
+                }
+            } else {
+                checkSelectedDownloads(thenChooseFolder: true)
+                return
+            }
+        }
+        pickingFolder = true
+    }
+
+    @MainActor
+    private func checkSelectedDownloads(thenChooseFolder: Bool = false) {
         guard let journal, preview.selected.count > 1 else { return }
         clearBatchReview()
         let selected = preview.selected
@@ -743,7 +761,13 @@ private struct PreviewWorkspace: View {
                 guard !Task.isCancelled, preview.completedRequestID == request, preview.selected == selected else { return }
                 batchReview = .init(request: request, sources: rows.map(\.id), review: checked)
                 batchArchiveLabels = Dictionary(uniqueKeysWithValues: zip(rows.map(\.id), checked.labels))
-                batchReviewStatus = "Archive review only. No downloads were started."
+                batchReviewStatus = checked.emptyActionMessage ?? "Archive review only. No downloads were started."
+                if thenChooseFolder, checked.readyCount > 0, review != nil, !transferring,
+                   preferences.subtitlesAreValid, !selectionNeedsMediaTools,
+                   previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                    !selected.isDisjoint(with: filteredIDs) {
+                    pickingFolder = true
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 batchReviewStatus = "The archive check couldn’t finish. No downloads were started."
