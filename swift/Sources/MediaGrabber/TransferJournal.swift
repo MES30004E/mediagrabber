@@ -73,6 +73,20 @@ actor TransferJournal {
 
         var hasConfirmedFailure: Bool { state == .interrupted && failureKind != nil }
 
+        static func attemptOrdinals(_ records: [Self]) throws -> [UUID: Int] {
+            // History is newest-first. Number retained native attempts from
+            // the oldest without merging distinct outputs or relying on titles.
+            var countByIdentity: [String: Int] = [:]
+            var ordinalByAttempt: [UUID: Int] = [:]
+            for record in records.reversed() {
+                try Task.checkCancellation()
+                guard let identity = TransferJournal.reviewedMediaIdentity(record.mediaIdentity) else { continue }
+                countByIdentity[identity, default: 0] += 1
+                if let count = countByIdentity[identity], count > 1 { ordinalByAttempt[record.id] = count }
+            }
+            return ordinalByAttempt
+        }
+
         private func matches(term: String, state: State?) -> Bool {
             (state == nil || self.state == state) &&
                 (term.isEmpty || statusLabel.localizedStandardContains(term) ||

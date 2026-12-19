@@ -3,6 +3,19 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testAttemptOrdinalsUseOnlyStableIdentityAndKeepEveryAttempt() throws {
+        let identity = "v1:youtube:abcdefghijk"
+        let first = TransferJournal.Record(id: UUID(), directory: "/fixture/1", started: .distantPast,
+            mediaIdentity: identity, state: .interrupted, files: [], reviewedTitle: "A different title")
+        let second = TransferJournal.Record(id: UUID(), directory: "/fixture/2", started: .distantFuture,
+            mediaIdentity: identity, state: .completed, files: ["/fixture/2/file.mp4"], reviewedTitle: "Title")
+        let unrelated = TransferJournal.Record(id: UUID(), directory: "/fixture/3", started: .distantFuture,
+            state: .completed, files: ["/fixture/3/file.mp4"], reviewedTitle: "Title")
+        let records = [unrelated, second, first]
+        XCTAssertEqual(try TransferJournal.Record.attemptOrdinals(records), [second.id: 2])
+        XCTAssertEqual(records.count, 3)
+    }
+
     func testHistorySeparatesConfirmedFailuresFromInterruptedAttempts() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

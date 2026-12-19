@@ -970,3 +970,6 @@ New native attempts retain the reviewed item's bounded, single-line title.
 History shows and searches that title even when an attempt was interrupted
 before a final filename was available. Old records fall back to the output
 or attempt folder name; the journal does not add source URLs or credentials.
+History labels the second and subsequent retained native attempts for a
+stable platform ID. It does not group unrelated titles, hide unsuccessful
+attempts, or infer retry counts for legacy records lacking stable identity.

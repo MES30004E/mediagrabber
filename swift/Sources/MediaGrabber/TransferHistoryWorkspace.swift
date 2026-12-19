@@ -7,6 +7,7 @@ struct TransferHistoryWorkspace: View {
     @State private var records: [TransferJournal.Record] = []
     @State private var results: [TransferJournal.Record] = []
     @State private var sharedEntries: [UUID: SharedArchiveReader.HistoryEntry] = [:]
+    @State private var attemptOrdinals: [UUID: Int] = [:]
     @State private var sharedHistoryLimited = false
     @State private var sharedHistoryUnavailable = false
     @State private var latestBatch: BatchReceipt?
@@ -119,7 +120,10 @@ struct TransferHistoryWorkspace: View {
                             .foregroundColor(.secondary)
                     } else {
                         Table(results, selection: $selection) {
-                            TableColumn("Item", value: \.itemLabel)
+                            TableColumn("Item") { record in
+                                Text(record.itemLabel)
+                                    .help(record.itemLabel)
+                            }
                             TableColumn("Status") { record in
                                 if let fileCheck, fileCheck.id == record.id, let evidence = fileCheck.evidence {
                                     Text(Self.statusLabel(for: evidence))
@@ -128,6 +132,11 @@ struct TransferHistoryWorkspace: View {
                                 }
                             }
                             TableColumn("Date") { Text($0.started, style: .date) }
+                            TableColumn("Attempt") { record in
+                                if let ordinal = attemptOrdinals[record.id] {
+                                    Text("#\(ordinal)").accessibilityLabel("Native attempt \(ordinal)")
+                                }
+                            }
                             TableColumn("Output", value: \.outputLabel)
                         }
                         HStack {
@@ -353,6 +362,10 @@ struct TransferHistoryWorkspace: View {
             }
             try Task.checkCancellation()
             let merged = Self.merge(native, with: shared.entries)
+            let numbered = Task.detached(priority: .utility) { try TransferJournal.Record.attemptOrdinals(native) }
+            let ordinals = try await withTaskCancellationHandler { try await numbered.value } onCancel: { numbered.cancel() }
+            try Task.checkCancellation()
+            attemptOrdinals = ordinals
             sharedEntries = merged.sharedEntries
             records = merged.records
             updateResults()
