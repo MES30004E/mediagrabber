@@ -5,7 +5,18 @@ Better UX and Public Releases master goal. The Critical UX, Scalability and
 Architecture Addendum changes the implementation order below. An existing helper,
 passing unit test or metadata inspector is not evidence of a finished feature.
 
-## Active mission — 7 November 2026
+## Active mission — native Swift product
+
+The corrected goal makes Swift the shipping macOS frontend. Direction A (one
+workspace with staged controls) is selected. The validated Python/PySide6 app is
+a fallback and behavioral reference, not the target of the professional redesign.
+See [Native migration delivery](NATIVE_MIGRATION_DELIVERY.md) for the native
+milestones and evidence gates. All feature rows below remain in force; their old
+Qt component pointers describe existing evidence, not a mandate to build two
+frontends. In particular, playback V02 now evaluates AVFoundation/AVKit rather
+than Qt as the primary native player.
+
+## Historical mission — 7 November 2026
 
 The Full Product Completion Mission supersedes the earlier execution order, not
 its requirements. Work through A baseline → B P0 stability/queue completion →

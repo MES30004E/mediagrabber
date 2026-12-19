@@ -1,0 +1,122 @@
+import MorganBackendClient
+import SwiftUI
+
+@main
+struct MediaGrabberApp: App {
+    var body: some Scene {
+        WindowGroup("MediaGrabber") {
+            PreviewWorkspace(service: developmentService())
+        }
+    }
+
+    // Explicit development paths only. A distributed app needs a separately
+    // qualified bundled-worker locator, not PATH search or environment discovery.
+    private func developmentService() -> PreviewService? {
+        let env = ProcessInfo.processInfo.environment
+        guard let python = env["MEDIAGRABBER_DEV_PYTHON"], python.hasPrefix("/"),
+              let root = env["MEDIAGRABBER_DEV_ROOT"], root.hasPrefix("/"),
+              let state = env["MEDIAGRABBER_DEV_STATE"], state.hasPrefix("/") else { return nil }
+        let repository = URL(fileURLWithPath: root, isDirectory: true)
+        let stateRoot = URL(fileURLWithPath: state, isDirectory: true)
+        var workerEnvironment = ["PYTHONPATH": repository.appendingPathComponent("src").path,
+                                 "PYTHONDONTWRITEBYTECODE": "1",
+                                 "MORGAN_DATA_DIR": stateRoot.appendingPathComponent("data").path,
+                                 "MORGAN_CACHE_DIR": stateRoot.appendingPathComponent("cache").path,
+                                 "MORGAN_LOG_DIR": stateRoot.appendingPathComponent("logs").path]
+        if let tmp = env["TMPDIR"] { workerEnvironment["TMPDIR"] = tmp }
+        return PreviewService(configuration: WorkerConfiguration(
+            executable: URL(fileURLWithPath: python),
+            workingDirectory: repository, environment: workerEnvironment
+        ))
+    }
+}
+
+private struct PreviewWorkspace: View {
+    let service: PreviewService?
+    @State private var input = ""
+    @State private var preview = PreviewState()
+    @State private var work: Task<Void, Never>?
+    @State private var status = "Paste links or search terms to review available media."
+    @FocusState private var inputFocused: Bool
+
+    var body: some View {
+        NavigationView {
+            List {
+                Label("Download", systemImage: "arrow.down.circle")
+                    .accessibilityAddTraits(.isSelected)
+            }
+            .listStyle(.sidebar)
+            .frame(minWidth: 150, idealWidth: 165)
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Download").font(.title2.bold())
+                Text("Links or search terms").font(.headline)
+                TextEditor(text: $input)
+                    .font(.body)
+                    .focused($inputFocused)
+                    .accessibilityLabel("Links or search terms")
+                    .frame(height: 76)
+                    .border(Color.secondary.opacity(0.4))
+                    .disabled(work != nil)
+                HStack {
+                    Button("Analyse", action: analyse)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(service == nil || work != nil || PreviewState.inputs(from: input).isEmpty)
+                    if work != nil {
+                        Button("Cancel") { work?.cancel() }.keyboardShortcut(.cancelAction)
+                    }
+                }
+                Text(service == nil ? "The analysis worker is not configured." : status)
+                if preview.stage == .ready && !preview.rows.isEmpty {
+                    Table(preview.rows.map(PreviewRow.init), selection: Binding(
+                        get: { preview.selected }, set: { preview.select($0) }
+                    )) {
+                        TableColumn("Title", value: \.item.title)
+                        TableColumn("Uploader", value: \.item.uploader)
+                        TableColumn("Source", value: \.item.source)
+                    }
+                    HStack {
+                        Button("Select All") { preview.selectAll() }
+                        Button("Select None") { preview.select([]) }
+                        Spacer()
+                        Text("\(preview.selected.count) selected")
+                    }
+                } else {
+                    Spacer()
+                }
+            }
+            .padding(16)
+            .frame(minWidth: 540, minHeight: 440)
+        }
+        .onAppear { inputFocused = true }
+        .onDisappear { work?.cancel() }
+    }
+
+    private func analyse() {
+        guard let service, work == nil else { return }
+        let inputs = PreviewState.inputs(from: input)
+        guard !inputs.isEmpty else { return }
+        preview = PreviewState()
+        status = "Analysing…"
+        work = Task { @MainActor in
+            defer { work = nil }
+            do {
+                let result = try await service.analyse(inputs)
+                try Task.checkCancellation()
+                preview = result
+                switch result.stage {
+                case .ready: status = result.rows.isEmpty ? "No media found." : "\(result.rows.count) items ready to review."
+                case .cancelled: status = "Analysis cancelled."
+                default: status = "Analysis failed. Check the input or use the Python fallback for authenticated analysis."
+                }
+            } catch {
+                status = Task.isCancelled ? "Analysis cancelled." : "Analysis couldn't finish. Check the worker setup and try again."
+            }
+        }
+    }
+}
+
+private struct PreviewRow: Identifiable {
+    let item: MediaItem
+    var id: UUID { item.sourceID }
+}

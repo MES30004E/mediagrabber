@@ -73,12 +73,13 @@ public actor BackendClient {
             fail(safe); throw safe
         }
     }
-    public func send(_ payload: CommandPayload, jobID: UUID? = nil) async throws -> BackendMessage {
+    public func send(_ payload: CommandPayload, jobID: UUID? = nil, requestID: UUID = UUID()) async throws -> BackendMessage {
         guard state == .ready, payload.type != .hello, payload.type != .shutdown else { throw BackendError.invalidLifecycle }
         if payload.type == .cancelJob && jobID == nil { throw BackendError.malformedFrame }
-        return try await issue(BackendCommand(payload, sessionID: sessionID, jobID: jobID))
+        return try await issue(BackendCommand(payload, requestID: requestID, sessionID: sessionID, jobID: jobID))
     }
     private func issue(_ command: BackendCommand) async throws -> BackendMessage {
+        guard requests[command.requestID] == nil else { throw BackendError.malformedFrame }
         guard pending.count < 128, requests.count < 65536 else { throw BackendError.capacityExceeded }
         let bytes = try command.framed()
         let id = command.requestID

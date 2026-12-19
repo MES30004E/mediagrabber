@@ -1,4 +1,9 @@
-# Migration phases — proposed plan for review
+# Migration phases — historical phase plan
+
+The corrected product goal authorizes incremental native Swift development.
+[Native migration delivery](NATIVE_MIGRATION_DELIVERY.md) records the active
+branch, priorities and gates. The older phase definitions below preserve useful
+requirements and evidence; their historic authorization wording is not current.
 
 These phases describe staged work. Phase 0 is verified; the explicitly authorized
 Phase 1 worker subset is now implemented. Further phases require authorization.

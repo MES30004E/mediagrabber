@@ -1,0 +1,98 @@
+# MediaGrabber native migration delivery
+
+Shipping target: native Swift macOS app. Development: `codex/native-mediagrabber`
+from `4bdd018efcf9c93ee98fb07d1ae80e21afef4342`, already containing the
+`b603921` Phase 2 bridge. Keep the reliability branch usable without migrating
+its user state. No simultaneous writers; no replay of mutations on reconnect.
+
+## Architecture decision
+
+Use SwiftUI for navigation, forms, workspace stages and appearance. Start with
+the system table. Use AppKit for targeted gaps (measured large-table load,
+window integration or a native player), not a duplicate frontend.
+[NSViewRepresentable](https://developer.apple.com/documentation/swiftui/nsviewrepresentable)
+provides the view lifecycle and coordinator for AppKit integration.
+An all-AppKit app offers direct control but adds presentation/lifecycle work
+across every screen; all-SwiftUI is simpler but should not commit us to a table
+that fails the 5,000-row gates. Keep the current macOS 12 package baseline
+unless a deployment-target change is justified and documented.
+
+Reuse the Foundation bridge and Python extraction, ffmpeg processing and
+torrent services. Move scheduling/ownership logic to a shared backend boundary
+before exposing native download mutations; the Phase 2 worker is ephemeral,
+not a replacement for queue persistence. Never treat protocol source UUIDs as
+stable duplicate-prevention IDs.
+
+## Active delivery and acceptance ledger
+
+Cross-reference [feature backlog](FEATURE_BACKLOG.md) and [QA matrix](QA_MATRIX.md);
+existing feature rows and evidence remain authoritative for the Python fallback.
+
+| Priority / milestone | State and dependencies | Acceptance / evidence still required |
+| --- | --- | --- |
+| P0 native analysis + Direction A (U01/U05) | First SwiftUI executable and worker preview source; Phase 2 bridge verified historically | Hosted compilation, real-worker fixture, correlation and cancellation tests, actual native launch and captures. Add safe authenticated choices, thumbnails, playlist selection and explicit Spotify match review. |
+| P0 durable queue, history and ownership (Q/D rows) | Python scheduler and ownership are reference; native parity open | Single writer, old DB fixtures, fault injection across persistence/event boundary, stable selection, scoped clear/restart, one confirmation, 100/800/1000/5000 and long-run retention gates. |
+| P0 duplicate/archive (Q08) | Shared SQLite structure selected; no implementation qualified | Existing skip, missing recover, unavailable hold, explicit Force/Relink, idempotent verified completion; no scan, overwrite or history loss. Native Library consumes verified artifacts, not queue history. |
+| P1 branding (RB01) | Native window name set; distributed inventory open | Reuse original `resources/AppIcon.icns`. Audit app, bundle, About/menu, Companion, docs and installer/archive assets. Compatibility checks for settings, DB, Keychain, native host and extension IDs. |
+| P1 Library and playback (V rows) | Required, not implemented | Independent local catalog, thumbnails/search/sort/filter, file verification/relink and integrated seek/volume/fullscreen/audio/subtitle controls. Hosted codec and actual playback checks. |
+| P1 authentication + capabilities (AU/F/M rows) | Existing Python behaviors; native parity open | Guided Companion, temporary/persistent credentials, multi-site and Watch Later fixtures, routing and truthful safe failures; native conversion/subtitle/torrent controls. |
+| P1 updates/package/distribution (R rows) | Existing Python artifact checks do not qualify Swift | Isolated signed archive, worker/resources/runtime verification, source and frozen launch, update rollback, visual review and release approval; exFAT destination unresolved. |
+
+Playback direction: use AVFoundation and an
+[AVPlayerView](https://developer.apple.com/documentation/avkit/avplayerview) for
+native controls. Load [asset suitability and media selections](https://developer.apple.com/documentation/avfoundation/avasset)
+asynchronously and verify with local fixture playback, not extensions or a
+blanket codec promise. For unsupported combinations, qualify explicit conversion
+to a new compatible copy or user-selected external playback; do not silently
+modify or replace the library file.
+
+## First checkpoint
+
+The SwiftUI workspace accepts links/searches, shows busy/cancel/empty/review
+states, and uses the real bridge for non-mutating preview. Each preview owns one
+ephemeral worker. The request ID is chosen before sending so immediately
+delivered events cannot race response-based registration. Accept the terminal
+preview and acknowledgement before shutdown; explicit cancellation terminates
+only this owned preview worker. No queue writes or credentials are introduced.
+
+Hosted `swift build` and `swift test` are required, including the new
+deterministic worker-preview test. Local Apple tools remain prohibited; source
+changes alone are not build or visual evidence. Rollback is selecting the
+unchanged Python fallback after closing the native worker. Don't publish or
+install a release from this checkpoint.
+
+In an authorized macOS development/test environment, the preview executable
+requires absolute `MEDIAGRABBER_DEV_PYTHON`, `MEDIAGRABBER_DEV_ROOT` and
+`MEDIAGRABBER_DEV_STATE` paths. Use a fresh test-state directory, not the installed
+app's data directory. The final bundle must replace this development configuration
+with verified worker/resource discovery.
+
+## Rebrand inventory and compatibility boundary
+
+- Native product/window: the new executable and scene use MediaGrabber.
+  Add the real bundle display name, About/menu metadata and original icon when
+  the hosted native packaging path is added; a SwiftPM executable is not a
+  shipping bundle.
+- Python fallback: `ui.py`, UI components and help/diagnostic copy still have old
+  visible strings. Inventory these separately from `paths.py`'s existing support
+  directory and environment overrides. A global rename would hide old data.
+- Distribution: `MorganMediaDownloader.spec`, `build_macos.sh`,
+  `app_archives.py` and `app_updates.py` form a coupled archive/update boundary.
+  Preserve old archive validation for existing clients; introduce the new bundle
+  and archive identity through an explicitly tested, compatible transition.
+- Companion: audit manifest display fields and popup/onboarding copy. Preserve
+  the extension identity, native messaging registration and credential-store keys.
+- Proof: scan the actual staged bundle and distributed archive as well as source;
+  compare original icon bytes and load fixtures for legacy settings, history,
+  auth-store identifiers and update staging. No old install is touched by this
+  checkpoint.
+
+## Current evidence
+
+- Local backend subset: 60 passed; all nine protocol fixtures match.
+- Reliability rollback point: GitHub Actions run 47805210007, attempt 2,
+  succeeded on exact `4bdd018`. The packaged Python job emitted the four
+  100/800/1000/5000 queue reports and replacement/source-unchanged evidence.
+  This does not validate the new Swift frontend.
+- New Swift sources and integration test are not yet hosted-qualified; no
+  visual or release claim is made.

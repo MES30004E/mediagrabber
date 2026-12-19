@@ -2,7 +2,7 @@ name: Migration validation
 
 on:
   push:
-    branches: [main, migration/swift-design, migration/backend-protocol, migration/swift-bridge, improvement/download-reliability]
+    branches: [main, migration/swift-design, migration/backend-protocol, migration/swift-bridge, improvement/download-reliability, codex/native-mediagrabber]
   pull_request:
   workflow_dispatch:
 
