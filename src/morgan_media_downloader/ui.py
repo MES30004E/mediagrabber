@@ -1395,6 +1395,8 @@ class MainWindow(QMainWindow):
                 target = Path(job.options.download_dir) / f"MediaGrabber-{uuid4()}"
                 job.options.download_dir = str(target)
                 job.created_job_directory = str(target)
+                job.fresh_archive_destination = True
+                job.options.protect_distinct_output = True
             ready.append(job)
         try:
             self._persist_queued_jobs(ready)

@@ -7,7 +7,7 @@ import stat
 import sys
 import threading
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Callable
 
 from .auth import (authentication_options, configured_authentication_options,
@@ -160,6 +160,31 @@ def _activate_resolved_format(ydl, selector: str):
     ydl.params["format"] = selector
 
 
+def _reserve_archive_retry(job: DownloadJob) -> None:
+    path = Path(job.options.download_dir).expanduser()
+    template = job.options.filename_template.replace("\\", "/")
+    if (not path.is_absolute() or ".." in path.parts
+            or re.fullmatch(r"MediaGrabber-[0-9a-f-]{36}", path.name) is None
+            or job.created_job_directory != str(path)
+            or not template or "\0" in template or PurePosixPath(template).is_absolute()
+            or PureWindowsPath(template).drive or ".." in PurePosixPath(template).parts):
+        raise ValueError("Archive retry requires an exclusive destination and a relative output template")
+    parent = path.parent.resolve(strict=True)
+    path = parent / path.name
+    if job.options.destination_inode is None and job.options.destination_device is None:
+        directory = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.mkdir(path.name, mode=0o700, dir_fd=directory)
+            info = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+            if not stat.S_ISDIR(info.st_mode):
+                raise ValueError("Archive retry destination changed")
+            job.options.destination_device, job.options.destination_inode = info.st_dev, info.st_ino
+        finally:
+            os.close(directory)
+    job.options.download_dir = str(path)
+    job.created_job_directory = str(path)
+
+
 def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provider_home: str,
                  progress: Callable[[DownloadJob], None], stop_event: threading.Event,
                  runtime: RuntimeSnapshot | None = None,
@@ -178,7 +203,22 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
                 (entry.st_dev, entry.st_ino) != (job.options.destination_device, job.options.destination_inode)):
             raise ValueError("Reserved download destination changed")
 
-    if job.options.destination_device is None and job.options.destination_inode is None:
+    if job.fresh_archive_destination:
+        if stop_event.is_set():
+            job.status = JobStatus.PAUSED
+            job.active_extractor_task = job.active_transfer_task = job.active_postprocess_task = False
+            return job
+        try:
+            _reserve_archive_retry(job)
+            require_reserved_destination()
+        except (OSError, ValueError):
+            job.status = JobStatus.FAILED
+            job.error = "Couldn’t reserve a fresh download folder. Choose a new destination and try again."
+            job.failure_stage = "Destination"
+            job.failure_code = "Archive destination unavailable"
+            job.active_extractor_task = job.active_transfer_task = job.active_postprocess_task = False
+            return job
+    elif job.options.destination_device is None and job.options.destination_inode is None:
         ensure_output_directory(job.options.download_dir)
     else:
         require_reserved_destination()

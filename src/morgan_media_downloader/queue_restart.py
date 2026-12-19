@@ -60,6 +60,9 @@ def restart_job(job: DownloadJob, choice: str, *, cleaner=None) -> DownloadJob:
     destination = base / ("restart-" + uuid4().hex)
     changed.restart_base_directory = str(base)
     changed.options.download_dir = str(destination)
+    if changed.fresh_archive_destination:
+        changed.fresh_archive_destination = False
+        changed.options.destination_device = changed.options.destination_inode = None
     changed.created_job_directory = str(destination)
     changed.final_files.clear(); changed.output_file = ""
     changed.status = JobStatus.WAITING; changed.failure_code = ""; changed.failure_stage = ""

@@ -153,6 +153,7 @@ class DownloadJob:
     collection_name: str = ""
     # Set only by the current extraction; a reviewed key alone is not proof.
     resolved_media_identity: str = ""
+    fresh_archive_destination: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         result = asdict(self)

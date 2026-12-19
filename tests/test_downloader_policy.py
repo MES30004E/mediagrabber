@@ -1,5 +1,6 @@
 import threading
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -80,6 +81,27 @@ def test_fallback_archive_identity_requires_transfer_result_agreement(tmp_path, 
     result = run()
     assert result.status in {JobStatus.COMPLETED, JobStatus.COMPLETED_WARNINGS}
     assert result.resolved_media_identity == ("v1:youtube:AbCdEF123_-" if returned == "AbCdEF123_-" else "")
+
+
+@pytest.mark.parametrize("occupied", [False, True])
+def test_archive_retry_never_adopts_existing_destination(tmp_path, monkeypatch, occupied):
+    target = tmp_path / f"MediaGrabber-{uuid4()}"
+    job, run = _run(target, monkeypatch)
+    job.fresh_archive_destination = True
+    job.created_job_directory = str(target)
+    if occupied:
+        target.mkdir()
+        (target / "sentinel").write_bytes(b"untouched")
+    result = run()
+    if occupied:
+        assert result.status == JobStatus.FAILED
+        assert not FakeYDL.attempts
+        assert list(target.iterdir()) == [target / "sentinel"]
+        assert (target / "sentinel").read_bytes() == b"untouched"
+    else:
+        assert result.status in {JobStatus.COMPLETED, JobStatus.COMPLETED_WARNINGS}
+        assert result.options.destination_inode == target.stat().st_ino
+        assert Path(result.output_file).parent == target.resolve()
 
 
 def test_reserved_destination_is_not_recreated_after_it_disappears(tmp_path, monkeypatch):

@@ -651,7 +651,8 @@ does not enqueue by itself. The fallback hands reviewed selections to the
 classifier in an owned worker, then shows one summary if anything was
 previously downloaded, is already queued, or is held. Verified existing
 files skip; confirmed missing files stay eligible; offline or unknown
-evidence remains held. Missing-file retries choose a fresh attempt folder.
+evidence remains held. Missing-file retries reserve a fresh attempt folder
+exclusively in their worker; an unexpected existing folder is never adopted.
 The queue owner rechecks current queued identities
 after the summary. Native playlist admission, fallback Force Re-download
 with safe destination reservation, and full-scale storage checks remain open.
