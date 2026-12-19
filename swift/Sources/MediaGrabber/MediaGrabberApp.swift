@@ -567,6 +567,12 @@ private struct PreviewWorkspace: View {
         }
         .onAppear {
             inputFocused = true
+            #if DEBUG
+            if NativeWindowSmoke.fixtureDirectory() != nil, let fixture = try? NativeWindowSmoke.makeDownloadReview() {
+                preview = fixture
+                status = "Synthetic review results. Downloads are disabled for this check."
+            }
+            #endif
             if !loadedPreferences {
                 preferences = TransferPreferences.restore(savedPreferences)
                 loadedPreferences = true

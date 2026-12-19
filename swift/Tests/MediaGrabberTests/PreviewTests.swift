@@ -5,6 +5,18 @@ import XCTest
 @testable import MediaGrabber
 
 final class PreviewTests: XCTestCase {
+    #if DEBUG
+    @MainActor
+    func testHostedDownloadFixturePresentsCompletedReviewRows() throws {
+        let fixture = try NativeWindowSmoke.makeDownloadReview()
+        XCTAssertEqual(fixture.stage, .ready)
+        XCTAssertEqual(fixture.tableRows.count, 24)
+        XCTAssertEqual(fixture.selected.count, 24)
+        XCTAssertNotNil(fixture.completedRequestID)
+        XCTAssertEqual(fixture.matchingRows("Synthetic creator").count, 24)
+    }
+    #endif
+
     func testOversizedLineCountCanBeSplitWithoutReorderingOrDroppingInput() throws {
         let lines = (0..<215).map { $0 == 103 ? "Search 0" : "Search \($0)" }
         let input = lines.joined(separator: "\r\n")

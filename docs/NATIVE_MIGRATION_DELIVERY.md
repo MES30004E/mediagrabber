@@ -823,6 +823,9 @@ output actions visible when the window is short or Advanced Options is open.
 Download also separates the scrolling form from its action bar. Analyse,
 Cancel/Stop, and the destination action don't scroll away; the preview
 table retains a bounded viewport for large result sets.
+Hosted Download captures seed 24 synthetic rows through ordinary analysis
+events. The fixture has no live worker request or transfer authority, and
+its populated review is separate from the real worker integration tests.
 Hosted media captures prepare the synthetic input and expand Advanced
 Options to exercise the populated form without starting a UI transfer.
 In regular use, Add to Library is explicit and never moves or

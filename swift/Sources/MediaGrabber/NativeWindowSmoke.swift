@@ -34,6 +34,35 @@ enum NativeWindowSmoke {
         fixtureDirectory()?.appendingPathComponent("Synthetic Library Fixture.wav")
     }
 
+    static func makeDownloadReview() throws -> PreviewState {
+        let request = UUID()
+        let session = UUID()
+        func event(_ type: String, source: UUID?, sequence: Int, payload: [String: Any]) throws -> BackendMessage {
+            try BackendMessage.decode(JSONSerialization.data(withJSONObject: [
+                "protocol_version": ProtocolContract.version, "kind": "event", "type": type,
+                "request_id": request.uuidString, "session_id": session.uuidString, "job_id": NSNull(),
+                "source_id": source.map { $0.uuidString as Any } ?? NSNull(),
+                "timestamp": "2026-12-19T00:00:00Z", "sequence": sequence, "payload": payload,
+            ]))
+        }
+        var preview = PreviewState()
+        preview.begin(request)
+        for index in 1...24 {
+            let source = UUID()
+            let fields: [String: Any] = [
+                "source_id": source.uuidString, "title": "Synthetic clip \(index) — a sample for layout review",
+                "uploader": "Synthetic creator", "display_url": "https://example.test/media",
+                "original_display_url": "https://example.test/media", "source": "Fixture",
+                "collection_title": "Synthetic playlist", "collection_type": "playlist",
+                "available_subtitles": [], "automatic_captions": [],
+            ]
+            preview.accept(try event("analysis.item", source: source, sequence: index, payload: ["item": fields]))
+        }
+        preview.accept(try event("analysis.completed", source: nil, sequence: 25,
+                                 payload: ["count": 24, "effective_authentication": "None"]))
+        return preview
+    }
+
     static func conversionFixture() -> URL? {
         guard let url = fixtureDirectory()?.appendingPathComponent("Synthetic Conversion Input.mkv"),
               (try? LocalPlayback.checkReadableFile(at: url)) != nil else { return nil }
