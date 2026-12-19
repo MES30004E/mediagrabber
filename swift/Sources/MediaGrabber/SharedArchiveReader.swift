@@ -75,6 +75,14 @@ struct SharedArchiveReader: Sendable {
 
     enum Failure: Error { case unavailable, openFailed(Int32) }
     let database: URL
+    private let openDatabase: @Sendable (String, UnsafeMutablePointer<OpaquePointer?>, Int32) -> Int32
+
+    init(database: URL, openDatabase: @escaping @Sendable (String, UnsafeMutablePointer<OpaquePointer?>, Int32) -> Int32 = {
+        sqlite3_open_v2($0, $1, $2, nil)
+    }) {
+        self.database = database
+        self.openDatabase = openDatabase
+    }
 
     func snapshot(_ key: String) throws -> Snapshot {
         let empty = Snapshot(candidates: [], truncated: false)
@@ -326,11 +334,25 @@ struct SharedArchiveReader: Sendable {
             throw Failure.unavailable
         }
         guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw Failure.unavailable }
+        func unchangedRegularFile() -> Bool {
+            var current = stat()
+            return lstat(path, &current) == 0 && current.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG)
+                && info.st_dev == current.st_dev && info.st_ino == current.st_ino
+        }
         var connection: OpaquePointer?
-        let flags = (writing ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY) | SQLITE_OPEN_NOFOLLOW
-        let opened = sqlite3_open_v2(path, &connection, flags, nil)
+        let access = writing ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY
+        var opened = openDatabase(path, &connection, access | SQLITE_OPEN_NOFOLLOW)
         defer { if let connection { sqlite3_close(connection) } }
+        // Hosted macOS also returns plain CANTOPEN for a canonical regular
+        // file with NOFOLLOW. Retry only that result, without CREATE, and
+        // refuse an observed replacement or leaf symlink before using SQL.
+        if opened == SQLITE_CANTOPEN && unchangedRegularFile() {
+            if let connection { sqlite3_close(connection) }
+            connection = nil
+            opened = openDatabase(path, &connection, access)
+        }
         guard opened == SQLITE_OK, let connection else { throw Failure.openFailed(opened) }
+        guard unchangedRegularFile() else { throw Failure.unavailable }
         sqlite3_busy_timeout(connection, 200)
         // Read schema and rows in one consistent WAL snapshot, including when
         // the fallback upgrades an older database concurrently.

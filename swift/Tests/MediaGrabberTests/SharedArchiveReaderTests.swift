@@ -18,6 +18,31 @@ final class SharedArchiveReaderTests: XCTestCase {
 
     private func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "''") + "'" }
 
+    func testArchiveCanReadExistingFileWhenSystemRejectsNoFollowOpen() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = root.appendingPathComponent("downloads.sqlite3")
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(database.path, &handle), SQLITE_OK)
+        let db = try XCTUnwrap(handle)
+        defer { sqlite3_close(db) }
+        try sql(db, "CREATE TABLE jobs (id TEXT);")
+        let reader = SharedArchiveReader(database: database) { path, connection, flags in
+            if flags & SQLITE_OPEN_NOFOLLOW != 0 { return SQLITE_CANTOPEN }
+            guard flags == SQLITE_OPEN_READONLY else { return SQLITE_MISUSE }
+            return sqlite3_open_v2(path, connection, flags, nil)
+        }
+        XCTAssertTrue(try reader.snapshot(key).candidates.isEmpty)
+        let leaf = root.appendingPathComponent("leaf.sqlite3")
+        try FileManager.default.createSymbolicLink(at: leaf, withDestinationURL: database)
+        let unsafe = SharedArchiveReader(database: leaf) { _, _, _ in
+            XCTFail("A symlink must not reach the SQLite open")
+            return SQLITE_MISUSE
+        }
+        XCTAssertThrowsError(try unsafe.snapshot(key))
+    }
+
     func testArchiveResolvesParentAliasButRejectsDatabaseLeafSymlink() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let real = root.appendingPathComponent("real")
