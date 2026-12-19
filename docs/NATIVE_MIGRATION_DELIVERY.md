@@ -969,6 +969,8 @@ in batch confirmation before any eligible item starts.
 Download renders at most 200 results per page. Changing a row selection only
 affects the current page; selections on other pages are retained and the batch
 confirmation continues to represent the entire selection.
+The This Page menu can select or clear a page at once. It never selects
+unreviewed match candidates and does not change selections on other pages.
 An explicit multi-line paste with too many items or too many UTF-8 bytes can
 be split into bounded review groups without dropping or automatically
 submitting any line. Overlong entries and hidden ASCII controls are refused.

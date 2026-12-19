@@ -653,6 +653,8 @@ final class PreviewTests: XCTestCase {
         state.select([first, second])
         state.keepOnlyVisibleSelection(visible.union([UUID()]))
         XCTAssertEqual(state.selected, [second])
+        state.addDefaultSelection(on: [match, UUID()])
+        XCTAssertEqual(state.selected, [second], "Page controls must not auto-select an unreviewed match")
         XCTAssertEqual(state.hiddenSelectionCount(visible: visible), 0)
     }
 
@@ -678,7 +680,8 @@ final class PreviewTests: XCTestCase {
         state.selectVisible([], visible: pageIDs)
         XCTAssertEqual(state.selected.count, 4_800)
         XCTAssertTrue(state.selected.contains(ids.last!))
-        state.selectAll()
+        state.addDefaultSelection(on: pageIDs.union([UUID()]))
+        XCTAssertEqual(state.selected.count, 5_000)
         state.selectVisible([ids[0], UUID()], visible: result.ids)
         XCTAssertEqual(state.selected.count, 2_501)
         XCTAssertTrue(state.selected.contains(ids[1]))

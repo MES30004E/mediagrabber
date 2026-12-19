@@ -163,6 +163,11 @@ struct PreviewState {
         selected.formUnion(defaultSelection)
     }
 
+    mutating func addDefaultSelection(on page: Set<UUID>) {
+        guard stage == .ready else { return }
+        selected.formUnion(defaultSelection.intersection(page))
+    }
+
     func matchingRows(_ query: String) -> [PreviewRow] {
         (try? Self.matchingRows(tableRows, query: query, checkCancellation: {})) ?? []
     }

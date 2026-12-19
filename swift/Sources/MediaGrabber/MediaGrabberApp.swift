@@ -497,6 +497,23 @@ private struct PreviewWorkspace: View {
                             preview.selectAll(); forceCandidate = nil; clearBatchReview()
                         }
                         Button("Select None") { preview.select([]); forceCandidate = nil; clearBatchReview() }
+                        if pageCount > 1 {
+                            Menu("This Page") {
+                                Button(preview.requiresMatchReview ? "Select Non-Matches on This Page" : "Select This Page") {
+                                    guard requestID == preview.completedRequestID, key == filterKey, displayedPage == previewPage else { return }
+                                    preview.addDefaultSelection(on: pageIDs)
+                                    forceCandidate = nil
+                                    clearBatchReview()
+                                }
+                                Button("Clear Selection on This Page") {
+                                    guard requestID == preview.completedRequestID, key == filterKey, displayedPage == previewPage else { return }
+                                    preview.selectVisible([], visible: pageIDs)
+                                    forceCandidate = nil
+                                    clearBatchReview()
+                                }
+                            }
+                            .fixedSize()
+                        }
                         Spacer()
                         if currentResults != nil {
                             Text("\(results.count) shown · \(preview.selected.count) selected total")
