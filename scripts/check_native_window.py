@@ -3,23 +3,38 @@ from __future__ import annotations
 
 import os
 import argparse
+import hashlib
 import json
 from contextlib import closing
 import sqlite3
 from pathlib import Path
-import struct
 import subprocess
 import wave
+from PIL import Image
 
 
-def check_capture(path: Path) -> tuple[int, int]:
-    data = path.read_bytes()
-    if len(data) < 4096 or data[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR":
-        raise ValueError(f"{path.name}: missing or invalid PNG")
-    width, height = struct.unpack(">II", data[16:24])
+def check_capture(path: Path) -> tuple[int, int, bytes]:
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 24_000_000:
+            raise ValueError("Expected a bounded regular image")
+        with Image.open(path, formats=("PNG",)) as encoded:
+            width, height = encoded.size
+            if width > 5000 or height > 5000:
+                raise ValueError("Unreasonable capture dimensions")
+            encoded.verify()
+        with Image.open(path, formats=("PNG",)) as decoded:
+            # Compare composited pixels, not encoded PNG bytes or metadata.
+            rgba = decoded.convert("RGBA")
+            visible = Image.new("RGBA", rgba.size, "white")
+            visible.alpha_composite(rgba)
+            pixels = visible.convert("RGB")
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as error:
+        raise ValueError(f"{path.name}: missing or invalid PNG") from error
     if width < 850 or height < 550:
         raise ValueError(f"{path.name}: capture too small ({width}×{height})")
-    return width, height
+    if all(high - low < 12 for low, high in pixels.getextrema()):
+        raise ValueError(f"{path.name}: capture appears blank")
+    return width, height, hashlib.sha256(pixels.tobytes()).digest()
 
 
 SCREENS = ("download", "library", "history")
@@ -53,15 +68,17 @@ def verify_captures(output: Path, *, media_tools: bool = False) -> None:
     expected = {f"{screen}-{theme}-{size}.png" for screen in screens for theme in THEMES for size in SIZES}
     if {path.name for path in output.iterdir()} != expected:
         raise ValueError(f"Expected exactly {len(expected)} native window captures")
+    rendered = {}
     for name in sorted(expected):
-        width, height = check_capture(output / name)
+        width, height, fingerprint = check_capture(output / name)
+        rendered[name] = (width, height, fingerprint)
         print(f"Verified {name}: {width}×{height} pixels")
     for size in SIZES:
         for screen in screens:
-            if (output / f"{screen}-light-{size}.png").read_bytes() == (output / f"{screen}-dark-{size}.png").read_bytes():
+            if rendered[f"{screen}-light-{size}.png"] == rendered[f"{screen}-dark-{size}.png"]:
                 raise ValueError(f"{screen} {size}: Light and Dark captures are identical")
         for theme in THEMES:
-            if len({(output / f"{screen}-{theme}-{size}.png").read_bytes() for screen in screens}) != len(screens):
+            if len({rendered[f"{screen}-{theme}-{size}.png"] for screen in screens}) != len(screens):
                 raise ValueError(f"{theme} {size}: native workspace captures are not distinct")
 
 

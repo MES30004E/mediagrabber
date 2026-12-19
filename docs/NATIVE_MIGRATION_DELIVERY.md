@@ -823,7 +823,9 @@ The signed preview is relocated to a fresh path containing spaces before
 launch. Its media probe requires the binaries inside the frozen worker's
 extraction root, not adjacent tools or Homebrew executables.
 The hosted gate independently requires each expected runtime result once,
-as well as the capture matrix; screenshots alone cannot qualify playback.
+as well as the capture matrix. The capture checker decodes the full PNG,
+rejects blank views, and compares rendered pixels rather than PNG metadata.
+These checks do not replace visual review or qualify playback on their own.
 The Library captures now open a synthetic media item through the same
 workspace path as a normal selection, so both appearances include its
 embedded player rather than an idle Library. The media-enabled run also

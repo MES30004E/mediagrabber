@@ -1,19 +1,24 @@
 from io import BytesIO
+from hashlib import sha256
 from pathlib import Path
 import sqlite3
-import struct
 import sys
 from types import SimpleNamespace
 import wave
 
 import pytest
+from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import check_native_window
 
 
-def fake_png(width, height, marker):
-    return b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" + struct.pack(">II", width, height) + marker * 4096
+def fixture_png(width, height, marker):
+    image = Image.new("RGB", (width, height), color="white")
+    ImageDraw.Draw(image).rectangle((0, 0, width // 2, height // 2), fill=tuple(sha256(marker).digest()[:3]))
+    with BytesIO() as stream:
+        image.save(stream, format="PNG")
+        return stream.getvalue()
 
 
 @pytest.mark.parametrize("progress", [bytes([5, 12, 94]), bytes([5, 94, 12])])
@@ -131,12 +136,12 @@ def test_native_gate_requires_twelve_distinct_sized_captures(tmp_path, monkeypat
                         if problem == "missing":
                             continue
                         if problem == "small":
-                            path.write_bytes(fake_png(1, 1, marker))
+                            path.write_bytes(fixture_png(1, 1, marker))
                             continue
                         if problem == "corrupt":
                             path.write_bytes(b"not an image")
                             continue
-                    path.write_bytes(fake_png(width, height, marker))
+                    path.write_bytes(fixture_png(width, height, marker))
         return check_native_window.subprocess.CompletedProcess(args, 0, "\n".join(check_native_window.REQUIRED_NATIVE_CHECKS))
 
     monkeypatch.setattr(check_native_window.subprocess, "run", launch)
