@@ -186,6 +186,7 @@ private struct PreviewWorkspace: View {
     @State private var transferProgress: TransferProgressSnapshot?
     @State private var stopControl: TransferStop?
     @State private var stopPending = false
+    @State private var runningBatch = false
     @State private var batchReview: ArchiveBatchReview?
     @State private var batchReviewStatus: String?
     @State private var batchReviewTask: Task<Void, Never>?
@@ -345,6 +346,7 @@ private struct PreviewWorkspace: View {
                       previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                         !intent.selection.isDisjoint(with: filteredIDs) else { return }
                 transferring = true
+                runningBatch = intent.batch != nil
                 review.yield(intent)
             }
             Button("Cancel", role: .cancel) { proposed = nil }
@@ -402,6 +404,7 @@ private struct PreviewWorkspace: View {
                 transferProgress = nil
                 stopControl = nil
                 stopPending = false
+                runningBatch = false
                 work = nil
             }
             do {
@@ -507,6 +510,7 @@ private struct PreviewWorkspace: View {
     }
 
     private var cancelLabel: String {
+        if runningBatch { return "Stop Batch" }
         if transferring { return stopControl == nil ? "Cancel Check" : "Stop Transfer" }
         return review == nil ? "Cancel" : "Discard Review"
     }
@@ -543,6 +547,14 @@ private struct PreviewWorkspace: View {
 
     private func stopWork() {
         guard !stopPending else { return }
+        if runningBatch {
+            // A per-item stop can race the boundary between two items. Cancel
+            // the owning sequence so no later transfer can start.
+            stopPending = true
+            status = "Stopping batch…"
+            work?.cancel()
+            return
+        }
         guard transferring, let stopControl else {
             if transferring {
                 stopPending = true

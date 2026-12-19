@@ -718,6 +718,8 @@ journal before the next item. Duplicate identities are grouped in preview
 order; held items are summarized, and a transfer error stops the sequence.
 Stopped batches keep the counts of completed, skipped and unfinished items and
 leave completed files and interrupted attempts visible in History.
+Stop Batch cancels the owning sequence even between items; single-item Stop
+Transfer still uses the worker's cooperative cancellation path.
 This is not a restartable or durable queue. Native durable playlist dispatch
 and live storage/scale qualification remain open.
 

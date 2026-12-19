@@ -13,6 +13,35 @@ final class PreviewTests: XCTestCase {
         try await checkReviewedBatch(failSecond: true)
     }
 
+    func testCancellingBatchBeforeFirstWorkerRequestDoesNotStartLaterItems() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let request = UUID()
+        var generated = PreviewState()
+        generated.begin(request)
+        generated.accept(try item(request, source: UUID(), origin: "https://example.test/first"))
+        generated.accept(try item(request, source: UUID(), origin: "https://example.test/second"))
+        generated.accept(try completion(request, count: 2))
+        let state = generated
+        let journal = TransferJournal(directory: root.appendingPathComponent("journal"))
+        let task = Task {
+            // Cancel the task itself deterministically, without a timing race
+            // or a worker that could write files after the assertion.
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await ReviewedTransfer.batch(selection: state, preview: .init(state: state, requestID: request),
+                owner: BackendClient(), parent: root, journal: journal)
+        }
+        do {
+            _ = try await task.value
+            XCTFail("A stopped sequence must not start a subsequent transfer")
+        } catch let failure as ReviewedTransfer.BatchInterrupted {
+            XCTAssertTrue(failure.cancelled)
+            XCTAssertEqual(failure.selectedCount - failure.result.accountedFor, 2)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
+    }
+
     private func checkReviewedBatch(failSecond: Bool) async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
