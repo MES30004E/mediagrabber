@@ -396,6 +396,8 @@ private struct PreviewWorkspace: View {
                                     status = "The previous file couldn’t be verified. No new download was started."
                                 case .active:
                                     status = "This item already has an active transfer."
+                                case .verificationBusy:
+                                    status = "Another file verification is running. Try again shortly."
                                 case .new, .missing, .forced:
                                     throw BackendError.malformedFrame
                                 }

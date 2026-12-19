@@ -65,7 +65,9 @@ actor TransferJournal {
         let records: [Record]
         let unreadableCount: Int
     }
-    enum Admission: Equatable, Sendable { case new, missing, existing, storageUnavailable, needsVerification, active, forced }
+    enum Admission: Equatable, Sendable {
+        case new, missing, existing, storageUnavailable, needsVerification, active, forced, verificationBusy
+    }
     enum Preparation: Sendable {
         case held(Admission)
         case reserved(Admission, TransferDestination, UUID)
@@ -90,7 +92,7 @@ actor TransferJournal {
     func admission(
         for mediaIdentity: String?, force: Bool,
         volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
-    ) throws -> Admission {
+    ) async throws -> Admission {
         try Task.checkCancellation()
         guard let key = Self.reviewedMediaIdentity(mediaIdentity) else { return .new }
         if owned.values.contains(where: { $0.mediaIdentity == key }) { return .active }
@@ -98,12 +100,28 @@ actor TransferJournal {
         guard snapshot.unreadableCount == 0 else { return .needsVerification }
         let locations = snapshot.records.filter { $0.mediaIdentity == key && $0.state == .completed }
         guard !locations.isEmpty else { return .new }
+        guard !checkingFiles else { return .verificationBusy }
+        let decision = try await runExplicitProbe {
+            Self.classify(locations, force: force, volumeAt: volumeAt)
+        }
+        if owned.values.contains(where: { $0.mediaIdentity == key }) { return .active }
+        let newest = try historySnapshot()
+        guard newest.unreadableCount == 0,
+              newest.records.filter({ $0.mediaIdentity == key && $0.state == .completed }) == locations else {
+            return .needsVerification
+        }
+        return decision
+    }
+
+    private static func classify(
+        _ locations: [Record], force: Bool, volumeAt: @escaping @Sendable (URL) -> UUID?
+    ) -> Admission {
         var sawUnavailable = false
         // Cap volume and hash probes per review; this journal is not the
         // indexed batch archive and does not yet admit playlists.
         var sawUnverified = locations.count > 4
         for record in locations.prefix(4) {
-            try Task.checkCancellation()
+            if Task.isCancelled { return .needsVerification }
             switch Self.checkFiles(of: record, volumeAt: volumeAt).status {
             case .verified: return force ? .forced : .existing
             case .unavailable: sawUnavailable = true
@@ -204,16 +222,19 @@ actor TransferJournal {
         return CheckedFiles(status: missing ? .missing : .unverified, verifiedURLs: [])
     }
 
-    /// Keep the archive decision, reservation and ownership claim in one actor
-    /// turn, so a second native window cannot start from a stale decision.
-    func prepare(in parent: URL, mediaIdentity: String?, force: Bool, reviewedTitle: String? = nil) throws -> Preparation {
+    /// Retain the identity lease during background verification and the
+    /// subsequent reservation so another window cannot start the same item.
+    func prepare(
+        in parent: URL, mediaIdentity: String?, force: Bool, reviewedTitle: String? = nil,
+        volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
+    ) async throws -> Preparation {
         let identity = Self.reviewedMediaIdentity(mediaIdentity)
         let id = UUID()
         guard let identityLease = try claimLease(id: id, identity: identity, create: true) else { return .held(.active) }
-        let decision = try admission(for: identity, force: force)
+        let decision = try await admission(for: identity, force: force, volumeAt: volumeAt)
         switch decision {
         case .new, .missing, .forced: break
-        case .existing, .storageUnavailable, .needsVerification, .active: return .held(decision)
+        case .existing, .storageUnavailable, .needsVerification, .active, .verificationBusy: return .held(decision)
         }
         try Task.checkCancellation()
         let destination = try TransferDestination.reserve(in: parent)

@@ -567,8 +567,7 @@ Explicit History checks and Library imports now run storage reads outside
 the journal actor. A slow device no longer holds up journal snapshots, and
 only one explicit probe per journal runs at a time. A cancelled probe or a
 record changed during the check cannot publish verified paths. This does not
-remove the byte/time limit on fingerprints or move admission probes off the
-journal actor.
+remove the byte/time limit on fingerprints.
 History exposes **Cancel Check** and cancels an unfinished explicit file
 check when leaving the workspace. Cancelled checks do not update the status
 message or add Library references. A kernel read already in progress must
@@ -577,6 +576,11 @@ Relink uses that same cancellable background probe slot, keeping its attempt
 lease until verification and persistence finish. Cancellation leaves the
 previous location unchanged; History snapshot reads do not have to wait
 for the selected file to finish hashing.
+
+Duplicate admission also uses the background storage probe slot. It holds
+the media identity lease through verification and any reservation, and
+discards the decision if the relevant completed records changed. A blocked
+or cancelled check does not allocate a new output folder.
 
 New native attempts retain the reviewed item's bounded, single-line title.
 History shows and searches that title even when an attempt was interrupted

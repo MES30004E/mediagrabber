@@ -9,6 +9,47 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertEqual(TransferJournal.titleForHistory(String(repeating: "x", count: 1_000))?.count, 512)
     }
 
+    func testPreparingKeepsIdentityLeaseWhileCheckingStorageOffJournal() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("journal")
+        let journal = TransferJournal(directory: path), other = TransferJournal(directory: path)
+        let key = "v1:youtube:abcdefghijk"
+        let volume = UUID()
+        let destination = try TransferDestination.reserve(in: root, volumeAt: { _ in volume })
+        let output = destination.directory.appendingPathComponent("output.wav")
+        try Data([1]).write(to: output)
+        let id = try await journal.begin(destination: destination, mediaIdentity: key)
+        let evidence = try XCTUnwrap(destination.captureEvidence(for: [output.path]))
+        try await journal.complete(id, files: [output.path], fileEvidence: evidence)
+        let entered = expectation(description: "Admission storage probe started")
+        entered.assertForOverFulfill = false
+        let release = DispatchSemaphore(value: 0)
+        let first = Task {
+            try await journal.prepare(in: root, mediaIdentity: key, force: false, volumeAt: { _ in
+                entered.fulfill()
+                _ = release.wait(timeout: .now() + .seconds(5))
+                release.signal()
+                return volume
+            })
+        }
+        defer { release.signal(); first.cancel() }
+        await fulfillment(of: [entered], timeout: 2)
+        let snapshot = try await journal.historySnapshot()
+        XCTAssertEqual(snapshot.records.map(\.id), [id])
+        let competing = try await other.prepare(in: root, mediaIdentity: key, force: true)
+        guard case .held(.active) = competing else { return XCTFail("Identity must remain claimed during verification") }
+        first.cancel()
+        release.signal()
+        do {
+            _ = try await first.value
+            XCTFail("Cancellation must stop admission before making a new folder")
+        } catch is CancellationError {}
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path)
+            .filter { $0.hasPrefix("MediaGrabber-") }.count, 1)
+    }
+
     func testExplicitCheckLeavesJournalAvailableAndRejectsACompetingProbe() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
