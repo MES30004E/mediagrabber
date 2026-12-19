@@ -735,6 +735,12 @@ URLs, cookies and worker state are not stored there. In a reviewed preview,
 select one item to override its format, quality, or subtitle request, then
 select the batch as usual. Overrides apply only to the confirmed source IDs
 and are discarded on the next analysis; they are not yet durable queue settings.
+
+Native analysis now exposes Direct, current system connection, and custom
+unauthenticated HTTP/SOCKS5 routes. A reviewed transfer uses the same route
+captured at analysis. The Python worker retains SOCKS hostname resolution
+and connection behavior; no proxy credentials or endpoint values are stored
+by this panel. It does not start or verify a VPN, control Tor, or reroute on failure.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

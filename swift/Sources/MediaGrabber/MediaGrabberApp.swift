@@ -193,6 +193,7 @@ private struct PreviewWorkspace: View {
     @State private var preferences = TransferPreferences()
     @AppStorage("NativeDownloadPreferences-v1") private var savedPreferences = Data()
     @State private var loadedPreferences = false
+    @State private var connection = NativeConnection()
     @State private var preferencesBySource: [UUID: TransferPreferences] = [:]
     @State private var editingOverride = false
     @State private var overrideTarget: UUID?
@@ -228,7 +229,7 @@ private struct PreviewWorkspace: View {
                 HStack {
                     Button("Analyse", action: analyse)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(service == nil || work != nil || inputIssue != nil)
+                        .disabled(service == nil || work != nil || inputIssue != nil || connection.configuration == nil)
                     if work != nil {
                         Button(cancelLabel) {
                             stopWork()
@@ -237,6 +238,25 @@ private struct PreviewWorkspace: View {
                             .keyboardShortcut(.cancelAction)
                     }
                 }
+                DisclosureGroup("Connection Options") {
+                    Picker("Connection", selection: $connection.mode) {
+                        ForEach(NativeConnection.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    if connection.usesEndpoint {
+                        HStack {
+                            TextField("Proxy host", text: $connection.host).accessibilityLabel("Proxy host")
+                            TextField("Port", text: $connection.port).accessibilityLabel("Proxy port").frame(width: 75)
+                        }
+                        if connection.configuration == nil {
+                            Text("Enter a host and port only, without a URL or credentials.").foregroundColor(.secondary)
+                        }
+                    }
+                    if connection.mode == .system {
+                        Text("Uses the current system connection. MediaGrabber does not start or verify your VPN.")
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .disabled(work != nil)
                 Text(service == nil ? "The analysis worker is not configured." : status)
                 if service != nil, work == nil, let inputIssue, inputIssue != .empty {
                     Text(inputIssue.message).foregroundColor(.secondary)
@@ -455,7 +475,8 @@ private struct PreviewWorkspace: View {
 
     private func analyse() {
         clearBatchReview()
-        guard let service, work == nil else { return }
+        guard let base = service, work == nil, let route = connection.configuration else { return }
+        let service = base.using(route)
         guard inputIssue == nil else { return }
         let inputs = parsedInputs
         preview = PreviewState()

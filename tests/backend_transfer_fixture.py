@@ -12,6 +12,8 @@ from morgan_media_downloader.yt_runtime import RuntimeSnapshot
 
 def analyse(value, *_args, **_kwargs):
     assert value == "https://example.test/reviewed-fixture"
+    if os.environ.get("MEDIAGRABBER_FIXTURE_ROUTE"):
+        assert _args[0] == os.environ["MEDIAGRABBER_FIXTURE_ROUTE"]
     if os.environ.get("MEDIAGRABBER_FIXTURE_BATCH") == "1":
         return [MediaItem(value, "Reviewed fixture", media_identity=f"v1:youtube:{key}")
                 for key in ("AbCdEF123_-", "AbCdEF123_-", "BBCDEFGHIJK")], "None"
@@ -22,6 +24,8 @@ def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnosti
     assert not stop.is_set()
     assert job.item.title == "Reviewed fixture"
     assert job.options.protect_distinct_output
+    if os.environ.get("MEDIAGRABBER_FIXTURE_ROUTE"):
+        assert _proxy == os.environ["MEDIAGRABBER_FIXTURE_ROUTE"]
     if os.environ.get("MEDIAGRABBER_FIXTURE_FORMAT") == "mkv720":
         if job.item.media_identity == "v1:youtube:BBCDEFGHIJK":
             assert (job.options.audio_format, job.options.quality, job.options.write_subtitles) == ("MP3", "Best", False)

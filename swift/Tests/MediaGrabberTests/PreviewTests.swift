@@ -5,6 +5,17 @@ import XCTest
 @testable import MediaGrabber
 
 final class PreviewTests: XCTestCase {
+    func testNativeConnectionOnlyAcceptsNonSecretEndpoints() throws {
+        let system = try XCTUnwrap(NativeConnection(mode: .system, host: "ignored", port: "ignored").configuration)
+        XCTAssertEqual(system.mode, "System / Proton VPN")
+        XCTAssertEqual(system.host, "")
+        XCTAssertNil(NativeConnection(mode: .http, host: "user:pass@example.test", port: "8080").configuration)
+        XCTAssertNil(NativeConnection(mode: .socks, host: "127.0.0.1", port: "65536").configuration)
+        XCTAssertNil(NativeConnection(mode: .socks, host: "127.0.0.1", port: "+1080").configuration)
+        let socks = try XCTUnwrap(NativeConnection(mode: .socks, host: "127.0.0.1", port: "1080").configuration)
+        XCTAssertEqual(socks.mode, "Custom SOCKS5 Proxy")
+        XCTAssertEqual(socks.port, 1080)
+    }
     func testReviewedBatchDeduplicatesAndCompletesTwoSequentialWorkerRequests() async throws {
         try await checkReviewedBatch(failSecond: false)
     }
@@ -96,12 +107,13 @@ final class PreviewTests: XCTestCase {
         environment["PYTHONPATH"] = root.appendingPathComponent("src").path
         environment["MEDIAGRABBER_FIXTURE_BATCH"] = "1"
         environment["MEDIAGRABBER_FIXTURE_BATCH_FAILURE"] = failSecond ? "1" : "0"
+        environment["MEDIAGRABBER_FIXTURE_ROUTE"] = "socks5h://127.0.0.1:1080"
         environment["MEDIAGRABBER_FIXTURE_FORMAT"] = "mkv720"
         let service = PreviewService(configuration: WorkerConfiguration(
             executable: URL(fileURLWithPath: python),
             arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
             workingDirectory: root, environment: environment
-        ))
+        )).using(try XCTUnwrap(NativeConnection(mode: .socks, host: "127.0.0.1", port: "1080").configuration))
         do {
             let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
                 XCTAssertEqual(preview.state.selected.count, 3)

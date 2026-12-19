@@ -18,6 +18,12 @@ struct PreviewService {
         return config
     }
 
+    func using(_ route: ProxyConfiguration) -> Self {
+        var copy = self
+        copy.analysisConfiguration.proxy = route
+        return copy
+    }
+
     func analyse(_ inputs: [String]) async throws -> PreviewState {
         try await withReviewedPreview(inputs) { preview, _ in preview.state }
     }
