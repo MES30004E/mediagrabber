@@ -23,11 +23,14 @@ enum ReviewedTransfer {
         var repeated = 0
         // Preserve decoding of older receipts that only stored the original counts.
         var failed: Int? = nil
+        // A subset of held items, never added again to accountedFor.
+        var deferredChecks: Int? = nil
 
         var accountedFor: Int { completed + existing + held + repeated + (failed ?? 0) }
         var summary: String {
             "\(completed) downloaded (\(warnings) with warnings), \(existing) existing, \(held) held, \(repeated) repeated" +
-            ((failed ?? 0) == 0 ? "" : ", \(failed ?? 0) failed")
+            ((failed ?? 0) == 0 ? "" : ", \(failed ?? 0) failed") +
+            ((deferredChecks ?? 0) == 0 ? "" : "; \(deferredChecks ?? 0) held pending a file check")
         }
     }
     struct BatchInterrupted: Error, Sendable {
@@ -124,6 +127,7 @@ enum ReviewedTransfer {
         if Task.isCancelled { throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: true) }
         result.existing = confirmed.review.existing
         result.held = confirmed.review.unavailable + confirmed.review.uncertain + confirmed.review.active + confirmed.review.deferred
+        if confirmed.review.deferred > 0 { result.deferredChecks = confirmed.review.deferred }
         result.repeated = confirmed.review.repeated
         let receipt = try await journal.beginBatchReceipt(selectedCount: rows.count, result: result)
         await batchProgress(.init(selected: rows.count, result: result))

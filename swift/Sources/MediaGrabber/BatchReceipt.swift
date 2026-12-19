@@ -31,7 +31,8 @@ struct BatchReceipt: Codable, Sendable {
         (2...PreviewState.maximumPreviewRows).contains(selectedCount) &&
         [result.completed, result.warnings, result.existing, result.held, result.repeated, result.failed ?? 0].allSatisfy {
             (0...selectedCount).contains($0)
-        } && result.warnings <= result.completed && result.accountedFor <= selectedCount &&
+        } && (0...max(0, result.held)).contains(result.deferredChecks ?? 0) &&
+        result.warnings <= result.completed && result.accountedFor <= selectedCount &&
         (interruption == nil || state == .interrupted) &&
         (state != .finished || result.accountedFor == selectedCount)
     }

@@ -4,6 +4,20 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferProgressTests: XCTestCase {
+    func testDeferredChecksRemainAHeldSubsetInProgressAndReceipts() throws {
+        let result = ReviewedTransfer.BatchResult(completed: 2, held: 3, deferredChecks: 2)
+        XCTAssertEqual(result.accountedFor, 5)
+        XCTAssertTrue(result.summary.contains("2 held pending a file check"))
+        XCTAssertEqual(ReviewedTransfer.BatchProgress(selected: 6, result: result).remaining, 1)
+        let receipt = BatchReceipt(id: UUID(), started: .distantPast, selectedCount: 5, state: .finished, result: result)
+        XCTAssertTrue(receipt.valid)
+        let reopened = try JSONDecoder().decode(BatchReceipt.self, from: JSONEncoder().encode(receipt))
+        XCTAssertEqual(reopened.result, result)
+        var invalid = reopened
+        invalid.result.deferredChecks = 4
+        XCTAssertFalse(invalid.valid)
+    }
+
     func testOnlyForwardWorkExtendsTransferInactivityDeadline() async {
         let activity = ReviewedTransfer.Activity(now: 0)
         await activity.observe(stage: "Downloading", bytes: 10, fragment: 1, now: 1)
