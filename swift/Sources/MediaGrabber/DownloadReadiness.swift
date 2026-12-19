@@ -1,6 +1,29 @@
 import MorganBackendClient
 
 enum DownloadReadiness {
+    enum WorkerStatus: String {
+        case notChecked = "not checked", responding, failed, cancelled
+    }
+
+    /// Deliberately accepts no arbitrary strings, paths, account state,
+    /// selected route, stderr, URLs, or worker-supplied error messages.
+    static func supportSummary(workerAvailable: Bool, transfersEnabled: Bool, status: WorkerStatus,
+                               ffmpeg: Bool?, ffprobe: Bool?) -> String {
+        func tool(_ present: Bool?) -> String {
+            guard let present else { return "unknown" }
+            return present ? "found" : "not found"
+        }
+        return [
+            "MediaGrabber native readiness",
+            "Protocol: \(ProtocolContract.version)",
+            "Build: \(transfersEnabled ? "transfers enabled" : "analysis only")",
+            "Media worker: \(workerAvailable ? status.rawValue : "unavailable")",
+            "FFmpeg: \(tool(ffmpeg))",
+            "FFprobe: \(tool(ffprobe))",
+            "Codec operation and online access: not tested",
+        ].joined(separator: "\n")
+    }
+
     static func scope(workerAvailable: Bool, transfersEnabled: Bool) -> String {
         guard workerAvailable else {
             return "The media worker is missing or unavailable. Local Library playback is still available."

@@ -832,6 +832,9 @@ distinguishes tool presence from actual codec or online access.
 The Download workspace explicitly labels analysis-only builds, and the
 readiness panel distinguishes missing FFmpeg from missing FFprobe without
 enabling downloads for a preview-only configuration.
+Copy Readiness Summary exposes only the protocol, build mode, worker result,
+and tool-presence flags. It does not read logs, include media URLs or paths,
+or send a support report.
 Native Download can select an existing local Tor listener explicitly.
 The Python route uses SOCKS hostname resolution. The UI never starts Tor,
 rotates circuits, or switches a failed proxy to Direct, and warns that

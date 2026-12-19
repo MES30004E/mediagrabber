@@ -1,3 +1,4 @@
+import AppKit
 import MorganBackendClient
 import SwiftUI
 import UniformTypeIdentifiers
@@ -238,6 +239,9 @@ private struct PreviewWorkspace: View {
     @State private var mediaToolNotice: String?
     @State private var runtimeCheck: Task<Void, Never>?
     @State private var runtimeMessage: String?
+    @State private var runtimeStatus = DownloadReadiness.WorkerStatus.notChecked
+    @State private var runtimeTools: [String: Bool]?
+    @State private var readinessCopied = false
     @State private var reviewedMediaTools: [String: Bool]?
     @State private var choosingCookieExport = false
     @State private var preferencesBySource: [UUID: TransferPreferences] = [:]
@@ -306,6 +310,14 @@ private struct PreviewWorkspace: View {
                             .disabled(work != nil)
                             if let runtimeMessage { Text(runtimeMessage).foregroundColor(.secondary) }
                         }
+                        Button(readinessCopied ? "Readiness Summary Copied" : "Copy Readiness Summary") {
+                            let summary = DownloadReadiness.supportSummary(workerAvailable: service != nil,
+                                transfersEnabled: journal != nil, status: runtimeStatus,
+                                ffmpeg: runtimeTools?["ffmpeg"], ffprobe: runtimeTools?["ffprobe"])
+                            NSPasteboard.general.clearContents()
+                            readinessCopied = NSPasteboard.general.setString(summary, forType: .string)
+                        }
+                        .disabled(runtimeCheck != nil)
                     }
                 }
                 if !inputGroups.isEmpty {
@@ -805,13 +817,19 @@ private struct PreviewWorkspace: View {
     private func checkRuntime() {
         guard let service, work == nil, runtimeCheck == nil else { return }
         runtimeMessage = "Checking the media worker…"
+        readinessCopied = false
+        runtimeStatus = .notChecked
+        runtimeTools = nil
         runtimeCheck = Task { @MainActor in
             defer { runtimeCheck = nil }
             do {
                 let capabilities = try await service.checkRuntime()
                 try Task.checkCancellation()
+                runtimeStatus = .responding
+                runtimeTools = capabilities.mediaToolsPresent
                 runtimeMessage = DownloadReadiness.workerResult(capabilities)
             } catch {
+                runtimeStatus = Task.isCancelled ? .cancelled : .failed
                 runtimeMessage = Task.isCancelled ? "Worker check cancelled." :
                     "The media worker didn’t respond. Try a complete, compatible MediaGrabber bundle."
             }

@@ -4,6 +4,16 @@ import XCTest
 @testable import MediaGrabber
 
 final class BundledWorkerTests: XCTestCase {
+    func testReadinessSummaryContainsOnlyFixedFieldsAndToolStates() {
+        let report = DownloadReadiness.supportSummary(workerAvailable: true, transfersEnabled: false, status: .responding,
+                                                       ffmpeg: true, ffprobe: nil)
+        XCTAssertEqual(report.components(separatedBy: "\n"), [
+            "MediaGrabber native readiness", "Protocol: \(ProtocolContract.version)", "Build: analysis only",
+            "Media worker: responding", "FFmpeg: found", "FFprobe: unknown",
+            "Codec operation and online access: not tested",
+        ])
+    }
+
     func testReadinessUsesRealWorkerWithoutSubmittingAnalysis() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
