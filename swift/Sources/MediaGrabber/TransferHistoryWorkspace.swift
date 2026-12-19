@@ -17,6 +17,7 @@ struct TransferHistoryWorkspace: View {
     @State private var checking = false
     @State private var importing = false
     @State private var fileCheck: FileCheck?
+    @State private var fileWork: Task<Void, Never>?
 
     private enum Status { case loading, ready, failed }
     private enum Filter: String, CaseIterable {
@@ -84,14 +85,14 @@ struct TransferHistoryWorkspace: View {
                                 guard let selected else { return }
                                 checking = true
                                 fileCheck = nil
-                                Task { await checkFiles(for: selected.id) }
+                                fileWork = Task { await checkFiles(for: selected.id) }
                             }
                             .disabled(journal == nil || checking || relinking || importing || selected?.state != .completed)
                             Button("Add to Library") {
                                 guard let selected else { return }
                                 fileCheck = nil
                                 importing = true
-                                Task { await importVerifiedMedia(for: selected.id) }
+                                fileWork = Task { await importVerifiedMedia(for: selected.id) }
                             }
                             .disabled(journal == nil || checking || relinking || importing || selected?.state != .completed)
                             Button("Locate Existing File…") {
@@ -106,14 +107,19 @@ struct TransferHistoryWorkspace: View {
                 }
             }
             if relinking { ProgressView("Verifying the selected file…") }
-            if checking { ProgressView("Checking recorded files…") }
-            if importing { ProgressView("Verifying media for Library…") }
+            if checking || importing {
+                HStack {
+                    ProgressView(importing ? "Verifying media for Library…" : "Checking recorded files…")
+                    Button("Cancel Check") { fileWork?.cancel() }
+                }
+            }
             if let fileCheck, fileCheck.id == selected?.id { Text(fileCheck.message).foregroundColor(.secondary) }
             if let relinkMessage { Text(relinkMessage).foregroundColor(.secondary) }
             if status != .ready || results.isEmpty { Spacer() }
         }
         .padding(16)
         .task { await refresh() }
+        .onDisappear { fileWork?.cancel() }
         .fileImporter(isPresented: $pickingRelink, allowedContentTypes: [.data]) { result in
             guard let journal, let id = relinkTarget, !relinking else { return }
             relinkTarget = nil
@@ -138,22 +144,24 @@ struct TransferHistoryWorkspace: View {
 
     @MainActor
     private func checkFiles(for id: UUID) async {
-        defer { checking = false }
+        defer { checking = false; fileWork = nil }
         guard let journal else { return }
         let message: String
         do {
             message = Self.message(for: try await journal.checkCompletedFiles(id))
         } catch TransferJournal.Failure.verifying {
             message = "Another History file check is running. Try again shortly."
+        } catch is CancellationError {
+            return
         } catch {
             message = Self.message(for: .unverified)
         }
-        fileCheck = FileCheck(id: id, message: message)
+        if !Task.isCancelled { fileCheck = FileCheck(id: id, message: message) }
     }
 
     @MainActor
     private func importVerifiedMedia(for id: UUID) async {
-        defer { importing = false }
+        defer { importing = false; fileWork = nil }
         guard let journal else { return }
         let message: String
         do {
@@ -165,10 +173,12 @@ struct TransferHistoryWorkspace: View {
             }
         } catch TransferJournal.Failure.verifying {
             message = "Another History file check is running. Try again shortly."
+        } catch is CancellationError {
+            return
         } catch {
             message = Self.message(for: .unverified)
         }
-        fileCheck = FileCheck(id: id, message: message)
+        if !Task.isCancelled { fileCheck = FileCheck(id: id, message: message) }
     }
 
     private static func message(for evidence: TransferDestination.ArchiveEvidence) -> String {

@@ -569,3 +569,7 @@ only one explicit probe per journal runs at a time. A cancelled probe or a
 record changed during the check cannot publish verified paths. This does not
 remove the byte/time limit on fingerprints or move admission probes off the
 journal actor.
+History exposes **Cancel Check** and cancels an unfinished explicit file
+check when leaving the workspace. Cancelled checks do not update the status
+message or add Library references. A kernel read already in progress must
+return before the background check can finish unwinding.
