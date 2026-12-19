@@ -535,3 +535,10 @@ attempts. It rechecks the selected record, prefers a verified relink, and
 adds only references to verified audio/video files, not sidecars. Unavailable,
 missing or unverified files never flow into Library through this action.
 No media data is copied and History remains an independent record of attempts.
+
+Library commits now reload the saved catalog under a nonblocking sidecar
+lock before applying an import or relink. Cooperating native instances
+preserve each other's imports and stale relinks fail instead of reverting
+the latest location. The catalog schema is unchanged. Invalid files and
+leaf symlinks are refused without overwriting them; no legacy writer or
+cross-process live view refresh is implied.

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SwiftUI
 
@@ -5,7 +6,7 @@ struct LibraryFile {
     let url: URL
     static let maximumEntries = 10_000
     private static let maximumBytes = 8 * 1024 * 1024
-    enum InvalidCatalog: Error { case unsupported, oversized, invalidReferences }
+    enum InvalidCatalog: Error { case unsupported, oversized, invalidReferences, unsafeFile, busy }
 
     private struct Document: Codable {
         let version: Int
@@ -13,35 +14,60 @@ struct LibraryFile {
     }
 
     func load() throws -> LocalMediaCatalog {
-        let handle: FileHandle
-        do {
-            handle = try FileHandle(forReadingFrom: url)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        if fd < 0 {
+            guard errno == ENOENT else { throw InvalidCatalog.unsafeFile }
             return LocalMediaCatalog()
         }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else {
+            throw InvalidCatalog.unsafeFile
+        }
         let bytes = try handle.read(upToCount: Self.maximumBytes + 1) ?? Data()
         guard bytes.count <= Self.maximumBytes else { throw InvalidCatalog.oversized }
         let document = try JSONDecoder().decode(Document.self, from: bytes)
         guard document.version == 1 else { throw InvalidCatalog.unsupported }
         guard document.urls.count <= Self.maximumEntries else { throw InvalidCatalog.oversized }
         var catalog = LocalMediaCatalog()
-        guard catalog.add(document.urls).count == document.urls.count else {
+        catalog.add(document.urls)
+        guard catalog.entries.count == document.urls.count else {
             throw InvalidCatalog.invalidReferences
         }
         return catalog
     }
 
-    func save(_ catalog: LocalMediaCatalog) throws {
+    private func save(_ catalog: LocalMediaCatalog) throws {
         guard catalog.entries.count <= Self.maximumEntries else { throw InvalidCatalog.oversized }
         let bytes = try JSONEncoder().encode(Document(version: 1, urls: catalog.entries.map(\.url)))
         guard bytes.count <= Self.maximumBytes else { throw InvalidCatalog.oversized }
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try bytes.write(to: url, options: .atomic)
+    }
+
+    /// All cooperating writers reload while holding a stable sidecar lock.
+    /// Locking the JSON inode itself would break across atomic replacements.
+    func update<Result>(_ apply: (inout LocalMediaCatalog) -> (Result, Bool)) throws -> (LocalMediaCatalog, Result) {
+        let parent = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        let lock = parent.appendingPathComponent(".\(url.lastPathComponent).lock")
+        let fd = open(lock.path, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw InvalidCatalog.unsafeFile }
+        defer { _ = close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+              info.st_uid == geteuid(), info.st_nlink == 1, info.st_mode & 0o077 == 0 else {
+            throw InvalidCatalog.unsafeFile
+        }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw InvalidCatalog.busy }
+        var latest = try load()
+        let (result, changed) = apply(&latest)
+        if changed { try save(latest) }
+        return (latest, result)
     }
 }
 
-/// One process-owned catalog is shared by all its windows. A failed read never
+/// One observable catalog is shared by the process's windows. A failed read never
 /// silently replaces the existing file; failed writes leave the prior list intact.
 final class LibraryStore: ObservableObject {
     @Published private(set) var catalog = LocalMediaCatalog()
@@ -63,15 +89,18 @@ final class LibraryStore: ObservableObject {
     }
 
     func add(_ urls: [URL]) -> [URL] {
-        guard writable else { return [] }
-        var next = catalog
-        let accepted = next.add(urls)
-        guard next.entries.count != catalog.entries.count else { return accepted }
+        guard writable, !urls.isEmpty else { return [] }
         do {
-            try file?.save(next)
-            catalog = next
+            let accepted = try update { next in
+                let count = next.entries.count
+                let accepted = next.add(urls)
+                return (accepted, next.entries.count != count)
+            }
             message = nil
             return accepted
+        } catch LibraryFile.InvalidCatalog.busy {
+            message = "The Library is being saved by another MediaGrabber instance. Try again."
+            return []
         } catch {
             message = "The Library couldn’t save these files. The previous list is unchanged."
             return []
@@ -80,19 +109,35 @@ final class LibraryStore: ObservableObject {
 
     func replaceReference(_ old: URL, with new: URL) -> Bool {
         guard writable else { return false }
-        var next = catalog
-        guard next.replaceReference(old, with: new) else {
-            message = "The Library entry changed, or the selected file is already listed."
-            return false
-        }
         do {
-            try file?.save(next)
-            catalog = next
+            let replaced = try update { next in
+                let replaced = next.replaceReference(old, with: new)
+                return (replaced, replaced)
+            }
+            guard replaced else {
+                message = "The Library entry changed, or the selected file is already listed."
+                return false
+            }
             message = nil
             return true
+        } catch LibraryFile.InvalidCatalog.busy {
+            message = "The Library is being saved by another MediaGrabber instance. Try again."
+            return false
         } catch {
             message = "The new file location couldn’t be saved. The Library entry is unchanged."
             return false
         }
+    }
+
+    private func update<Result>(_ apply: (inout LocalMediaCatalog) -> (Result, Bool)) throws -> Result {
+        if let file {
+            let (latest, result) = try file.update(apply)
+            catalog = latest
+            return result
+        }
+        var next = catalog
+        let (result, changed) = apply(&next)
+        if changed { catalog = next }
+        return result
     }
 }

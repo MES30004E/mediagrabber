@@ -89,4 +89,49 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(store.catalog.entries.map(\.url), [original])
         XCTAssertNotNil(store.message)
     }
+
+    func testSecondStoreMergesImportsAndStaleRelinkCannotUndoLatestLocation() throws {
+        let file = try fixture()
+        let first = LibraryStore(file: file)
+        let second = LibraryStore(file: file)
+        let original = URL(fileURLWithPath: "/fixture/original.mp4")
+        let extra = URL(fileURLWithPath: "/fixture/extra.wav")
+        let moved = URL(fileURLWithPath: "/fixture/moved.mp4")
+        let stale = URL(fileURLWithPath: "/fixture/stale.mp4")
+        XCTAssertEqual(first.add([original]), [original])
+        XCTAssertEqual(second.add([extra]), [extra])
+        XCTAssertEqual(try file.load().entries.map(\.url), [original, extra])
+        XCTAssertTrue(first.replaceReference(original, with: moved))
+        XCTAssertFalse(second.replaceReference(original, with: stale))
+        XCTAssertEqual(second.catalog.entries.map(\.url), [moved, extra])
+        XCTAssertEqual(try file.load().entries.map(\.url), [moved, extra])
+    }
+
+    func testBusyWriterReturnsWithoutPublishingOrBlocking() throws {
+        let file = try fixture()
+        let store = LibraryStore(file: file)
+        let candidate = URL(fileURLWithPath: "/fixture/audio.wav")
+        _ = try file.update { _ in
+            XCTAssertTrue(store.add([candidate]).isEmpty)
+            XCTAssertTrue(store.catalog.entries.isEmpty)
+            XCTAssertNotNil(store.message)
+            return ((), false)
+        }
+        XCTAssertEqual(store.add([candidate]), [candidate])
+    }
+
+    func testCatalogDoesNotFollowSymlinkOrLoadDuplicateReferences() throws {
+        let file = try fixture()
+        let other = file.url.deletingLastPathComponent().appendingPathComponent("untouched.json")
+        let data = Data(#"{"version":1,"urls":[]}"#.utf8)
+        try data.write(to: other)
+        try FileManager.default.createSymbolicLink(at: file.url, withDestinationURL: other)
+        XCTAssertThrowsError(try file.load())
+        XCTAssertTrue(LibraryStore(file: file).add([URL(fileURLWithPath: "/fixture/audio.wav")]).isEmpty)
+        XCTAssertEqual(try Data(contentsOf: other), data)
+        try FileManager.default.removeItem(at: file.url)
+        try Data(#"{"version":1,"urls":["file:///fixture/movie.mp4","file:///fixture/movie.mp4"]}"#.utf8)
+            .write(to: file.url)
+        XCTAssertThrowsError(try file.load())
+    }
 }
