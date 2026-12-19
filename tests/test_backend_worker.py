@@ -123,7 +123,9 @@ def test_subprocess_fixture_uses_real_analysis_and_suppresses_library_noise():
         if proc.poll() is None: proc.kill(); proc.communicate()
 
 
-def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path):
+@pytest.mark.parametrize("interrupt", [False, True], ids=["complete", "cooperative-cancel"])
+def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path, monkeypatch, interrupt):
+    monkeypatch.setenv("MEDIAGRABBER_FIXTURE_INTERRUPT", "1" if interrupt else "0")
     proc = launch([str(ROOT / 'tests/backend_transfer_fixture.py')])
     try:
         write(proc, command()); read(proc); ready = read(proc)
@@ -144,8 +146,29 @@ def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path):
             },
         }, session)
         write(proc, job)
-        assert read(proc)['payload']['status'] == 'accepted'
-        assert read(proc)['type'] == 'download.progress'
+        reply = read(proc)
+        assert reply['payload']['status'] == 'accepted'
+        transfer = read(proc)
+        assert transfer['type'] == 'download.progress'
+        if interrupt:
+            job_id = reply['payload']['result']['jobs'][0]['job_id']
+            assert transfer['job_id'] == job_id
+            cancel = command('jobs.cancel', {'expected_job_revision': transfer['job_revision']},
+                             session, job_id)
+            write(proc, cancel)
+            acknowledged = read(proc)
+            assert acknowledged['request_id'] == cancel['request_id']
+            assert acknowledged['payload']['status'] == 'accepted'
+            finished = read(proc)
+            assert finished['type'] == 'job.cancelled'
+            assert finished['request_id'] == job['request_id']
+            assert finished['payload']['retained_files'] is True
+            assert (tmp_path / 'reviewed-fixture.mp4.part').read_bytes() == b'synthetic partial'
+            assert not (tmp_path / 'reviewed-fixture.mp4').exists()
+            write(proc, command('session.shutdown', {}, session)); read(proc)
+            assert proc.communicate(timeout=10) == ('', '')
+            assert proc.returncode == 0
+            return
         finished = read(proc)
         assert finished['type'] == 'download.completed'
         assert finished['request_id'] == job['request_id']

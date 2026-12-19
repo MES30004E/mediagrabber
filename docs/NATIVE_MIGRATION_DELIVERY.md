@@ -381,3 +381,10 @@ expects no successful completion, then reopens the native journal and checks
 both the interrupted status and the exact retained partial bytes. This models
 interruption, not resumability or cooperative cancellation of every ffmpeg
 child; hosted execution is still pending.
+
+The fixture separately passed cooperative `jobs.cancel` through real Python
+JSONL: the current job revision receives an accepted response, followed by a
+correlated cancellation event with retained files. No final file is created,
+the partial stays unchanged, and graceful shutdown succeeds. This confirms
+the worker protocol seam; the Swift Stop Transfer control still uses owned
+session cancellation and is not claimed to use cooperative job cancellation.
