@@ -17,15 +17,20 @@ worker for extraction and conversion.
   muted PCM playback and seek, synthetic History recovery and import into
   Library, and twelve window captures across Download, Library, and History.
   The large capture request was clamped to 1180×684; that is not evidence
-  of an actual 1180×820 viewport. The packaged-media job was still running
-  at this checkpoint.
+  of an actual 1180×820 viewport. The separate signed native preview step
+  with bundled media tools also passed: frozen-worker QuickTime, HEVC,
+  remux and rejected remux; native QuickTime conversion, muted playback
+  and seek, a Library reference, and sixteen window captures, including
+  Convert. Only the fallback portion of the packaging job was still
+  running at this checkpoint.
 - [Run 50519756965](https://github.com/MES30004E/mediagrabber/actions/runs/50519756965)
   on exact `e1fcbf756925d98f56874ce934172619dfd447f8` passed all jobs,
   including the frozen Python fallback queue checks through 5,000 items,
   replacement, archive round-trip and signature. It does not cover the
   later bundled native converter.
-- Still needed: exact-tip packaged conversion, playable output and
-  audio/caption switching; review of rendered native windows and manual
+- Still needed: requalification of the newer exact tip, especially the
+  relocated native bundle, multi-track playback and audio/caption switching;
+  review of rendered native windows and manual
   keyboard/fullscreen/playback acceptance; authorized real transfers,
   large native queue and recovery checks. See
   [Native migration delivery](NATIVE_MIGRATION_DELIVERY.md) for the roadmap.
