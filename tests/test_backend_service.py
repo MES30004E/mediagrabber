@@ -68,6 +68,17 @@ def events(messages, kind):
     return [m for m in messages if m['type'] == kind and m['kind'] == 'event']
 
 
+def test_capabilities_report_only_media_presence_not_discovery_paths(monkeypatch):
+    monkeypatch.setattr('morgan_media_downloader.backend.service.find_binary',
+                        lambda name: '/private/fixture/ffmpeg' if name == 'ffmpeg' else None)
+    messages = []
+    worker = BackendService(messages.append)
+    send(worker, 'session.hello', {'supported_versions': ['1.0']}, hello=True)
+    result = messages[0]['payload']['result']
+    assert result['media_tools_present'] == {'ffmpeg': True, 'ffprobe': False}
+    assert '/private/fixture/' not in json.dumps(messages)
+
+
 @pytest.mark.parametrize('case', ['verified', 'mismatch', 'cancelled', 'foreign', 'bad_database'])
 def test_native_transfer_shares_only_owned_terminal_archive_evidence(tmp_path, monkeypatch, case):
     key = 'v1:youtube:abcdefghijk'

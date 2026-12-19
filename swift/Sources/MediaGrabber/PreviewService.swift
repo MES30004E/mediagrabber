@@ -6,6 +6,7 @@ import MorganBackendClient
 struct ReviewedPreview {
     let state: PreviewState
     let requestID: UUID
+    var mediaToolsPresent: [String: Bool]? = nil
 }
 
 struct PreviewService {
@@ -76,7 +77,8 @@ struct PreviewService {
                     throw BackendError.malformedFrame
                 }
                 try Task.checkCancellation()
-                let value = try await perform(ReviewedPreview(state: result, requestID: id), client)
+                let value = try await perform(ReviewedPreview(state: result, requestID: id,
+                    mediaToolsPresent: capabilities.mediaToolsPresent), client)
                 try await client.shutdown()
                 return value
             } catch {

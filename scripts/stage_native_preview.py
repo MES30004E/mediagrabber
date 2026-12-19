@@ -19,9 +19,11 @@ def checked_media_tools(stage: Path) -> list[Path]:
         path = stage / "bin" / name
         if not path.is_file() or path.is_symlink():
             raise ValueError(f"Expected staged {name}")
+        hasher = hashlib.sha256()
         with path.open("rb") as source:
-            digest = hashlib.file_digest(source, "sha256").hexdigest()
-        if digest != manifest.get("binaries", {}).get(name, {}).get("sha256"):
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                hasher.update(chunk)
+        if hasher.hexdigest() != manifest.get("binaries", {}).get(name, {}).get("sha256"):
             raise ValueError(f"Staged {name} does not match the build manifest")
         tools.append(path)
     if not (stage / "licenses" / "media").is_dir():

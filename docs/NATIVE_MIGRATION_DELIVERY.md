@@ -771,6 +771,9 @@ packaging and codec check, not release qualification or live download testing.
 The packaging gate also asks the frozen worker's actual resolver to locate
 both packaged tools with system-only PATH, reporting booleans rather than paths.
 This preview advertises macOS 15 when it includes media tools built for that target.
+The native download screen also warns if worker startup finds either media tool
+missing. This is a presence signal, not a claim that installed codecs or dylibs
+are usable; that requires the separate frozen-worker qualification.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

@@ -19,6 +19,7 @@ from ..auth import requires_authentication
 from ..database import ArchiveFileBaseline, Database
 from ..downloader import analyse_with_authentication, download_job
 from ..models import DownloadJob, JobStatus
+from ..paths import find_binary
 from ..parsing import split_input
 from ..yt_runtime import RuntimeSnapshot, YtDlpRuntimeManager
 from .adapters import error_payload, media_payload, options_from_payload, progress_payload, safe_text
@@ -142,7 +143,8 @@ class BackendService:
                 result = {'selected_version': VERSION, 'capabilities': [v.value for v in CommandType],
                           'max_frame_bytes': MAX_FRAME_BYTES, 'max_analysis_inputs': 100,
                           'max_concurrent_operations': 4, 'max_session_items': MAX_SESSION_ITEMS,
-                          'durable_jobs': False, 'runtime_source': 'bundled', 'secret_ipc': False}
+                          'durable_jobs': False, 'runtime_source': 'bundled', 'secret_ipc': False,
+                          'media_tools_present': {name: bool(find_binary(name)) for name in ('ffmpeg', 'ffprobe')}}
                 self._respond(command, 'completed', result)
                 self._send('event', EventType.READY, command, result)
             elif command.type == CommandType.PING:

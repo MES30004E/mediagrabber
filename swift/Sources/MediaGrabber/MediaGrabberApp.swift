@@ -197,6 +197,7 @@ private struct PreviewWorkspace: View {
     @State private var connection = NativeConnection()
     @State private var authentication = NativeAuthentication()
     @State private var showingAuthentication = false
+    @State private var mediaToolNotice: String?
     @State private var choosingCookieExport = false
     @State private var preferencesBySource: [UUID: TransferPreferences] = [:]
     @State private var editingOverride = false
@@ -294,6 +295,7 @@ private struct PreviewWorkspace: View {
                 }
                 .disabled(work != nil)
                 Text(service == nil ? "The analysis worker is not configured." : status)
+                if let mediaToolNotice { Text(mediaToolNotice).foregroundColor(.secondary) }
                 if service != nil, work == nil, let inputIssue, inputIssue != .empty {
                     Text(inputIssue.message).foregroundColor(.secondary)
                 }
@@ -519,6 +521,7 @@ private struct PreviewWorkspace: View {
         authentication.allowBrowserSession = false
         authentication.importedFile = nil
         let inputs = parsedInputs
+        mediaToolNotice = nil
         preview = PreviewState()
         previewQuery = ""
         status = "Analysing…"
@@ -543,6 +546,9 @@ private struct PreviewWorkspace: View {
                 if let journal {
                     result = try await service.withReviewedPreview(inputs) { value, owner in
                         preview = value.state
+                        if let tools = value.mediaToolsPresent, tools["ffmpeg"] != true || tools["ffprobe"] != true {
+                            mediaToolNotice = "The worker couldn’t find both FFmpeg and FFprobe. Conversion, merging, or subtitle embedding may be unavailable in this build."
+                        }
                         guard value.state.stage == .ready, !value.state.tableRows.isEmpty else { return value.state }
                         status = "Review the results and select the items to download."
                         let choices = AsyncStream<TransferIntent>(bufferingPolicy: .bufferingNewest(1)) { review = $0 }
