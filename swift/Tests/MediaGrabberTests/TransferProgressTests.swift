@@ -4,6 +4,14 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferProgressTests: XCTestCase {
+    func testBatchProgressDoesNotCountSkippedOrFailedItemsAsRemaining() {
+        let progress = ReviewedTransfer.BatchProgress(selected: 9,
+            result: .init(completed: 2, existing: 1, held: 1, repeated: 2, failed: 1))
+        XCTAssertEqual(progress.remaining, 2)
+        XCTAssertTrue(progress.label.contains("1 failed"))
+        XCTAssertTrue(progress.label.hasSuffix("2 remaining"))
+    }
+
     func testUnknownTotalRemainsIndeterminateEvenIfPercentIsProvided() throws {
         let result = TransferProgressSnapshot(try event(total: nil, percent: 50, estimated: true))
         XCTAssertNil(result.fraction)

@@ -218,6 +218,7 @@ private struct PreviewWorkspace: View {
     @State private var forceCandidate: TransferIntent?
     @State private var transferring = false
     @State private var transferProgress: TransferProgressSnapshot?
+    @State private var batchProgress: ReviewedTransfer.BatchProgress?
     @State private var stopControl: TransferStop?
     @State private var stopPending = false
     @State private var runningBatch = false
@@ -335,6 +336,11 @@ private struct PreviewWorkspace: View {
                     Text(inputIssue.message).foregroundColor(.secondary)
                 }
                 if transferring {
+                    if let batchProgress {
+                        Text(batchProgress.label)
+                            .foregroundColor(.secondary)
+                            .accessibilityIdentifier("batch-progress-summary")
+                    }
                     if let update = transferProgress {
                         if let fraction = update.fraction {
                             ProgressView(value: fraction) {
@@ -581,6 +587,7 @@ private struct PreviewWorkspace: View {
                 confirming = false
                 transferring = false
                 transferProgress = nil
+                batchProgress = nil
                 stopControl = nil
                 stopPending = false
                 runningBatch = false
@@ -618,6 +625,13 @@ private struct PreviewWorkspace: View {
                                         stopControl = stop
                                         transferProgress = nil
                                         status = "Downloading item \(index) of \(count)…"
+                                    }, batchProgress: { update in
+                                        if batchProgress != nil {
+                                            transferProgress = nil
+                                            stopControl = nil
+                                            if !stopPending { status = update.remaining == 0 ? "Finishing batch…" : "Checking the next item…" }
+                                        }
+                                        batchProgress = update
                                     }, progress: { transferProgress = $0 })
                                 status = "Batch finished: \(result.summary)."
                                 break

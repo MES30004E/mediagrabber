@@ -863,7 +863,8 @@ remains separately bounded and uncertain rows are held.
 Transfer progress counts only eligible downloads; repeated, existing and held
 selections still appear in the final summary and receipt, but they do not make
 the in-progress count skip numbers. An item held by the last-minute archive
-recheck reduces the remaining total.
+recheck reduces the remaining total. The live summary updates after each
+saved outcome and clears the completed item's progress before checking the next.
 An ordinary download failure does not abandon the rest of a reviewed batch
 when the worker returns a terminal failure matching its accepted job and
 attempt. The failed attempt is kept in History and counted in the receipt.

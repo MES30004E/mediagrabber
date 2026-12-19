@@ -41,6 +41,13 @@ enum ReviewedTransfer {
             return "\(state): \(result.summary); \(selectedCount - result.accountedFor) not completed. Files were kept; see History.\(recovery)"
         }
     }
+    struct BatchProgress: Equatable, Sendable {
+        let selected: Int
+        let result: BatchResult
+
+        var remaining: Int { max(0, selected - result.accountedFor) }
+        var label: String { "\(result.summary) · \(remaining) remaining" }
+    }
     private enum Submission: Sendable {
         case accepted(JobIdentity)
         case completed(DownloadCompleted, job: UUID, attempt: UUID)
@@ -54,6 +61,7 @@ enum ReviewedTransfer {
         parent: URL, journal: TransferJournal, confirmed: ConfirmedBatch, preferences: TransferPreferences = .init(),
         overrides: [UUID: TransferPreferences] = [:],
         itemStarted: @escaping @MainActor @Sendable (Int, Int, TransferStop) -> Void = { _, _, _ in },
+        batchProgress: @escaping @MainActor @Sendable (BatchProgress) -> Void = { _ in },
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void = { _ in }
     ) async throws -> BatchResult {
         let selected = selection.selected
@@ -75,6 +83,7 @@ enum ReviewedTransfer {
         result.held = confirmed.review.unavailable + confirmed.review.uncertain + confirmed.review.active
         result.repeated = confirmed.review.repeated
         let receipt = try await journal.beginBatchReceipt(selectedCount: rows.count, result: result)
+        await batchProgress(.init(selected: rows.count, result: result))
         let eligible = zip(rows, confirmed.review.decisions).compactMap { row, decision in
             decision == .ready ? row : nil
         }
@@ -110,6 +119,7 @@ enum ReviewedTransfer {
                 try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted, interruption: .recording)
                 throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: false)
             }
+            await batchProgress(.init(selected: rows.count, result: result))
         }
         if Task.isCancelled {
             try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted, interruption: .stopped)
