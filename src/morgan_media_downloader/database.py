@@ -33,6 +33,12 @@ class ArchiveFileBaseline:
     fingerprint: Fingerprint
 
 
+@dataclass(frozen=True, slots=True)
+class ArchiveLocation:
+    candidate: ArchiveCandidate
+    baseline: ArchiveFileBaseline | None
+
+
 class Database:
     _UPSERT_JOB = """INSERT INTO jobs(id,status,title,source_url,output_file,created_at,updated_at,payload)
                      VALUES(?,?,?,?,?,?,?,?)
@@ -143,19 +149,26 @@ class Database:
             if baseline is not None:
                 self._insert_archive_baseline(ArchiveCandidate(key, *values, job.updated_at), baseline)
 
-    def archive_candidates(self, media_identities: Iterable[str]) -> list[ArchiveCandidate]:
+    def archive_locations(self, media_identities: Iterable[str]) -> list[ArchiveLocation]:
+        """Read stored candidates and optional baselines without probing storage."""
         keys = iter(dict.fromkeys(key for key in media_identities if key))
-        result: list[ArchiveCandidate] = []
+        result: list[ArchiveLocation] = []
         with self._lock:
             while batch := tuple(islice(keys, 400)):
                 placeholders = ",".join("?" for _ in batch)
                 rows = self._connection.execute(
-                    "SELECT attempt_id,media_identity,job_id,path,completed_at "
-                    f"FROM archive_candidates_v1 WHERE media_identity IN ({placeholders}) "
-                    "ORDER BY media_identity,completed_at,attempt_id", batch,
+                    "SELECT c.attempt_id,c.media_identity,c.job_id,c.path,c.completed_at,"
+                    "b.volume_id,b.device,b.inode,b.size,b.modified_ns,b.changed_ns,b.sha256 "
+                    "FROM archive_candidates_v1 c LEFT JOIN archive_file_baselines_v1 b USING (attempt_id) "
+                    f"WHERE c.media_identity IN ({placeholders}) "
+                    "ORDER BY c.media_identity,c.completed_at,c.attempt_id", batch,
                 )
-                result.extend(ArchiveCandidate(*row) for row in rows)
+                result.extend(ArchiveLocation(ArchiveCandidate(*row[:5]), self._decode_archive_baseline(row[5:]))
+                              for row in rows)
         return result
+
+    def archive_candidates(self, media_identities: Iterable[str]) -> list[ArchiveCandidate]:
+        return [location.candidate for location in self.archive_locations(media_identities)]
 
     def save_archive_baseline(self, candidate: ArchiveCandidate, baseline: ArchiveFileBaseline) -> bool:
         """Attach the first validated result of a completion-time file probe.
@@ -191,9 +204,24 @@ class Database:
                    WHERE c.attempt_id=? AND c.media_identity=? AND c.job_id=? AND c.path=? AND c.completed_at=?""",
                 (candidate.attempt_id, candidate.media_identity, candidate.job_id, candidate.path, candidate.completed_at),
             ).fetchone()
-        if row is None:
+        return self._decode_archive_baseline(row)
+
+    @staticmethod
+    def _decode_archive_baseline(row) -> ArchiveFileBaseline | None:
+        if row is None or row[0] is None:
             return None
-        return ArchiveFileBaseline(UUID(row[0]), Fingerprint(row[1], int(row[2]), *row[3:]))
+        try:
+            baseline = ArchiveFileBaseline(UUID(row[0]), Fingerprint(row[1], int(row[2]), *row[3:]))
+            fingerprint = baseline.fingerprint
+            if (not all(type(value) is int for value in (
+                    fingerprint.device, fingerprint.inode, fingerprint.size,
+                    fingerprint.modified_ns, fingerprint.changed_ns))
+                    or fingerprint.size <= 0 or len(fingerprint.sha256) != 64
+                    or any(c not in "0123456789abcdef" for c in fingerprint.sha256)):
+                return None
+            return baseline
+        except (ValueError, TypeError, AttributeError):
+            return None
 
     def load_jobs(self) -> list[DownloadJob]:
         with self._lock:

@@ -88,6 +88,11 @@ def test_lookup_is_batched_and_does_not_duplicate_results(tmp_path):
         keys.insert(10, job.item.media_identity)
         keys.append(job.item.media_identity)
         assert len(db.archive_candidates(keys)) == 1
+        statements = []
+        db._connection.set_trace_callback(statements.append)
+        locations = db.archive_locations(keys)
+        assert len(locations) == 1 and locations[0].baseline is None
+        assert len(statements) == 13
     finally:
         db.close()
 

@@ -642,6 +642,13 @@ with the completion in the same SQLite transaction. Unavailable volume
 services or files outside the budget leave the candidate unverified. Native
 admission does not yet consume this shared archive.
 
+The archive can now load candidate locations and their optional baselines
+together by stable media ID in bounded SQL batches. A background batch
+classifier applies the agreed policy using live file evidence. It checks at
+most 32 locations within a cooperative deadline; unprobed candidates remain
+unverified and cancellation returns no plan. The classifier is read-only and
+does not yet change either UI's batch admission.
+
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The
 signed preview exercised real muted PCM playback and seeking, synthetic
