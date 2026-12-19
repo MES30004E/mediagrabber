@@ -76,6 +76,9 @@ def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnosti
 service.bundled_runtime = lambda: RuntimeSnapshot("fixture", "Fixture", object)
 service.analyse_with_authentication = analyse
 service.download_job = download
+# This worker replaces the engine, including conversion, with synthetic output.
+# Keep its advertised capability independent of the runner's installed tools.
+service.find_binary = lambda name: f"/fixture/bin/{name}" if name in {"ffmpeg", "ffprobe"} else None
 if os.environ.get("MEDIAGRABBER_FIXTURE_STUBBORN_PID"):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 raise SystemExit(main())

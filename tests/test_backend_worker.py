@@ -152,6 +152,7 @@ def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path, monkey
     try:
         write(proc, command()); read(proc); ready = read(proc)
         session = ready['session_id']
+        assert ready['payload']['media_tools_present'] == {'ffmpeg': True, 'ffprobe': True}
         analysis = command('analysis.start', {'inputs': ['https://example.test/reviewed-fixture']}, session)
         write(proc, analysis)
         assert read(proc)['payload']['status'] == 'accepted'
