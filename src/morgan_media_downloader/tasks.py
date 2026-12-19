@@ -190,35 +190,42 @@ class TaskManager(QObject):
         for task_id in list(self._records):
             self.cancel(task_id)
 
+    def _record_for_signal(self, task_id: str) -> TaskRecord | None:
+        # A logical ID can be reused after settlement. A queued signal from
+        # the previous QThread must never reach the replacement's callbacks.
+        record = self._records.get(task_id)
+        return record if record is not None and self.sender() is record.thread else None
+
     @Slot(str, object)
     def _on_progress(self, task_id: str, payload: object) -> None:
-        record = self._records.get(task_id)
+        record = self._record_for_signal(task_id)
         if record and not self._shutting_down and not record.cancel_event.is_set():
             record.progress_callback.call(payload)
 
     @Slot(str, object)
     def _on_result(self, task_id: str, value: object) -> None:
-        record = self._records.get(task_id)
+        record = self._record_for_signal(task_id)
         if record and not self._shutting_down and not record.cancel_event.is_set():
             record.result_callback.call(value)
 
     @Slot(str, str, str)
     def _on_error(self, task_id: str, message: str, details: str) -> None:
-        record = self._records.get(task_id)
+        record = self._record_for_signal(task_id)
         if record and not self._shutting_down and not record.cancel_event.is_set():
             record.error_callback.call(message, details)
 
     @Slot(str)
     def _on_worker_finished(self, task_id: str) -> None:
-        record = self._records.get(task_id)
+        record = self._record_for_signal(task_id)
         if record:
             record.state = "Finishing"
 
     @Slot(str)
     def _on_thread_finished(self, task_id: str) -> None:
-        record = self._records.pop(task_id, None)
+        record = self._record_for_signal(task_id)
         if record is None:
             return
+        self._records.pop(task_id)
         record.state = "Finished"
         try:
             if not self._shutting_down:

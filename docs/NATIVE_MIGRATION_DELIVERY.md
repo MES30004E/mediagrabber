@@ -622,6 +622,9 @@ Database reopen and live worker settlement now use the same interruption
 rule: retain saved progress, clear stale extractor/transfer flags, and leave
 queued and terminal jobs unchanged. Reopening projects the state in memory
 without rewriting the persisted history.
+The fallback task manager also checks the originating thread as well as the
+logical task ID. Delayed progress, result and completion signals from a
+previous worker cannot settle a replacement using the same ID.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The
@@ -629,6 +632,8 @@ signed preview exercised real muted PCM playback and seeking, synthetic
 journal recovery and verified History-to-Library import. The populated
 Library and History were included in the hosted capture sweep. This is not
 manual interaction, real download, or release qualification.
+Linux passed 1,238 Python tests and 10 Companion JavaScript tests on that
+same commit; its fallback bundle job is still separate.
 
 New native attempts retain the reviewed item's bounded, single-line title.
 History shows and searches that title even when an attempt was interrupted

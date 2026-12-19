@@ -76,6 +76,50 @@ def test_failed_thread_start_releases_record_without_publishing_start(monkeypatc
     assert started == [("retry", "fixture")]
 
 
+def test_queued_signals_from_old_thread_cannot_affect_reused_task_id():
+    manager = TaskManager()
+    received = []
+    allow = threading.Event()
+    task_id = "reused"
+
+    def replacement(cancel, _progress):
+        allow.wait(3)
+        return "replacement result"
+
+    def replace(key):
+        # This callback runs after ownership is removed, before deferred
+        # deletion of the old sender. Deliver its stale signals after reuse.
+        old = manager.sender()
+        manager.start("replacement", replacement, task_id=key,
+                      on_progress=received.append, on_result=received.append,
+                      on_error=lambda *_: received.append("stale error"))
+        old.progress.emit(key, "stale progress")
+        old.result.emit(key, "stale result")
+        old.error.emit(key, "stale error", "")
+        old.worker_finished.emit(key)
+        old.ended.emit(key)
+
+    try:
+        manager.start("initial", lambda *_: None, task_id=task_id, on_finished=replace)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            _APP.processEvents()
+            record = manager._records.get(task_id)
+            if record and record.kind == "replacement":
+                break
+            time.sleep(.001)
+        _APP.processEvents()
+        assert manager.active_ids() == [task_id]
+        assert manager._records[task_id].state == "Running"
+        assert received == []
+        allow.set()
+        _drain(manager)
+        assert received == ["replacement result"]
+    finally:
+        allow.set()
+        manager.shutdown(3000)
+
+
 def test_finished_callback_failure_still_releases_thread_payload_and_completion_signals(monkeypatch):
     import gc
     import sys
