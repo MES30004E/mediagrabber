@@ -28,12 +28,14 @@ struct PreviewService {
         _ inputs: [String],
         perform: (ReviewedPreview, BackendClient) async throws -> Result
     ) async throws -> Result {
+        if let issue = PreviewState.inputIssue(inputs) { throw issue }
         let client = BackendClient()
         let config = analysisConfiguration
         return try await withTaskCancellationHandler {
             do {
-                _ = try await client.start(configuration)
+                let capabilities = try await client.start(configuration)
                 try Task.checkCancellation()
+                if let issue = PreviewState.inputIssue(inputs, limit: capabilities.maxAnalysisInputs) { throw issue }
                 let id = UUID()
                 let result = try await withThrowingTaskGroup(of: PreviewState?.self) { group in
                     group.addTask {

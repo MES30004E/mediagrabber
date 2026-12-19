@@ -110,6 +110,20 @@ final class PreviewTests: XCTestCase {
                        [":ytwatchlater", "artist - track"])
     }
 
+    func testPreviewInputLimitsRejectOversizedPasteWithoutTruncating() async throws {
+        XCTAssertNil(PreviewState.inputIssue(Array(repeating: "https://example.test/playlist", count: 100)))
+        XCTAssertEqual(PreviewState.inputIssue(["a", "b"], limit: 1), .tooMany(1))
+        XCTAssertEqual(PreviewState.inputIssue([String(repeating: "x", count: 65_537)]), .tooLarge)
+        XCTAssertEqual(PreviewState.inputIssue(Array(repeating: String(repeating: "x", count: 45_000), count: 3)), .tooLarge)
+        let service = PreviewService(configuration: WorkerConfiguration(executable: URL(fileURLWithPath: "/fixture/no-worker")))
+        do {
+            _ = try await service.analyse(Array(repeating: "query", count: 101))
+            XCTFail("Invalid paste must fail before worker launch")
+        } catch let issue as PreviewState.InputIssue {
+            XCTAssertEqual(issue, .tooMany(100))
+        }
+    }
+
     func testDispatchRejectsNoSelectionMultipleSelectionAndStalePreviewBeforeJournaling() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

@@ -157,6 +157,8 @@ private struct PreviewWorkspace: View {
     let service: PreviewService?
     let journal: TransferJournal?
     @State private var input = ""
+    @State private var parsedInputs: [String] = []
+    @State private var inputIssue: PreviewState.InputIssue? = .empty
     @State private var preview = PreviewState()
     @State private var previewQuery = ""
     @State private var filteredRows: [PreviewRow] = []
@@ -199,7 +201,7 @@ private struct PreviewWorkspace: View {
                 HStack {
                     Button("Analyse", action: analyse)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(service == nil || work != nil || PreviewState.inputs(from: input).isEmpty)
+                        .disabled(service == nil || work != nil || inputIssue != nil)
                     if work != nil {
                         Button(cancelLabel) {
                             stopWork()
@@ -209,6 +211,9 @@ private struct PreviewWorkspace: View {
                     }
                 }
                 Text(service == nil ? "The analysis worker is not configured." : status)
+                if service != nil, work == nil, let inputIssue, inputIssue != .empty {
+                    Text(inputIssue.message).foregroundColor(.secondary)
+                }
                 if transferring {
                     if let update = transferProgress {
                         if let fraction = update.fraction {
@@ -316,9 +321,21 @@ private struct PreviewWorkspace: View {
             Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path).")
         }
         .onAppear { inputFocused = true }
+        .onChange(of: input) { updateInputs($0) }
         .onChange(of: previewQuery) { _ in updatePreviewFilter() }
         .onChange(of: preview.completedRequestID) { _ in updatePreviewFilter() }
         .onDisappear { work?.cancel() }
+    }
+
+    private func updateInputs(_ value: String) {
+        guard value.utf8.count <= PreviewState.maximumInputBytes else {
+            parsedInputs = []
+            inputIssue = .tooLarge
+            return
+        }
+        let inputs = PreviewState.inputs(from: value)
+        parsedInputs = inputs
+        inputIssue = PreviewState.inputIssue(inputs)
     }
 
     private func updatePreviewFilter() {
@@ -333,8 +350,8 @@ private struct PreviewWorkspace: View {
 
     private func analyse() {
         guard let service, work == nil else { return }
-        let inputs = PreviewState.inputs(from: input)
-        guard !inputs.isEmpty else { return }
+        guard inputIssue == nil else { return }
+        let inputs = parsedInputs
         preview = PreviewState()
         previewQuery = ""
         status = "Analysing…"
@@ -418,6 +435,8 @@ private struct PreviewWorkspace: View {
                 case .cancelled: status = "Analysis cancelled."
                 default: status = "Analysis failed. Check the input or use the Python fallback for authenticated analysis."
                 }
+            } catch let issue as PreviewState.InputIssue {
+                status = issue.message
             } catch {
                 if transferring {
                     if Task.isCancelled || (error as? BackendError) == .cancelled {

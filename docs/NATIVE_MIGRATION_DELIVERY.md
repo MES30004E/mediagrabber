@@ -484,6 +484,12 @@ Native analysis review also searches title, uploader, source and collection.
 The filtered table preserves selections outside the current search and shows
 both the visible result count and total selection count. A hidden-only
 selection cannot start a single-item transfer.
+The native paste box now validates input when text changes instead of
+splitting it on every redraw. An oversized pasted batch gets a concise
+explanation rather than a generic worker error or silent truncation. The
+service also checks the worker's advertised input count after handshake.
+The per-request limit counts a playlist as one input; it is not a promise
+that every large playlist can be held in a single worker session.
 
 The fallback window, About menu, diagnostics, bundle display metadata and
 Chrome Companion interface now use MediaGrabber branding. The current

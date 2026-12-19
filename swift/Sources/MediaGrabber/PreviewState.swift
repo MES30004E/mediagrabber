@@ -13,6 +13,20 @@ struct PreviewRow: Identifiable {
 }
 
 struct PreviewState {
+    static let maximumInputs = 100
+    // Leave room for JSON escaping, the request envelope and configuration.
+    static let maximumInputBytes = 128 * 1024
+    enum InputIssue: Error, Equatable {
+        case empty, tooMany(Int), tooLarge
+
+        var message: String {
+            switch self {
+            case .empty: return "Paste links or search terms to analyse."
+            case .tooMany(let limit): return "Analyse up to \(limit) links or searches at a time. A playlist URL counts as one."
+            case .tooLarge: return "The pasted input is too large. Split it into smaller requests."
+            }
+        }
+    }
     enum Stage: Equatable { case idle, analysing, ready, cancelled, failed }
     private(set) var stage = Stage.idle
     private(set) var requestID: UUID?
@@ -28,6 +42,18 @@ struct PreviewState {
         text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
+    }
+
+    static func inputIssue(_ inputs: [String], limit: Int = maximumInputs) -> InputIssue? {
+        guard !inputs.isEmpty else { return .empty }
+        guard inputs.count <= limit else { return .tooMany(limit) }
+        var total = 0
+        for input in inputs {
+            guard input.utf8.count <= 65_536 else { return .tooLarge }
+            total += input.utf8.count
+            if total > maximumInputBytes { return .tooLarge }
+        }
+        return nil
     }
 
     mutating func begin(_ id: UUID) {
