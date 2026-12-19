@@ -1,3 +1,4 @@
+from io import BytesIO
 from pathlib import Path
 import sqlite3
 import struct
@@ -15,7 +16,8 @@ def fake_png(width, height, marker):
     return b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" + struct.pack(">II", width, height) + marker * 4096
 
 
-def test_media_probe_requires_worker_to_resolve_both_bundled_tools(tmp_path, monkeypatch):
+@pytest.mark.parametrize("progress", [bytes([5, 12, 94]), bytes([5, 94, 12])])
+def test_media_probe_requires_worker_to_resolve_both_bundled_tools_and_convert(tmp_path, monkeypatch, progress):
     bundle = tmp_path / "MacOS"
     bundle.mkdir()
     (bundle / "MediaGrabberWorker").touch()
@@ -28,12 +30,42 @@ def test_media_probe_requires_worker_to_resolve_both_bundled_tools(tmp_path, mon
             assert command[1:] == ["--check-bundled-media-tools"]
             assert kwargs["env"]["MEDIAGRABBER_BUNDLE_PROBE"] == "1"
             assert kwargs["env"]["MEDIAGRABBER_BUNDLE_MEDIA_SAMPLE"] == "1"
-            return SimpleNamespace(stdout='{"ffmpeg":true,"ffprobe":true,"aac":true}')
+            assert kwargs["env"]["MEDIAGRABBER_BUNDLE_CONVERSION_SAMPLE"] == "1"
+            (tmp_path / "Synthetic Conversion Input.mkv").write_bytes(b"source")
+            return SimpleNamespace(stdout='{"ffmpeg":true,"ffprobe":true,"aac":true,"conversion_fixture":true}')
         pytest.fail("Only the frozen worker should run the media tools")
 
+    class Conversion:
+        def __init__(self, command, **kwargs):
+            assert command[0] == str(bundle / "MediaGrabberWorker")
+            calls.append(command[1])
+            assert kwargs["env"]["MEDIAGRABBER_LOCAL_CONVERSION"] == "1"
+            assert kwargs["stdin"] == check_native_window.subprocess.PIPE
+            source, destination = map(Path, command[2:4])
+            assert source.read_bytes() == b"source"
+            assert not list(destination.iterdir())
+            assert [int(value) for value in command[4:]] == [destination.stat().st_dev, destination.stat().st_ino]
+            (destination / "Converted.mp4").write_bytes(b"converted")
+            self.stdout = BytesIO(progress)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.stdout.close()
+
+        def wait(self, *, timeout):
+            assert timeout == 45
+            return 0
+
     monkeypatch.setattr(check_native_window.subprocess, "run", run)
-    check_native_window.verify_media_tools(bundle, tmp_path)
-    assert calls == ["MediaGrabberWorker"]
+    monkeypatch.setattr(check_native_window.subprocess, "Popen", Conversion)
+    if progress[-1] == 94:
+        check_native_window.verify_media_tools(bundle, tmp_path)
+    else:
+        with pytest.raises(ValueError, match="valid conversion progress"):
+            check_native_window.verify_media_tools(bundle, tmp_path)
+    assert calls == ["MediaGrabberWorker", "--convert-local"]
 
 
 def test_smoke_refuses_symlink_or_nonempty_state_without_changing_it(tmp_path):
