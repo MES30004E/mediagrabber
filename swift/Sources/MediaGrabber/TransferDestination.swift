@@ -15,16 +15,20 @@ struct TransferDestination {
             throw Failure.invalidParent
         }
         let root = parent.resolvingSymlinksInPath()
+        let parentFD = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard parentFD >= 0 else { throw Failure.invalidParent }
+        defer { _ = close(parentFD) }
+        let name = "MediaGrabber-\(attempt.uuidString)"
+        let child = root.appendingPathComponent(name, isDirectory: true)
+        guard mkdirat(parentFD, name, 0o700) == 0 else { throw Failure.reservationFailed }
         var info = stat()
-        guard lstat(root.path, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) else {
-            throw Failure.invalidParent
-        }
-        let child = root.appendingPathComponent("MediaGrabber-\(attempt.uuidString)", isDirectory: true)
-        guard mkdir(child.path, 0o700) == 0 else { throw Failure.reservationFailed }
-        guard lstat(child.path, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) else {
+        guard fstatat(parentFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+              info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) else {
             throw Failure.replaced
         }
-        return Self(directory: child, device: info.st_dev, inode: info.st_ino)
+        let result = Self(directory: child, device: info.st_dev, inode: info.st_ino)
+        try result.validateIdentity()
+        return result
     }
 
     func validateEmpty() throws {

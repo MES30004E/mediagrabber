@@ -53,4 +53,18 @@ final class TransferDestinationTests: XCTestCase {
         try FileManager.default.createDirectory(at: attempt.directory, withIntermediateDirectories: false)
         XCTAssertThrowsError(try attempt.validateEmpty())
     }
+
+    func testRenamedParentDoesNotLetReplacementDirectoryInheritReservation() throws {
+        let root = try parent()
+        let selected = root.appendingPathComponent("selected")
+        try FileManager.default.createDirectory(at: selected, withIntermediateDirectories: false)
+        let id = UUID()
+        let attempt = try TransferDestination.reserve(in: selected, attempt: id)
+        let original = root.appendingPathComponent("original")
+        try FileManager.default.moveItem(at: selected, to: original)
+        try FileManager.default.createDirectory(at: selected, withIntermediateDirectories: false)
+        _ = try TransferDestination.reserve(in: selected, attempt: id)
+        XCTAssertThrowsError(try attempt.validateEmpty())
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: original.path).count, 1)
+    }
 }

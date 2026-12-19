@@ -281,3 +281,8 @@ No cleanup authority is added. These checks do not guarantee resilience
 against every mount change or concurrent external writer: persistent-volume
 checks and overwrite protections at the engine boundary remain required before
 enabling production native queue admission.
+
+Reservation now creates the child relative to an already open parent descriptor
+and verifies that the resulting filesystem identity is still reachable at the
+expected path. This reduces the path-replacement window at creation; it does
+not replace the checks needed when the download engine opens files later.
