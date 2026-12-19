@@ -741,6 +741,12 @@ unauthenticated HTTP/SOCKS5 routes. A reviewed transfer uses the same route
 captured at analysis. The Python worker retains SOCKS hostname resolution
 and connection behavior; no proxy credentials or endpoint values are stored
 by this panel. It does not start or verify a VPN, control Tor, or reroute on failure.
+
+Native analysis can explicitly use a selected signed-in browser for one reviewed
+worker session. The reviewed transfer retains that choice; the next analysis is
+public unless enabled again. Only the browser name and mode cross the protocol;
+Swift does not access browser files or store authentication information. Native
+Companion onboarding, imported cookies, and real account validation remain open.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

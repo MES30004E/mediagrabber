@@ -194,6 +194,7 @@ private struct PreviewWorkspace: View {
     @AppStorage("NativeDownloadPreferences-v1") private var savedPreferences = Data()
     @State private var loadedPreferences = false
     @State private var connection = NativeConnection()
+    @State private var authentication = NativeAuthentication()
     @State private var preferencesBySource: [UUID: TransferPreferences] = [:]
     @State private var editingOverride = false
     @State private var overrideTarget: UUID?
@@ -253,6 +254,17 @@ private struct PreviewWorkspace: View {
                     }
                     if connection.mode == .system {
                         Text("Uses the current system connection. MediaGrabber does not start or verify your VPN.")
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .disabled(work != nil)
+                DisclosureGroup("Authentication") {
+                    Toggle("Use a signed-in browser for this review", isOn: $authentication.allowBrowserSession)
+                    if authentication.allowBrowserSession {
+                        Picker("Browser", selection: $authentication.browser) {
+                            ForEach(NativeAuthentication.Browser.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        Text("Only use a browser session you’re authorized to access. macOS may ask for permission. This choice isn’t saved.")
                             .foregroundColor(.secondary)
                     }
                 }
@@ -476,8 +488,10 @@ private struct PreviewWorkspace: View {
     private func analyse() {
         clearBatchReview()
         guard let base = service, work == nil, let route = connection.configuration else { return }
-        let service = base.using(route)
+        let service = base.using(route, authentication: authentication)
         guard inputIssue == nil else { return }
+        // Explicit opt-in for one worker scope; a new Analyse starts public.
+        authentication.allowBrowserSession = false
         let inputs = parsedInputs
         preview = PreviewState()
         previewQuery = ""

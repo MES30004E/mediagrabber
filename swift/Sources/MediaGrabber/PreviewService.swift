@@ -18,9 +18,10 @@ struct PreviewService {
         return config
     }
 
-    func using(_ route: ProxyConfiguration) -> Self {
+    func using(_ route: ProxyConfiguration, authentication: NativeAuthentication? = nil) -> Self {
         var copy = self
         copy.analysisConfiguration.proxy = route
+        if let authentication { authentication.apply(to: &copy.analysisConfiguration) }
         return copy
     }
 

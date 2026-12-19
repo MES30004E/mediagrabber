@@ -5,6 +5,19 @@ import XCTest
 @testable import MediaGrabber
 
 final class PreviewTests: XCTestCase {
+    func testNativeAuthenticationIsExplicitAndClearsFileAndProfileReferences() {
+        var config = AnalysisConfiguration()
+        config.cookiesFile = "/fixture/stale.txt"
+        config.browserProfile = "/fixture/profile"
+        NativeAuthentication(allowBrowserSession: true, browser: .firefox).apply(to: &config)
+        XCTAssertEqual(config.authenticationMode, "Browser Cookies")
+        XCTAssertEqual(config.cookiesBrowser, "Firefox")
+        XCTAssertNil(config.cookiesFile)
+        XCTAssertNil(config.browserProfile)
+        NativeAuthentication().apply(to: &config)
+        XCTAssertEqual(config.authenticationMode, "None")
+        XCTAssertNil(config.cookiesBrowser)
+    }
     func testNativeConnectionOnlyAcceptsNonSecretEndpoints() throws {
         let system = try XCTUnwrap(NativeConnection(mode: .system, host: "ignored", port: "ignored").configuration)
         XCTAssertEqual(system.mode, "System / Proton VPN")
@@ -108,12 +121,14 @@ final class PreviewTests: XCTestCase {
         environment["MEDIAGRABBER_FIXTURE_BATCH"] = "1"
         environment["MEDIAGRABBER_FIXTURE_BATCH_FAILURE"] = failSecond ? "1" : "0"
         environment["MEDIAGRABBER_FIXTURE_ROUTE"] = "socks5h://127.0.0.1:1080"
+        environment["MEDIAGRABBER_FIXTURE_BROWSER"] = "Firefox"
         environment["MEDIAGRABBER_FIXTURE_FORMAT"] = "mkv720"
         let service = PreviewService(configuration: WorkerConfiguration(
             executable: URL(fileURLWithPath: python),
             arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
             workingDirectory: root, environment: environment
-        )).using(try XCTUnwrap(NativeConnection(mode: .socks, host: "127.0.0.1", port: "1080").configuration))
+        )).using(try XCTUnwrap(NativeConnection(mode: .socks, host: "127.0.0.1", port: "1080").configuration),
+                 authentication: .init(allowBrowserSession: true, browser: .firefox))
         do {
             let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
                 XCTAssertEqual(preview.state.selected.count, 3)
