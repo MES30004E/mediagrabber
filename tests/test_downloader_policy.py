@@ -60,6 +60,28 @@ def test_auto_download_starts_without_cookies_and_uses_readable_title(tmp_path, 
     assert result.final_files == [str((tmp_path / "Readable title.mp4").resolve())]
 
 
+@pytest.mark.parametrize("returned", ["AbCdEF123_-", "abcdefghijk", None])
+def test_fallback_archive_identity_requires_transfer_result_agreement(tmp_path, monkeypatch, returned):
+    job, run = _run(tmp_path, monkeypatch)
+    job.item.media_identity = "v1:youtube:AbCdEF123_-"
+    job.resolved_media_identity = "v1:youtube:abcdefghijk"  # A prior attempt is not evidence.
+    extract, transfer = FakeYDL.extract_info, FakeYDL.process_ie_result
+
+    def resolved(self, url, download=False):
+        return dict(extract(self, url, download=download), extractor_key="Youtube", id="AbCdEF123_-")
+
+    def completed(self, info, download=True):
+        result = transfer(self, info, download=download)
+        result["id"] = returned
+        return result
+
+    monkeypatch.setattr(FakeYDL, "extract_info", resolved)
+    monkeypatch.setattr(FakeYDL, "process_ie_result", completed)
+    result = run()
+    assert result.status in {JobStatus.COMPLETED, JobStatus.COMPLETED_WARNINGS}
+    assert result.resolved_media_identity == ("v1:youtube:AbCdEF123_-" if returned == "AbCdEF123_-" else "")
+
+
 def test_reserved_destination_is_not_recreated_after_it_disappears(tmp_path, monkeypatch):
     folder = tmp_path / "reserved"
     folder.mkdir()

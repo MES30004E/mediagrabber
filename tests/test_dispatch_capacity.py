@@ -171,6 +171,35 @@ def test_worker_update_write_failure_does_not_publish_success(dispatch, monkeypa
     assert dispatch.writes[-1] == JobStatus.INTERRUPTED
 
 
+def test_only_owned_terminal_result_can_record_archive_candidate(dispatch, monkeypatch, tmp_path):
+    job = populate(dispatch, ["media"])[0]
+    key = "v1:youtube:AbCdEF123_-"
+    job.item.media_identity = key
+    dispatch.window._dispatch()
+    callbacks = dispatch.starts[0][2]
+    attempt = dispatch.window._dispatch_attempts[job.id]
+    result = copy.deepcopy(job)
+    result.status = JobStatus.COMPLETED
+    result.output_file = str(tmp_path / "fixture.mp4")
+    result.final_files = [result.output_file]
+    result.resolved_media_identity = key
+    archived = []
+    monkeypatch.setattr(dispatch.window.database, "save_archive_completion",
+                        lambda record, owner: archived.append((owner, record.output_file)))
+    callbacks["on_progress"](copy.deepcopy(result))
+    assert not archived
+    assert dispatch.window.jobs[job.id].status == JobStatus.ANALYSING
+    mismatch = copy.deepcopy(result)
+    mismatch.resolved_media_identity = "v1:youtube:abcdefghijk"
+    callbacks["on_result"](mismatch)
+    assert not archived
+    callbacks["on_result"](result)
+    assert archived == [(attempt, result.output_file)]
+    callbacks["on_finished"](dispatch.window.active[job.id])
+    callbacks["on_result"](result)
+    assert archived == [(attempt, result.output_file)]
+
+
 def test_rejected_media_route_does_not_snapshot_or_starve_torrent(dispatch, monkeypatch):
     waiting = populate(dispatch, ["media", "media", "torrent"])
     def reject(): raise ConnectionError("Synthetic route unavailable")

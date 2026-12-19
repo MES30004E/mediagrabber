@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import UUID
 
 from .models import DownloadJob, JobStatus
+from .media_identity import verified_media_key
 from .history_presentation import HistoryRow, history_row_from_record
 from .paths import application_support_dir
 from .scheduler_policy import interrupt_unowned_job
@@ -87,18 +88,22 @@ class Database:
                 self._UPSERT_JOB, map(self._job_values, chain((first,), iterator)),
             )
 
+    @staticmethod
+    def archive_candidate_eligible(job: DownloadJob) -> bool:
+        output = Path(job.output_file)
+        return (job.kind == "media" and job.status in {JobStatus.COMPLETED, JobStatus.COMPLETED_WARNINGS}
+                and verified_media_key(job.item.media_identity) is not None
+                and output.is_absolute() and ".." not in output.parts and "\0" not in job.output_file
+                and output.suffix.casefold() not in {".part", ".ytdl", ".aria2"}
+                and job.output_file in job.final_files)
+
     def save_archive_completion(self, job: DownloadJob, attempt_id: UUID) -> None:
         """Commit a scheduler-fenced completion and its unverified candidate.
 
         The future caller must validate current attempt ownership before calling;
         this method never probes, claims, or manipulates the file itself.
         """
-        output = Path(job.output_file)
-        if (not isinstance(attempt_id, UUID) or
-                job.status not in {JobStatus.COMPLETED, JobStatus.COMPLETED_WARNINGS} or
-                not job.item.media_identity or not output.is_absolute() or
-                output.suffix.casefold() in {".part", ".ytdl", ".aria2"} or
-                job.output_file not in job.final_files):
+        if not isinstance(attempt_id, UUID) or not self.archive_candidate_eligible(job):
             raise ValueError("Archive completion requires an attempt, identity and primary final output")
         key = str(attempt_id)
         values = (job.item.media_identity, job.id, job.output_file)

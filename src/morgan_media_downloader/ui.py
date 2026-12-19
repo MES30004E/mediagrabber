@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from PySide6.QtCore import QTimer, Qt, QUrl, Slot, QEvent, QSignalBlocker
 from PySide6.QtGui import QAction, QDesktopServices, QFontDatabase, QPixmap
@@ -239,6 +239,7 @@ class MainWindow(QMainWindow):
         self.details_dialog: QDialog | None = None
         self.details_dialog_text: QPlainTextEdit | None = None
         self.active: dict[str, str] = {}
+        self._dispatch_attempts: dict[str, UUID] = {}
         self.analysis_task_id = ""
         self.analysis_contexts: dict[str, AnalysisContext] = {}
         self.displayed_input = ""
@@ -1342,9 +1343,10 @@ class MainWindow(QMainWindow):
             before = vars(job).copy()
             vars(job).update(vars(staged))
             self.active[job.id] = task_id
+            self._dispatch_attempts[job.id] = uuid4()
             try:
                 self.task_manager.start(f"download-{job.kind}", operation, task_id=task_id,
-                                        on_result=self._job_changed, on_progress=self._job_progress,
+                                        on_result=self._job_result, on_progress=self._job_progress,
                                         on_error=self._job_error, on_finished=self._job_finished)
             except (RuntimeError, OSError, ValueError):
                 if task_id in self.task_manager.active_ids():
@@ -1354,6 +1356,7 @@ class MainWindow(QMainWindow):
                     self.statusBar().showMessage("Couldn’t confirm worker startup. The current owner was retained.", 8000)
                     break
                 self.active.pop(job.id, None)
+                self._dispatch_attempts.pop(job.id, None)
                 vars(job).update(before)
                 try:
                     self.database.save_job(job)
@@ -1381,12 +1384,23 @@ class MainWindow(QMainWindow):
         if changed: self._refresh_queue(); self._refresh_selected_job_details(); self._refresh_history()
 
     def _job_progress(self, payload: object):
-        if isinstance(payload, DownloadJob): self._job_changed(payload)
+        if isinstance(payload, DownloadJob):
+            # The downloader emits one final snapshot before returning.
+            # Commit terminal state only through the owned result callback,
+            # where a qualifying archive candidate shares the transaction.
+            if payload.status not in {JobStatus.COMPLETED, JobStatus.COMPLETED_WARNINGS}:
+                self._job_changed(payload)
         elif isinstance(payload, dict) and "console" in payload:
             category, message, level = payload["console"]
             self.console_store.append(category, message, str(payload.get("job_id") or ""), level)
 
-    def _job_changed(self, job: DownloadJob):
+    def _job_result(self, job: DownloadJob):
+        attempt = self._dispatch_attempts.get(job.id)
+        if attempt is None or job.id not in self.active or job.id not in self.jobs:
+            return
+        self._job_changed(job, archive_attempt=attempt)
+
+    def _job_changed(self, job: DownloadJob, *, archive_attempt: UUID | None = None):
         current = self.jobs.get(job.id)
         if current and current.collection_id and not job.collection_id:
             job.collection_id=current.collection_id; job.collection_name=current.collection_name
@@ -1402,7 +1416,11 @@ class MainWindow(QMainWindow):
                 job.failure_code = "Target rejected Tor"; job.error = message
         job.updated_at = datetime.now(timezone.utc).isoformat()
         try:
-            self.database.save_job(job)
+            if (archive_attempt is not None and job.resolved_media_identity == job.item.media_identity
+                    and self.database.archive_candidate_eligible(job)):
+                self.database.save_archive_completion(job, archive_attempt)
+            else:
+                self.database.save_job(job)
         except (sqlite3.Error, OSError, TypeError, ValueError):
             # Do not present an uncommitted worker result as a durable success.
             # The existing owner still settles via _job_finished; no replay
@@ -1438,6 +1456,7 @@ class MainWindow(QMainWindow):
     def _job_finished(self, task_id: str):
         job_id = task_id.removeprefix("job-")
         self.active.pop(job_id, None)
+        self._dispatch_attempts.pop(job_id, None)
         # The latest removal decision supersedes an older restart request;
         # especially, keep-files removal must never delete restart data first.
         if job_id in self.pending_removals: self.pending_restarts.pop(job_id, None)

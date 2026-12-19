@@ -165,6 +165,8 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
                  runtime: RuntimeSnapshot | None = None,
                  console: Callable[[str, str, str], None] | None = None,
                  tor_circuit: Callable[[DownloadJob, int], dict[str, Any]] | None = None) -> DownloadJob:
+    job.resolved_media_identity = ""
+
     def require_reserved_destination() -> None:
         if job.options.destination_device is None and job.options.destination_inode is None:
             return
@@ -314,6 +316,7 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
             if not info:
                 raise ValueError("No compatible format was found with the current settings.")
             check_resolved_identity(info)
+            resolved_key = identity_from_extraction(info)
             job.metadata_success = True
             job.extractor_key = str(info.get("extractor_key") or job.item.source or "")
             job.extractor_name = str(info.get("extractor") or job.extractor_key)
@@ -365,6 +368,7 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
                 refreshed = ydl.extract_info(job.item.source_url, download=False)
                 if not refreshed: raise ValueError("No compatible format was found while refreshing media metadata.")
                 check_resolved_identity(refreshed)
+                resolved_key = identity_from_extraction(refreshed)
                 job.metadata_success = True
                 refreshed_playable = playable_formats(refreshed or {})
                 job.formats_total = len((refreshed or {}).get("formats") or []) or 1
@@ -380,6 +384,10 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
                 require_reserved_destination()
                 result = (ydl.process_ie_result(refreshed, download=True) if hasattr(ydl, "process_ie_result")
                           else ydl.extract_info(job.item.source_url, download=True))
+            # Require agreement between full analysis and the actual transfer
+            # response before an archive may associate this output with a key.
+            if resolved_key and isinstance(result, dict) and identity_from_extraction(result) == resolved_key:
+                job.resolved_media_identity = resolved_key
             return result or info, ydl
 
     def run_with_tor_retries(auth_name: str, auth_values: dict[str, Any]) -> tuple[dict[str, Any], Any]:

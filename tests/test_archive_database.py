@@ -55,12 +55,14 @@ def test_conflicting_attempt_rolls_back_job_update_without_replacing_candidate(t
         db.close()
 
 
-@pytest.mark.parametrize("invalid", ["no identity", "partial path", "failed"])
+@pytest.mark.parametrize("invalid", ["no identity", "raw URL identity", "partial path", "failed"])
 def test_no_candidate_for_unqualified_completion(tmp_path, invalid):
     db = Database(tmp_path / "jobs.sqlite3")
     job = completed_job(tmp_path)
     if invalid == "no identity":
         job.item.media_identity = ""
+    elif invalid == "raw URL identity":
+        job.item.media_identity = "https://example.test/not-a-media-key"
     elif invalid == "partial path":
         job.final_files = []
     else:

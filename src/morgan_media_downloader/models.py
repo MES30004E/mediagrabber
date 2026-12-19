@@ -151,6 +151,8 @@ class DownloadJob:
     tor_last_circuit_change: str = ""
     collection_id: str = ""
     collection_name: str = ""
+    # Set only by the current extraction; a reviewed key alone is not proof.
+    resolved_media_identity: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         result = asdict(self)

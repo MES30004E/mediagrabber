@@ -625,6 +625,11 @@ without rewriting the persisted history.
 The fallback task manager also checks the originating thread as well as the
 logical task ID. Delayed progress, result and completion signals from a
 previous worker cannot settle a replacement using the same ID.
+The fallback now records archive candidates from its current owned terminal
+result only. Full extraction and the returned transfer metadata must agree
+with the reviewed stable identity; progress callbacks do not create
+candidates. A candidate records a claimed location, not verified file or
+volume evidence, and cannot suppress a download on its own.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The
