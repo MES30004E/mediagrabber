@@ -4,6 +4,14 @@ import XCTest
 @testable import MediaGrabber
 
 final class BundledWorkerTests: XCTestCase {
+    func testReadinessSeparatesMissingToolsFromUnreportedTools() {
+        XCTAssertEqual(DownloadReadiness.mediaToolResult(["ffmpeg": false]),
+                       "Not found: FFmpeg. Not reported: FFprobe. Conversion and subtitle embedding may be unavailable.")
+        XCTAssertTrue(DownloadReadiness.mediaToolResult(nil).hasPrefix("Not reported: FFmpeg, FFprobe."))
+        XCTAssertEqual(DownloadReadiness.mediaToolResult(["ffmpeg": true, "ffprobe": true]),
+                       "FFmpeg and FFprobe were found.")
+    }
+
     func testReadinessSummaryContainsOnlyFixedFieldsAndToolStates() {
         let report = DownloadReadiness.supportSummary(workerAvailable: true, transfersEnabled: false, status: .responding,
                                                        ffmpeg: true, ffprobe: nil)

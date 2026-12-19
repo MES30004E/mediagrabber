@@ -784,7 +784,7 @@ private struct PreviewWorkspace: View {
                         preview = value.state
                         reviewedMediaTools = value.mediaToolsPresent
                         if let tools = value.mediaToolsPresent, tools["ffmpeg"] != true || tools["ffprobe"] != true {
-                            mediaToolNotice = "The worker couldn’t find both FFmpeg and FFprobe. Conversion, merging, or subtitle embedding may be unavailable in this build."
+                            mediaToolNotice = DownloadReadiness.mediaToolResult(tools)
                         }
                         guard value.state.stage == .ready, !value.state.tableRows.isEmpty else { return value.state }
                         status = "Review the results and select the items to download."

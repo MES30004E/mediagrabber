@@ -46,15 +46,18 @@ enum DownloadReadiness {
     }
 
     static func workerResult(_ capabilities: Capabilities) -> String {
-        guard let tools = capabilities.mediaToolsPresent else {
-            return "Media worker responds. This worker does not report whether media tools are available."
-        }
-        let missing = [("ffmpeg", "FFmpeg"), ("ffprobe", "FFprobe")].compactMap {
-            tools[$0.0] == true ? nil : $0.1
-        }
-        guard missing.isEmpty else {
-            return "Media worker responds. Missing: \(missing.joined(separator: ", ")). Conversion and subtitle embedding may be unavailable."
-        }
-        return "Media worker responds. FFmpeg and FFprobe were found. Codecs and online access were not tested."
+        "Media worker responds. \(mediaToolResult(capabilities.mediaToolsPresent)) Codecs and online access were not tested."
+    }
+
+    static func mediaToolResult(_ tools: [String: Bool]?) -> String {
+        let names = [("ffmpeg", "FFmpeg"), ("ffprobe", "FFprobe")]
+        let missing = names.compactMap { tools?[$0.0] == false ? $0.1 : nil }
+        let unreported = names.compactMap { tools?[$0.0] == nil ? $0.1 : nil }
+        if missing.isEmpty && unreported.isEmpty { return "FFmpeg and FFprobe were found." }
+        var details: [String] = []
+        if !missing.isEmpty { details.append("Not found: \(missing.joined(separator: ", ")).") }
+        if !unreported.isEmpty { details.append("Not reported: \(unreported.joined(separator: ", ")).") }
+        details.append("Conversion and subtitle embedding may be unavailable.")
+        return details.joined(separator: " ")
     }
 }
