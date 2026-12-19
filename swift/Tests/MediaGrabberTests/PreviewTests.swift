@@ -4,6 +4,33 @@ import XCTest
 @testable import MediaGrabber
 
 final class PreviewTests: XCTestCase {
+    func testReviewedItemTransfersThroughSameActualWorker() async throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: output) }
+        let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
+        var environment = ProcessInfo.processInfo.environment
+        environment["PYTHONPATH"] = root.appendingPathComponent("src").path
+        let service = PreviewService(configuration: WorkerConfiguration(
+            executable: URL(fileURLWithPath: python),
+            arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
+            workingDirectory: root, environment: environment
+        ))
+        let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
+            let source = try XCTUnwrap(preview.state.selected.first)
+            return try await ReviewedTransfer.one(sourceID: source, preview: preview, owner: owner,
+                                                  options: DownloadOptions(downloadDir: output.path),
+                                                  timeoutNanoseconds: 10_000_000_000)
+        }
+        let expected = output.appendingPathComponent("reviewed-fixture.mp4")
+        XCTAssertEqual(result.status, "Completed")
+        XCTAssertEqual(result.finalFiles, [expected.path])
+        XCTAssertEqual(try Data(contentsOf: expected), Data("synthetic transfer".utf8))
+    }
+
     func testInputPreservesExtractorAliasesAndOrdinarySearch() {
         XCTAssertEqual(PreviewState.inputs(from: " :ytwatchlater \r\n\n artist - track \n"),
                        [":ytwatchlater", "artist - track"])

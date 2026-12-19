@@ -1,0 +1,34 @@
+"""Test-only engine boundary for reviewed native transfer integration."""
+from pathlib import Path
+
+from morgan_media_downloader.backend import service
+from morgan_media_downloader.backend.worker import main
+from morgan_media_downloader.models import JobStatus, MediaItem
+from morgan_media_downloader.yt_runtime import RuntimeSnapshot
+
+
+def analyse(value, *_args, **_kwargs):
+    assert value == "https://example.test/reviewed-fixture"
+    return [MediaItem(value, "Reviewed fixture")], "None"
+
+
+def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnostic):
+    assert not stop.is_set()
+    assert job.item.title == "Reviewed fixture"
+    job.status = JobStatus.DOWNLOADING
+    job.total_bytes = 20
+    job.progress = 50
+    progress(job)
+    path = Path(job.options.download_dir) / "reviewed-fixture.mp4"
+    with path.open("xb") as handle:
+        handle.write(b"synthetic transfer")
+    job.output_file = str(path)
+    job.final_files = [str(path)]
+    job.status = JobStatus.COMPLETED
+    return job
+
+
+service.bundled_runtime = lambda: RuntimeSnapshot("fixture", "Fixture", object)
+service.analyse_with_authentication = analyse
+service.download_job = download
+raise SystemExit(main())

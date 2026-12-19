@@ -121,3 +121,35 @@ def test_subprocess_fixture_uses_real_analysis_and_suppresses_library_noise():
         assert proc.returncode == 0 and stdout == '' and 'private-value' not in stderr
     finally:
         if proc.poll() is None: proc.kill(); proc.communicate()
+
+
+def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path):
+    proc = launch([str(ROOT / 'tests/backend_transfer_fixture.py')])
+    try:
+        write(proc, command()); read(proc); ready = read(proc)
+        session = ready['session_id']
+        analysis = command('analysis.start', {'inputs': ['https://example.test/reviewed-fixture']}, session)
+        write(proc, analysis)
+        assert read(proc)['payload']['status'] == 'accepted'
+        assert read(proc)['type'] == 'analysis.started'
+        item = read(proc)
+        assert item['type'] == 'analysis.item'
+        assert read(proc)['type'] == 'analysis.completed'
+        job = command('jobs.enqueue', {
+            'analysis_request_id': analysis['request_id'],
+            'source_ids': [item['source_id']], 'options': {'download_dir': str(tmp_path)},
+        }, session)
+        write(proc, job)
+        assert read(proc)['payload']['status'] == 'accepted'
+        assert read(proc)['type'] == 'download.progress'
+        finished = read(proc)
+        assert finished['type'] == 'download.completed'
+        assert finished['request_id'] == job['request_id']
+        path = tmp_path / 'reviewed-fixture.mp4'
+        assert finished['payload']['final_files'] == [str(path)]
+        assert path.read_bytes() == b'synthetic transfer'
+        write(proc, command('session.shutdown', {}, session)); read(proc)
+        assert proc.communicate(timeout=10) == ('', '')
+        assert proc.returncode == 0
+    finally:
+        if proc.poll() is None: proc.kill(); proc.communicate()

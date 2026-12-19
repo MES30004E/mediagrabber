@@ -1,0 +1,54 @@
+import Foundation
+import MorganBackendClient
+
+/// Proof of one reviewed transfer for an already reserved destination.
+/// This does not grant durable queue admission or overwrite permission.
+enum ReviewedTransfer {
+    static func one(
+        sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
+        options: DownloadOptions, timeoutNanoseconds: UInt64 = 300_000_000_000
+    ) async throws -> DownloadCompleted {
+        guard preview.state.stage == .ready,
+              preview.state.selected.contains(sourceID),
+              options.downloadDir.hasPrefix("/") else { throw BackendError.malformedFrame }
+        let request = UUID()
+        return try await withThrowingTaskGroup(of: DownloadCompleted?.self) { group in
+            group.addTask {
+                let reply = try await owner.send(.enqueue(EnqueuePayload(
+                    analysisRequestID: preview.requestID, sourceIDs: [sourceID], options: options
+                )), requestID: request)
+                if let error = reply.operationError { throw error }
+                return nil
+            }
+            group.addTask {
+                for try await message in owner.events {
+                    guard message.requestID == request, message.sourceID == sourceID else { continue }
+                    switch message.payload {
+                    case .downloadCompleted(let value): return value
+                    case .jobCancelled: throw BackendError.cancelled
+                    case .failure:
+                        if message.eventType == .downloadFailed {
+                            throw message.operationError ?? BackendError.malformedFrame
+                        }
+                    default: break
+                    }
+                }
+                throw BackendError.workerEOF
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: timeoutNanoseconds)
+                throw BackendError.timeout
+            }
+            var acknowledged = false
+            var finished: DownloadCompleted?
+            for try await result in group {
+                if let result { finished = result } else { acknowledged = true }
+                if acknowledged, let finished {
+                    group.cancelAll()
+                    return finished
+                }
+            }
+            throw BackendError.malformedFrame
+        }
+    }
+}

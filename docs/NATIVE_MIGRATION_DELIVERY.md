@@ -263,3 +263,12 @@ inside the owner scope, not by replaying IDs into a new worker. The real-worker
 test checks the worker is still ready at the handoff and answers a ping;
 shutdown is still required before the operation returns. No download mutation
 is exposed from the UI by this change.
+
+A single reviewed transfer now has a protocol-level integration slice. It
+requires a selected source from the scoped preview, correlates completion with
+the enqueue request, and waits for both acceptance and terminal success.
+The fixture drives real Python JSONL, using a synthetic engine that creates
+one file exclusively in a disposable destination. Python verifies the fixture
+end to end; the Swift integration test still requires hosted execution. This
+does not qualify live downloads, archive admission, durable scheduling,
+destination reservation or native transfer controls.
