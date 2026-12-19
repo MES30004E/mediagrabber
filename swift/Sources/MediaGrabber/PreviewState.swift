@@ -1,7 +1,7 @@
 import Foundation
 import MorganBackendClient
 
-struct PreviewRow: Identifiable {
+struct PreviewRow: Identifiable, Sendable {
     let item: MediaItem
     let requiresMatchReview: Bool
     var id: UUID { item.sourceID }
@@ -139,10 +139,39 @@ struct PreviewState {
     }
 
     func matchingRows(_ query: String) -> [PreviewRow] {
+        (try? Self.matchingRows(tableRows, query: query, checkCancellation: {})) ?? []
+    }
+
+    struct SearchResult: Sendable {
+        let rows: [PreviewRow]
+        let ids: Set<UUID>
+    }
+
+    static func search(_ rows: [PreviewRow], query: String) async throws -> SearchResult {
+        let task = Task.detached(priority: .userInitiated) {
+            let matches = try Self.matchingRows(rows, query: query) { try Task.checkCancellation() }
+            var ids = Set<UUID>()
+            ids.reserveCapacity(matches.count)
+            for row in matches {
+                try Task.checkCancellation()
+                ids.insert(row.id)
+            }
+            return SearchResult(rows: matches, ids: ids)
+        }
+        return try await withTaskCancellationHandler {
+            let result = try await task.value
+            try Task.checkCancellation()
+            return result
+        } onCancel: { task.cancel() }
+    }
+
+    private static func matchingRows(_ rows: [PreviewRow], query: String,
+                                     checkCancellation: () throws -> Void) throws -> [PreviewRow] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty else { return tableRows }
-        return tableRows.filter {
-            $0.item.title.localizedStandardContains(term) ||
+        guard !term.isEmpty else { return rows }
+        return try rows.filter {
+            try checkCancellation()
+            return $0.item.title.localizedStandardContains(term) ||
             $0.item.uploader.localizedStandardContains(term) ||
             $0.item.source.localizedStandardContains(term) ||
             $0.item.collectionTitle.localizedStandardContains(term)

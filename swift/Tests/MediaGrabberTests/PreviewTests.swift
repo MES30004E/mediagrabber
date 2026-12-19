@@ -565,6 +565,36 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(state.matchingRows("youtube").map(\.id), [first, second, match])
     }
 
+    func testLargeBackgroundPreviewSearchPreservesOrderAndHiddenSelection() async throws {
+        let request = UUID()
+        let ids = (0..<5_000).map { _ in UUID() }
+        var state = PreviewState()
+        state.begin(request)
+        for (index, id) in ids.enumerated() {
+            let title = index.isMultiple(of: 2) ? "Included \(index)" : "Other \(index)"
+            state.accept(try item(request, source: id, origin: "https://example.test/media", title: title))
+        }
+        state.accept(try completion(request, count: ids.count))
+        let rows = state.tableRows
+        let result = try await PreviewState.search(rows, query: " INCLUDED ")
+        let expected = ids.enumerated().filter { $0.offset.isMultiple(of: 2) }.map { $0.element }
+        XCTAssertEqual(result.rows.map(\.id), expected)
+        XCTAssertEqual(result.ids, Set(expected))
+        state.selectVisible([ids[0], UUID()], visible: result.ids)
+        XCTAssertEqual(state.selected.count, 2_501)
+        XCTAssertTrue(state.selected.contains(ids[1]))
+        XCTAssertFalse(state.selected.contains(ids[2]))
+
+        let obsolete = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await PreviewState.search(rows, query: "other")
+        }
+        do {
+            _ = try await obsolete.value
+            XCTFail("A cancelled preview search returned results")
+        } catch is CancellationError {}
+    }
+
     private func item(_ id: UUID, source: UUID, origin: String, confidence: Double? = nil,
                       title: String = "Synthetic match") throws -> BackendMessage {
         let fields: [String: Any] = [

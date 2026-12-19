@@ -903,6 +903,12 @@ File, and unavailable storage offers Check Again after reconnection.
 History search now debounces typing and filters the loaded snapshot off the
 main actor. A newer query cancels obsolete work, and unrelated view changes
 do not recompute the entire result list. This does not page the on-disk journal.
+Library and Download review also filter snapshots off the main actor. While a
+new query is running, row actions cannot use old results. Download review still
+preserves selections hidden by the current search, and Library lookup of the
+selected row no longer scans the filtered catalog on each redraw. Synthetic
+5,000-row regressions cover ordering, selection and cancellation; this does not
+establish real-world playback, playlist extraction or long-running memory limits.
 An explicit multi-line paste with too many items or too many UTF-8 bytes can
 be split into bounded review groups without dropping or automatically
 submitting any line. Overlong entries and hidden ASCII controls are refused.

@@ -211,8 +211,7 @@ private struct PreviewWorkspace: View {
     @State private var pendingGroupInput: String?
     @State private var preview = PreviewState()
     @State private var previewQuery = ""
-    @State private var filteredRows: [PreviewRow] = []
-    @State private var filteredIDs: Set<UUID> = []
+    @State private var filteredPreview: (FilterKey, PreviewState.SearchResult)?
     @State private var work: Task<Void, Never>?
     @State private var status = "Paste links or search terms to review available media."
     @State private var review: AsyncStream<TransferIntent>.Continuation?
@@ -261,10 +260,34 @@ private struct PreviewWorkspace: View {
         var selection: Set<UUID> { batch.map { Set($0.sources) } ?? [source] }
     }
 
+    private struct FilterKey: Equatable {
+        let request: UUID
+        let term: String
+    }
+
+    private var filterKey: FilterKey? {
+        let term = previewQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty, let request = preview.completedRequestID else { return nil }
+        return FilterKey(request: request, term: term)
+    }
+
+    private var visiblePreview: PreviewState.SearchResult? {
+        guard let filteredPreview, filteredPreview.0 == filterKey else { return nil }
+        return filteredPreview.1
+    }
+
+    private func canActOnVisibleSelection(_ selection: Set<UUID>) -> Bool {
+        guard filterKey != nil else { return true }
+        guard let visiblePreview else { return false }
+        return !selection.isDisjoint(with: visiblePreview.ids)
+    }
+
     var body: some View {
-        let isFiltered = !previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let results = isFiltered ? filteredRows : preview.tableRows
-        let visibleIDs = filteredIDs
+        let key = filterKey
+        let isFiltered = key != nil
+        let currentResults = visiblePreview
+        let results = isFiltered ? currentResults?.rows ?? [] : preview.tableRows
+        let visibleIDs = currentResults?.ids ?? []
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -409,13 +432,17 @@ private struct PreviewWorkspace: View {
                     TextField("Search results", text: $previewQuery)
                         .accessibilityLabel("Search analysis results")
                         .disabled(transferring)
-                    if results.isEmpty {
+                    if isFiltered && currentResults == nil {
+                        ProgressView("Searching analysis results…")
+                            .frame(minHeight: 210)
+                    } else if results.isEmpty {
                         Text("No results match this search.").foregroundColor(.secondary)
                         Spacer()
                     } else {
                         Table(results, selection: Binding(
                             get: { isFiltered ? preview.selected.intersection(visibleIDs) : preview.selected },
                             set: {
+                                guard key == filterKey else { return }
                                 if isFiltered { preview.selectVisible($0, visible: visibleIDs) }
                                 else { preview.select($0) }
                                 forceCandidate = nil
@@ -520,7 +547,7 @@ private struct PreviewWorkspace: View {
                     Button("Choose Download Folder…", action: chooseDownloadFolder)
                         .disabled(preview.selected.isEmpty || transferring || batchReviewTask != nil || !preferences.subtitlesAreValid ||
                                   (selectionNeedsMediaTools && (preview.selected.count == 1 || batchReview != nil)) ||
-                                  (isFiltered && preview.selected.isDisjoint(with: visibleIDs)))
+                                  !canActOnVisibleSelection(preview.selected))
                 }
             }
             .padding(16)
@@ -532,7 +559,7 @@ private struct PreviewWorkspace: View {
             case .success(let parent):
                 let selected = preview.selected
                 guard let id = selected.first,
-                      previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !selected.isDisjoint(with: filteredIDs),
+                      canActOnVisibleSelection(selected),
                       let item = preview.item(withID: id) else { return }
                 if selected.count > 1 {
                     guard let batchReview, batchReview.review.readyCount > 0,
@@ -551,8 +578,7 @@ private struct PreviewWorkspace: View {
                             presenting: proposed) { intent in
             Button(intent.force ? "Force Re-download" : (intent.batch == nil ? "Download One Item" : "Download Eligible Items")) {
                 guard let review, preview.selected == intent.selection,
-                      previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                        !intent.selection.isDisjoint(with: filteredIDs) else { return }
+                      canActOnVisibleSelection(intent.selection) else { return }
                 transferring = true
                 runningBatch = intent.batch != nil
                 review.yield(intent)
@@ -583,12 +609,24 @@ private struct PreviewWorkspace: View {
             savedPreferences = data
         }
         .onChange(of: input) { updateInputs($0) }
-        .onChange(of: previewQuery) { _ in updatePreviewFilter() }
+        .task(id: key) { @MainActor in
+            guard !Task.isCancelled, key == filterKey else { return }
+            guard let key else { filteredPreview = nil; return }
+            let rows = preview.tableRows
+            do {
+                try await Task.sleep(nanoseconds: 120_000_000)
+                let result = try await PreviewState.search(rows, query: key.term)
+                try Task.checkCancellation()
+                guard key == filterKey else { return }
+                filteredPreview = (key, result)
+            } catch {
+                // A newer query, analysis, or navigation supersedes this search.
+            }
+        }
         .onChange(of: preview.completedRequestID) { _ in
             preferencesBySource.removeAll()
             editingOverride = false
             overrideTarget = nil
-            updatePreviewFilter()
         }
         .sheet(isPresented: $editingOverride) {
             VStack(alignment: .leading, spacing: 14) {
@@ -657,16 +695,6 @@ private struct PreviewWorkspace: View {
         preview = PreviewState()
         previewQuery = ""
         status = "Review this group, then choose Analyse. Other groups won’t run automatically."
-    }
-
-    private func updatePreviewFilter() {
-        guard !previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            filteredRows = []
-            filteredIDs = []
-            return
-        }
-        filteredRows = preview.matchingRows(previewQuery)
-        filteredIDs = Set(filteredRows.map(\.id))
     }
 
     private func analyse() {
@@ -909,8 +937,7 @@ private struct PreviewWorkspace: View {
                 batchReviewStatus = checked.emptyActionMessage ?? "Archive review only. No downloads were started."
                 if thenChooseFolder, checked.readyCount > 0, review != nil, !transferring,
                    preferences.subtitlesAreValid, !selectionNeedsMediaTools,
-                   previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                    !selected.isDisjoint(with: filteredIDs) {
+                   canActOnVisibleSelection(selected) {
                     pickingFolder = true
                 }
             } catch {
