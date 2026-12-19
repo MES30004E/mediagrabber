@@ -573,3 +573,8 @@ History exposes **Cancel Check** and cancels an unfinished explicit file
 check when leaving the workspace. Cancelled checks do not update the status
 message or add Library references. A kernel read already in progress must
 return before the background check can finish unwinding.
+
+New native attempts retain the reviewed item's bounded, single-line title.
+History shows and searches that title even when an attempt was interrupted
+before a final filename was available. Old records fall back to the output
+or attempt folder name; the journal does not add source URLs or credentials.

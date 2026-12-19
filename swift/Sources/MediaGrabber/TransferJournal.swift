@@ -21,6 +21,7 @@ actor TransferJournal {
         var fileEvidence: [TransferDestination.FileEvidence]? = nil
         var relink: Relink? = nil
         var usesLease: Bool? = nil
+        var reviewedTitle: String? = nil
 
         var canRelink: Bool {
             state == .completed && files.count == 1 && fileEvidence?.map(\.path) == files
@@ -40,11 +41,14 @@ actor TransferJournal {
             return URL(fileURLWithPath: directory).lastPathComponent
         }
 
+        var itemLabel: String { reviewedTitle ?? outputLabel }
+
         static func matching(_ records: [Self], query: String, state: State? = nil) -> [Self] {
             let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
             return records.filter {
                 (state == nil || $0.state == state) &&
                 (term.isEmpty || $0.statusLabel.localizedStandardContains(term) ||
+                 $0.itemLabel.localizedStandardContains(term) ||
                  $0.directory.localizedStandardContains(term) ||
                  $0.files.contains { $0.localizedStandardContains(term) } ||
                  $0.relink?.file.path.localizedStandardContains(term) == true)
@@ -190,7 +194,7 @@ actor TransferJournal {
 
     /// Keep the archive decision, reservation and ownership claim in one actor
     /// turn, so a second native window cannot start from a stale decision.
-    func prepare(in parent: URL, mediaIdentity: String?, force: Bool) throws -> Preparation {
+    func prepare(in parent: URL, mediaIdentity: String?, force: Bool, reviewedTitle: String? = nil) throws -> Preparation {
         let identity = Self.reviewedMediaIdentity(mediaIdentity)
         let id = UUID()
         guard let identityLease = try claimLease(id: id, identity: identity, create: true) else { return .held(.active) }
@@ -201,7 +205,8 @@ actor TransferJournal {
         }
         try Task.checkCancellation()
         let destination = try TransferDestination.reserve(in: parent)
-        let record = try begin(destination: destination, mediaIdentity: identity, id: id, identityLease: identityLease)
+        let record = try begin(destination: destination, mediaIdentity: identity, id: id,
+                               identityLease: identityLease, reviewedTitle: reviewedTitle)
         return .reserved(decision, destination, record)
     }
 
@@ -214,7 +219,8 @@ actor TransferJournal {
         return try begin(destination: destination, mediaIdentity: identity, id: id, identityLease: lease)
     }
 
-    private func begin(destination: TransferDestination, mediaIdentity: String?, id: UUID, identityLease: Lease) throws -> UUID {
+    private func begin(destination: TransferDestination, mediaIdentity: String?, id: UUID,
+                       identityLease: Lease, reviewedTitle: String? = nil) throws -> UUID {
         let held: [Lease]
         if mediaIdentity != nil {
             guard let attemptLease = try claimLease(id: id, identity: nil, create: true) else {
@@ -225,7 +231,8 @@ actor TransferJournal {
             held = [identityLease]
         }
         let record = Record(id: id, directory: destination.directory.path, started: Date(), volumeID: destination.volumeID,
-                            mediaIdentity: mediaIdentity, state: .pending, files: [], usesLease: true)
+                            mediaIdentity: mediaIdentity, state: .pending, files: [], usesLease: true,
+                            reviewedTitle: Self.titleForHistory(reviewedTitle))
         let temporary = directory.appendingPathComponent(".\(id.uuidString).pending")
         try JSONEncoder().encode(record).write(to: temporary, options: .withoutOverwriting)
         defer { try? FileManager.default.removeItem(at: temporary) }
@@ -233,6 +240,14 @@ actor TransferJournal {
         owned[id] = record
         leases[id] = held
         return id
+    }
+
+    static func titleForHistory(_ title: String?) -> String? {
+        guard let title else { return nil }
+        let bounded = String(title.unicodeScalars.prefix(512))
+        let clean = bounded.components(separatedBy: .controlCharacters.union(.whitespacesAndNewlines))
+            .filter { !$0.isEmpty }.joined(separator: " ")
+        return clean.isEmpty ? nil : clean
     }
 
     func stopTracking(_ id: UUID) {

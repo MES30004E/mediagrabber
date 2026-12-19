@@ -3,6 +3,12 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testReviewedTitleIsBoundedAndNormalizesControlCharacters() {
+        XCTAssertEqual(TransferJournal.titleForHistory("  Example\n\ttrack\u{0000} "), "Example track")
+        XCTAssertNil(TransferJournal.titleForHistory("\n\t"))
+        XCTAssertEqual(TransferJournal.titleForHistory(String(repeating: "x", count: 1_000))?.count, 512)
+    }
+
     func testExplicitCheckLeavesJournalAvailableAndRejectsACompetingProbe() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

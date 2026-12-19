@@ -76,6 +76,7 @@ struct TransferHistoryWorkspace: View {
                             .foregroundColor(.secondary)
                     } else {
                         Table(results, selection: $selection) {
+                            TableColumn("Item", value: \.itemLabel)
                             TableColumn("Status", value: \.statusLabel)
                             TableColumn("Started") { Text($0.started, style: .date) }
                             TableColumn("Output", value: \.outputLabel)

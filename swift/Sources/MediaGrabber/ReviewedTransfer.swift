@@ -22,7 +22,7 @@ enum ReviewedTransfer {
         let admission: TransferJournal.Admission
         let destination: TransferDestination
         let record: UUID
-        switch try await journal.prepare(in: parent, mediaIdentity: identity, force: force) {
+        switch try await journal.prepare(in: parent, mediaIdentity: identity, force: force, reviewedTitle: item.title) {
         case .held(let reason): throw Held(reason: reason)
         case .reserved(let decision, let reserved, let id):
             (admission, destination, record) = (decision, reserved, id)

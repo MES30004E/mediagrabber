@@ -44,6 +44,7 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: output.path)
             .filter { $0.hasPrefix("MediaGrabber-") }.count, 1)
         XCTAssertEqual(recovered.map(\.state), [.completed])
+        XCTAssertEqual(recovered.first?.itemLabel, "Reviewed fixture")
         XCTAssertEqual(recovered.first?.files, [expected.path])
         XCTAssertEqual(recovered.first?.mediaIdentity, "v1:youtube:AbCdEF123_-")
         XCTAssertEqual(recovered.first?.fileEvidence, [.init(path: expected.path, size: 18,
@@ -96,6 +97,8 @@ final class PreviewTests: XCTestCase {
         }
         let recovered = try await TransferJournal(directory: journalPath).recover()
         XCTAssertEqual(recovered.map(\.state), [.interrupted])
+        XCTAssertEqual(recovered.first?.itemLabel, "Reviewed fixture")
+        XCTAssertEqual(TransferJournal.Record.matching(recovered, query: "reviewed fixture").count, 1)
         XCTAssertTrue(recovered.allSatisfy { $0.files.isEmpty })
         let folder = try XCTUnwrap(recovered.first?.directory)
         let partial = URL(fileURLWithPath: folder).appendingPathComponent("reviewed-fixture.mp4.part")
