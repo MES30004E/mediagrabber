@@ -133,6 +133,58 @@ def test_reserved_destination_swap_at_completion_does_not_claim_replacement_file
     assert (folder / "Readable title.mp4").read_bytes() == b"unowned fixture"
 
 
+def test_reserved_destination_rechecks_after_http_403_metadata_refresh(tmp_path, monkeypatch):
+    folder = tmp_path / "reserved"
+    folder.mkdir()
+    job, run = _run(folder, monkeypatch)
+    identity = folder.stat()
+    job.options.destination_device, job.options.destination_inode = identity.st_dev, identity.st_ino
+    extract = FakeYDL.extract_info
+    transfers = 0
+
+    def fail_first_transfer(self, info, download=True):
+        nonlocal transfers
+        transfers += 1
+        if transfers == 1:
+            raise RuntimeError("HTTP Error 403")
+        pytest.fail("The worker retried against a replacement directory")
+
+    def refresh(self, url, download=False):
+        info = extract(self, url, download=download)
+        if transfers == 1:
+            folder.rename(tmp_path / "relocated")
+            folder.mkdir()
+        return info
+
+    monkeypatch.setattr(FakeYDL, "process_ie_result", fail_first_transfer)
+    monkeypatch.setattr(FakeYDL, "extract_info", refresh)
+    result = run()
+    assert transfers == 1
+    assert result.status == JobStatus.FAILED
+    assert not list(folder.iterdir())
+
+
+def test_reserved_destination_swap_during_verification_prevents_success(tmp_path, monkeypatch):
+    folder = tmp_path / "reserved"
+    folder.mkdir()
+    job, run = _run(folder, monkeypatch)
+    identity = folder.stat()
+    job.options.destination_device, job.options.destination_inode = identity.st_dev, identity.st_ino
+    job.options.compatibility = "Original / Best Available"
+    job.options.verify_postprocessing = True
+
+    def verify(*args, **kwargs):
+        folder.rename(tmp_path / "relocated")
+        folder.mkdir()
+        return {"video": True}, []
+
+    monkeypatch.setattr("morgan_media_downloader.downloader.verify_requested_postprocessing", verify)
+    result = run()
+    assert result.status == JobStatus.FAILED
+    assert not list(folder.iterdir())
+    assert (tmp_path / "relocated" / "Readable title.mp4").read_bytes() == b"media"
+
+
 def test_auto_login_failure_retries_with_real_chrome_profile(tmp_path, monkeypatch):
     job, run = _run(tmp_path, monkeypatch, profile="Profile 2")
     FakeYDL.require_login = True

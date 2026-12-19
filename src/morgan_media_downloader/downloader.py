@@ -525,6 +525,7 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
             job.subtitle_details.update({"embedded": False, "verified": False, "error": safe_subtitle_error})
             emit("SUBTITLE", warning, "warning")
         if job.options.verify_postprocessing and job.output_file and Path(job.output_file).is_file():
+            require_reserved_destination()
             job.postprocessing_stage = "Verifying output"; job.technical_details = "Verifying output"; progress(job)
             verification, warnings = verify_requested_postprocessing(
                 job.output_file, embed_thumbnail=job.options.embed_thumbnail,
@@ -543,6 +544,7 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
                         item.startswith("No subtitles were available for language:") for item in job.warnings):
                     continue
                 if warning not in job.warnings: job.warnings.append(warning)
+        require_reserved_destination()
         job.status = JobStatus.COMPLETED_WARNINGS if job.warnings else JobStatus.COMPLETED
         job.active_extractor_task = job.active_transfer_task = job.active_postprocess_task = False
         if not job.warnings: job.failure_stage = ""
@@ -561,10 +563,12 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
                           if path and Path(path).is_file()), "")
         if optional and candidate:
             try:
+                require_reserved_destination()
                 verification, warnings = verify_requested_postprocessing(
                     candidate, embed_thumbnail=job.options.embed_thumbnail,
                     embed_subtitles=job.options.embed_subtitles)
                 if verification.get("video") or verification.get("audio"):
+                    require_reserved_destination()
                     record_job_file(job, candidate, "final"); job.output_file = candidate
                     job.verification = verification
                     job.warnings.extend(warnings or [f"Optional post-processing warning: {friendly_error(error)}"])

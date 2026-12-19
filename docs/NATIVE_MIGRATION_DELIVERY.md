@@ -342,3 +342,8 @@ Fault-injection tests now also replace the folder after metadata extraction and
 at terminal output reporting. Transfer is blocked in the first case; in the
 second the completion hook refuses to claim a file in the replacement folder.
 The synthetic replacement is kept intact.
+
+Additional fault-injection covers a swap during HTTP 403 metadata refresh and
+while output verification runs. The worker does not retry in the replacement
+and cannot report success after verification loses the reservation. Local
+downloader, worker, compatibility and backend suites passed 52 tests.
