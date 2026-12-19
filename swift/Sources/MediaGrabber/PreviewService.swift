@@ -71,6 +71,11 @@ struct PreviewService {
                 try await client.shutdown()
                 return value
             } catch {
+                if !Task.isCancelled, (error as? BackendError) == .cancelled {
+                    do { try await client.shutdown() }
+                    catch { await client.abort() }
+                    throw error
+                }
                 await client.abort()
                 throw error
             }

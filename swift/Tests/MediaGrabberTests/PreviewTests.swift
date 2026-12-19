@@ -58,22 +58,29 @@ final class PreviewTests: XCTestCase {
         ))
         let progress = expectation(description: "The worker wrote its partial file")
         progress.assertForOverFulfill = false
+        let stopped = expectation(description: "The worker acknowledged cooperative cancellation")
         let transfer = Task {
             try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
                 let source = try XCTUnwrap(preview.state.selected.first)
+                let stop = TransferStop(owner: owner)
                 return try await ReviewedTransfer.one(
                     selection: preview.state, sourceID: source, preview: preview, owner: owner,
-                    destination: destination, journal: journal, timeoutNanoseconds: 10_000_000_000
-                ) { _ in progress.fulfill() }
+                    destination: destination, journal: journal, stop: stop, timeoutNanoseconds: 10_000_000_000
+                ) { _ in
+                    progress.fulfill()
+                    Task {
+                        let result = await stop.request()
+                        if case .requested = result { stopped.fulfill() }
+                    }
+                }
             }
         }
-        await fulfillment(of: [progress], timeout: 6)
-        transfer.cancel()
+        await fulfillment(of: [progress, stopped], timeout: 6)
         do {
             _ = try await transfer.value
             XCTFail("A cancelled transfer must not report completion")
-        } catch {
-            // The owner can observe Swift cancellation or the bridge's abort error.
+        } catch BackendError.cancelled {
+            // The terminal cancelled event interrupts the journal, not a forced task abort.
         }
         let recovered = try await TransferJournal(directory: journalPath).recover()
         XCTAssertEqual(recovered.map(\.state), [.interrupted])

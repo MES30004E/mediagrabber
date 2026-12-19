@@ -7,6 +7,7 @@ enum ReviewedTransfer {
     static func one(
         selection: PreviewState, sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
         destination: TransferDestination, journal: TransferJournal,
+        stop: TransferStop? = nil,
         timeoutNanoseconds: UInt64 = 300_000_000_000,
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void = { _ in }
     ) async throws -> DownloadCompleted {
@@ -18,10 +19,13 @@ enum ReviewedTransfer {
         let record = try await journal.begin(destination: destination)
         do {
             try Task.checkCancellation()
-            return try await submit(sourceID: sourceID, preview: preview, owner: owner,
+            let result = try await submit(sourceID: sourceID, preview: preview, owner: owner,
                                     destination: destination, journal: journal, record: record,
-                                    timeoutNanoseconds: timeoutNanoseconds, progress: progress)
+                                    stop: stop, timeoutNanoseconds: timeoutNanoseconds, progress: progress)
+            await stop?.finish()
+            return result
         } catch {
+            await stop?.finish()
             await journal.stopTracking(record)
             throw error
         }
@@ -30,6 +34,7 @@ enum ReviewedTransfer {
     private static func submit(
         sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
         destination: TransferDestination, journal: TransferJournal, record: UUID,
+        stop: TransferStop?,
         timeoutNanoseconds: UInt64,
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void
     ) async throws -> DownloadCompleted {
@@ -51,6 +56,7 @@ enum ReviewedTransfer {
                 var lastPublished: UInt64 = 0
                 for try await message in owner.events {
                     guard message.requestID == request, message.sourceID == sourceID else { continue }
+                    await stop?.observe(message)
                     switch message.payload {
                     case .progress(let value):
                         let next = TransferProgressSnapshot(value)

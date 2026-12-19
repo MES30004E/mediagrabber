@@ -147,6 +147,8 @@ private struct PreviewWorkspace: View {
     @State private var proposed: TransferIntent?
     @State private var transferring = false
     @State private var transferProgress: TransferProgressSnapshot?
+    @State private var stopControl: TransferStop?
+    @State private var stopPending = false
     @FocusState private var inputFocused: Bool
 
     private struct TransferIntent: Sendable {
@@ -173,8 +175,9 @@ private struct PreviewWorkspace: View {
                         .disabled(service == nil || work != nil || PreviewState.inputs(from: input).isEmpty)
                     if work != nil {
                         Button(transferring ? "Stop Transfer" : (review == nil ? "Cancel" : "Discard Review")) {
-                            work?.cancel()
+                            stopWork()
                         }
+                            .disabled(stopPending)
                             .keyboardShortcut(.cancelAction)
                     }
                 }
@@ -272,6 +275,8 @@ private struct PreviewWorkspace: View {
                 confirming = false
                 transferring = false
                 transferProgress = nil
+                stopControl = nil
+                stopPending = false
                 work = nil
             }
             do {
@@ -289,9 +294,11 @@ private struct PreviewWorkspace: View {
                             defer { if scoped { intent.parent.stopAccessingSecurityScopedResource() } }
                             let destination = try await journal.reserveDestination(in: intent.parent)
                             try Task.checkCancellation()
+                            let stop = TransferStop(owner: owner)
+                            stopControl = stop
                             let result = try await ReviewedTransfer.one(selection: preview, sourceID: intent.source,
                                                                        preview: value, owner: owner,
-                                                                       destination: destination, journal: journal) { update in
+                                                                       destination: destination, journal: journal, stop: stop) { update in
                                 transferProgress = update
                             }
                             status = result.warnings.isEmpty ? "Download complete. See History." :
@@ -314,11 +321,28 @@ private struct PreviewWorkspace: View {
                 }
             } catch {
                 if transferring {
-                    status = Task.isCancelled ? "Transfer interrupted. Files were kept; see History." :
+                    status = Task.isCancelled || (error as? BackendError) == .cancelled ?
+                        "Transfer interrupted. Files were kept; see History." :
                         "Transfer didn’t finish. Check the destination and see History for any saved attempt."
                 } else {
                     status = Task.isCancelled ? "Analysis cancelled." : "Analysis couldn't finish. Check the worker setup and try again."
                 }
+            }
+        }
+    }
+
+    private func stopWork() {
+        guard transferring, let stopControl else { work?.cancel(); return }
+        guard !stopPending else { return }
+        stopPending = true
+        Task { @MainActor in
+            let result = await stopControl.request()
+            guard self.stopControl === stopControl else { return }
+            switch result {
+            case .requested: status = "Stopping transfer…"
+            case .finished: status = "Waiting for the final transfer result…"
+            case .retry: status = "Transfer state changed. Try Stop Transfer again."; stopPending = false
+            case .notReady, .unavailable: work?.cancel()
             }
         }
     }

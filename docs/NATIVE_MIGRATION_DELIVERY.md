@@ -387,4 +387,12 @@ JSONL: the current job revision receives an accepted response, followed by a
 correlated cancellation event with retained files. No final file is created,
 the partial stays unchanged, and graceful shutdown succeeds. This confirms
 the worker protocol seam; the Swift Stop Transfer control still uses owned
-session cancellation and is not claimed to use cooperative job cancellation.
+session cancellation as a fallback.
+
+Stop Transfer now first uses the latest observed job/revision for the active
+request, with stale revisions reported rather than silently replayed. The
+UI waits for terminal cancellation and the worker drains through graceful
+shutdown when it can. If the job has not been observed or the transport is
+unavailable, it falls back to cancelling its owned session. The Swift fixture
+now expects real cooperative acknowledgement plus retained partial output;
+hosted execution of this updated test is pending.
