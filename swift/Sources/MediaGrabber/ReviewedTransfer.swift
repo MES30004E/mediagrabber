@@ -9,6 +9,7 @@ enum ReviewedTransfer {
     private struct SettledFailure: Error, Sendable {
         let error: BackendError
     }
+    private struct OutcomeRecordingFailure: Error, Sendable {}
     struct ConfirmedBatch: Sendable {
         let request: UUID
         let sources: [UUID]
@@ -144,7 +145,8 @@ enum ReviewedTransfer {
                 let needsAuthentication = (error as? BackendError) == .authenticationRequired
                 let timedOut = !cancelled && (error as? BackendError) == .timeout
                 let interruption: BatchReceipt.Interruption = cancelled ? .stopped :
-                    (needsAuthentication ? .authentication : (timedOut ? .inactivity : .transfer))
+                    (error is OutcomeRecordingFailure ? .recording :
+                        (needsAuthentication ? .authentication : (timedOut ? .inactivity : .transfer)))
                 try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted, interruption: interruption)
                 throw BatchInterrupted(result: result, selectedCount: rows.count,
                     cancelled: cancelled, needsAuthentication: needsAuthentication, timedOut: timedOut)
@@ -216,27 +218,32 @@ enum ReviewedTransfer {
             try destination.validateOutputs(result.output.finalFiles)
             try await journal.complete(record, files: result.output.finalFiles, fileEvidence: evidence, archiveAttempt: result.attempt)
             return result.output
-        } catch let failure as SettledFailure where continueOnSettledFailure &&
-            !Task.isCancelled && failure.error == .operationFailed("download.failed") {
+        } catch let failure as SettledFailure {
             await stop?.finish()
-            await journal.stopTracking(record)
-            throw failure
+            let mayContinue = continueOnSettledFailure && !Task.isCancelled && failure.error == .operationFailed("download.failed")
+            if !mayContinue { await owner.abortAndWaitForExit() }
+            do {
+                try await journal.fail(record, kind: failure.error == .authenticationRequired ? .authentication : .download)
+            } catch {
+                if mayContinue { await owner.abortAndWaitForExit() }
+                await journal.stopTracking(record)
+                throw OutcomeRecordingFailure()
+            }
+            if mayContinue { throw failure }
+            throw failure.error
         } catch {
-            let reported: Error
-            if let terminal = error as? SettledFailure { reported = terminal.error }
-            else { reported = error }
             await stop?.finish()
             // A timeout, malformed terminal reply, or cancelled Swift task
             // does not prove the subprocess has stopped writing. Keep the
             // identity and attempt leases until the owning worker has exited.
-            if !Task.isCancelled, (reported as? BackendError) == .cancelled {
+            if !Task.isCancelled, (error as? BackendError) == .cancelled {
                 do { try await owner.shutdown() }
                 catch { await owner.abortAndWaitForExit() }
             } else {
                 await owner.abortAndWaitForExit()
             }
             await journal.stopTracking(record)
-            throw reported
+            throw error
         }
     }
 

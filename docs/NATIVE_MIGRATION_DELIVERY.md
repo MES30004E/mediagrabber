@@ -895,6 +895,10 @@ saved outcome and clears the completed item's progress before checking the next.
 An ordinary download failure does not abandon the rest of a reviewed batch
 when the worker returns a terminal failure matching its accepted job and
 attempt. The failed attempt is kept in History and counted in the receipt.
+History can filter confirmed failures separately from interrupted attempts.
+It records only a bounded failure category, not raw worker errors, and does
+not admit partial files into the archive or Library. Older journal entries
+without this category still open as before.
 Authentication failures, cancellation, timeouts, and uncertain worker state
 still stop the batch; no failed item is automatically retried.
 The native transfer watchdog measures five minutes without reported forward

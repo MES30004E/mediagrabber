@@ -243,6 +243,8 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(records.filter { $0.state == .completed && $0.archiveAttempt != nil }.count,
                        authFailure ? 0 : ((failFirst || holdSecond) ? 1 : 2))
         XCTAssertEqual(records.filter { $0.state == .interrupted }.count, failFirst || authFailure ? 1 : 0)
+        XCTAssertEqual(records.compactMap(\.failureKind), authFailure ? [.authentication] : (failFirst ? [.download] : []))
+        XCTAssertTrue(records.filter(\.hasConfirmedFailure).allSatisfy { $0.files.isEmpty && $0.archiveAttempt == nil })
         XCTAssertEqual(Set(records.map(\.directory)).count, records.count)
     }
 

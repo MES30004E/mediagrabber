@@ -28,15 +28,23 @@ struct TransferHistoryWorkspace: View {
     @State private var searchWork: Task<Void, Never>?
 
     private enum Status { case loading, ready, failed }
-    private enum Filter: String, CaseIterable {
-        case all = "All attempts", completed = "Completed", pending = "Pending", interrupted = "Interrupted"
+    private enum Filter: String, CaseIterable, Sendable {
+        case all = "All attempts", completed = "Completed", pending = "Pending", interrupted = "Interrupted", failed = "Failed"
 
         var state: TransferJournal.Record.State? {
             switch self {
             case .all: return nil
             case .completed: return .completed
             case .pending: return .pending
-            case .interrupted: return .interrupted
+            case .interrupted, .failed: return .interrupted
+            }
+        }
+
+        var failedOnly: Bool? {
+            switch self {
+            case .failed: return true
+            case .interrupted: return false
+            default: return nil
             }
         }
     }
@@ -274,8 +282,8 @@ struct TransferHistoryWorkspace: View {
         searchWork?.cancel()
         let snapshot = records
         let term = query
-        let state = filter.state
-        if term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && state == nil {
+        let targetFilter = filter
+        if term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && targetFilter == .all {
             results = snapshot
             searchWork = nil
             return
@@ -284,7 +292,7 @@ struct TransferHistoryWorkspace: View {
             do {
                 try await Task.sleep(nanoseconds: 120_000_000)
                 let task = Task.detached(priority: .userInitiated) {
-                    try TransferJournal.Record.search(snapshot, query: term, state: state)
+                    try TransferJournal.Record.search(snapshot, query: term, state: targetFilter.state, failed: targetFilter.failedOnly)
                 }
                 let matched = try await withTaskCancellationHandler {
                     try await task.value
@@ -292,7 +300,7 @@ struct TransferHistoryWorkspace: View {
                     task.cancel()
                 }
                 try Task.checkCancellation()
-                guard query == term, filter.state == state else { return }
+                guard query == term, filter == targetFilter else { return }
                 results = matched
                 searchWork = nil
             } catch {

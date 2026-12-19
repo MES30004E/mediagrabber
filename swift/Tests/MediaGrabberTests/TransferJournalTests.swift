@@ -3,6 +3,28 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testHistorySeparatesConfirmedFailuresFromInterruptedAttempts() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("journal")
+        let journal = TransferJournal(directory: path)
+        let failureDestination = try TransferDestination.reserve(in: root)
+        let failed = try await journal.begin(destination: failureDestination)
+        let unfinished = try await journal.begin(destination: TransferDestination.reserve(in: root))
+        let partial = failureDestination.directory.appendingPathComponent("partial.part")
+        try Data([1]).write(to: partial)
+        try await journal.fail(failed, kind: .authentication)
+        await journal.stopTracking(unfinished)
+
+        let records = try await TransferJournal(directory: path).recover()
+        let failures = try TransferJournal.Record.search(records, query: "sign-in required", state: .interrupted, failed: true)
+        XCTAssertEqual(failures.map(\.id), [failed])
+        XCTAssertFalse(try XCTUnwrap(failures.first).canRelink)
+        XCTAssertEqual(try TransferJournal.Record.search(records, query: "", state: .interrupted, failed: false).map(\.id), [unfinished])
+        XCTAssertEqual(try Data(contentsOf: partial), Data([1]))
+    }
+
     func testLargeHistorySearchMatchesExistingFilterAndHonorsCancellation() async throws {
         let records: [TransferJournal.Record] = (0..<5_000).map { index in
             .init(id: UUID(), directory: "/fixture/\(index)", started: .distantPast,

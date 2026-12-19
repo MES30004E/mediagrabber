@@ -7,6 +7,7 @@ import MediaGrabberPOSIX
 actor TransferJournal {
     struct Record: Codable, Equatable, Identifiable, Sendable {
         enum State: String, Codable, Sendable { case pending, completed, interrupted }
+        enum FailureKind: String, Codable, Sendable { case download, authentication }
         struct Relink: Codable, Equatable, Sendable {
             let volumeID: UUID
             let file: TransferDestination.FileEvidence
@@ -23,6 +24,9 @@ actor TransferJournal {
         var usesLease: Bool? = nil
         var reviewedTitle: String? = nil
         var archiveAttempt: UUID? = nil
+        // Keep the old interrupted state readable by earlier builds. This
+        // bounded disposition never includes raw worker or account details.
+        var failureKind: FailureKind? = nil
 
         func matchesShared(_ entry: SharedArchiveReader.HistoryEntry) -> Bool {
             guard archiveAttempt == entry.id, canRelink, let original = entry.candidate.original else { return false }
@@ -37,7 +41,12 @@ actor TransferJournal {
             switch state {
             case .pending: return "Pending"
             case .completed: return "Completed"
-            case .interrupted: return "Interrupted"
+            case .interrupted:
+                switch failureKind {
+                case .download: return "Failed"
+                case .authentication: return "Failed — sign-in required"
+                case nil: return "Interrupted"
+                }
             }
         }
 
@@ -54,13 +63,15 @@ actor TransferJournal {
             return records.filter { $0.matches(term: term, state: state) }
         }
 
-        static func search(_ records: [Self], query: String, state: State? = nil) throws -> [Self] {
+        static func search(_ records: [Self], query: String, state: State? = nil, failed: Bool? = nil) throws -> [Self] {
             let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
             return try records.filter {
                 try Task.checkCancellation()
-                return $0.matches(term: term, state: state)
+                return (failed == nil || $0.hasConfirmedFailure == failed) && $0.matches(term: term, state: state)
             }
         }
+
+        var hasConfirmedFailure: Bool { state == .interrupted && failureKind != nil }
 
         private func matches(term: String, state: State?) -> Bool {
             (state == nil || self.state == state) &&
@@ -507,6 +518,14 @@ actor TransferJournal {
         // Keep the record for recovery, including an uncertain final output.
         owned.removeValue(forKey: id)
         leases.removeValue(forKey: id)
+    }
+
+    func fail(_ id: UUID, kind: Record.FailureKind) throws {
+        guard var record = owned[id], record.state == .pending else { throw Failure.invalidTransition }
+        record.state = .interrupted
+        record.failureKind = kind
+        try JSONEncoder().encode(record).write(to: url(id), options: .atomic)
+        stopTracking(id)
     }
 
     func complete(_ id: UUID, files: [String], fileEvidence: [TransferDestination.FileEvidence]?,
