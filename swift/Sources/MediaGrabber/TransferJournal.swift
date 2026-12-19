@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Process-owned recovery records, separate from the fallback DB. They describe
@@ -18,6 +19,7 @@ actor TransferJournal {
         var files: [String]
         var fileEvidence: [TransferDestination.FileEvidence]? = nil
         var relink: Relink? = nil
+        var usesLease: Bool? = nil
 
         var canRelink: Bool {
             state == .completed && files.count == 1 && fileEvidence?.map(\.path) == files
@@ -49,7 +51,7 @@ actor TransferJournal {
         }
     }
 
-    enum Failure: Error { case invalidTransition, invalidRecord, relinkNotVerified }
+    enum Failure: Error { case invalidTransition, invalidRecord, relinkNotVerified, leaseUnavailable }
     enum Admission: Equatable, Sendable { case new, missing, existing, storageUnavailable, needsVerification, active, forced }
     enum Preparation: Sendable {
         case held(Admission)
@@ -57,6 +59,13 @@ actor TransferJournal {
     }
     private let directory: URL
     private var owned: [UUID: Record] = [:]
+    private var leases: [UUID: [Lease]] = [:]
+
+    private final class Lease {
+        let descriptor: Int32
+        init(_ descriptor: Int32) { self.descriptor = descriptor }
+        deinit { _ = close(descriptor) }
+    }
 
     init(directory: URL) { self.directory = directory }
 
@@ -121,6 +130,8 @@ actor TransferJournal {
     /// turn, so a second native window cannot start from a stale decision.
     func prepare(in parent: URL, mediaIdentity: String?, force: Bool) throws -> Preparation {
         let identity = Self.reviewedMediaIdentity(mediaIdentity)
+        let id = UUID()
+        guard let identityLease = try claimLease(id: id, identity: identity, create: true) else { return .held(.active) }
         let decision = try admission(for: identity, force: force)
         switch decision {
         case .new, .missing, .forced: break
@@ -128,29 +139,44 @@ actor TransferJournal {
         }
         try Task.checkCancellation()
         let destination = try TransferDestination.reserve(in: parent)
-        let record = try begin(destination: destination, mediaIdentity: identity)
+        let record = try begin(destination: destination, mediaIdentity: identity, id: id, identityLease: identityLease)
         return .reserved(decision, destination, record)
     }
 
     func begin(destination: TransferDestination, mediaIdentity: String? = nil) throws -> UUID {
-        guard mediaIdentity == nil || !owned.values.contains(where: { $0.mediaIdentity == mediaIdentity }) else {
-            throw Failure.invalidTransition
-        }
         let id = UUID()
+        let identity = Self.reviewedMediaIdentity(mediaIdentity)
+        guard let lease = try claimLease(id: id, identity: identity, create: true) else {
+            throw Failure.leaseUnavailable
+        }
+        return try begin(destination: destination, mediaIdentity: identity, id: id, identityLease: lease)
+    }
+
+    private func begin(destination: TransferDestination, mediaIdentity: String?, id: UUID, identityLease: Lease) throws -> UUID {
+        let held: [Lease]
+        if mediaIdentity != nil {
+            guard let attemptLease = try claimLease(id: id, identity: nil, create: true) else {
+                throw Failure.leaseUnavailable
+            }
+            held = [attemptLease, identityLease]
+        } else {
+            held = [identityLease]
+        }
         let record = Record(id: id, directory: destination.directory.path, started: Date(), volumeID: destination.volumeID,
-                            mediaIdentity: mediaIdentity, state: .pending, files: [])
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                            mediaIdentity: mediaIdentity, state: .pending, files: [], usesLease: true)
         let temporary = directory.appendingPathComponent(".\(id.uuidString).pending")
         try JSONEncoder().encode(record).write(to: temporary, options: .withoutOverwriting)
         defer { try? FileManager.default.removeItem(at: temporary) }
         try FileManager.default.linkItem(at: temporary, to: url(id))
         owned[id] = record
+        leases[id] = held
         return id
     }
 
     func stopTracking(_ id: UUID) {
         // Keep the record for recovery, including an uncertain final output.
         owned.removeValue(forKey: id)
+        leases.removeValue(forKey: id)
     }
 
     func complete(_ id: UUID, files: [String], fileEvidence: [TransferDestination.FileEvidence]?) throws {
@@ -165,6 +191,7 @@ actor TransferJournal {
         record.fileEvidence = fileEvidence
         try JSONEncoder().encode(record).write(to: url(id), options: .atomic)
         owned.removeValue(forKey: id)
+        leases.removeValue(forKey: id)
     }
 
     func recover() throws -> [Record] {
@@ -178,17 +205,58 @@ actor TransferJournal {
             guard path.pathExtension == "json", let id = UUID(uuidString: path.deletingPathExtension().lastPathComponent) else {
                 return nil
             }
-            let info = try path.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-            guard info.isRegularFile == true && info.isSymbolicLink != true else { throw Failure.invalidRecord }
-            let handle = try FileHandle(forReadingFrom: path)
-            defer { try? handle.close() }
-            let bytes = try handle.read(upToCount: 2_097_153) ?? Data()
-            guard bytes.count <= 2_097_152 else { throw Failure.invalidRecord }
-            var record = try JSONDecoder().decode(Record.self, from: bytes)
+            var record = try JSONDecoder().decode(Record.self, from: boundedRecord(at: path))
             guard record.id == id else { throw Failure.invalidRecord }
-            if record.state == .pending && owned[id] == nil { record.state = .interrupted }
+            if record.state == .pending && owned[id] == nil {
+                if record.usesLease != true {
+                    record.state = .interrupted
+                } else if let lease = try claimLease(id: id, identity: nil, create: false) {
+                    // Completion may have replaced the snapshot before the
+                    // writing owner released the lock. Re-read under the lease.
+                    defer { withExtendedLifetime(lease) {} }
+                    let latest = try JSONDecoder().decode(Record.self, from: boundedRecord(at: path))
+                    guard latest.id == id else { throw Failure.invalidRecord }
+                    record = latest
+                    if record.state == .pending { record.state = .interrupted }
+                }
+            }
             return record
         }.sorted { $0.started > $1.started }
+    }
+
+    private func boundedRecord(at path: URL) throws -> Data {
+        let fd = open(path.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { throw Failure.invalidRecord }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else {
+            throw Failure.invalidRecord
+        }
+        let bytes = try file.read(upToCount: 2_097_153) ?? Data()
+        guard bytes.count <= 2_097_152 else { throw Failure.invalidRecord }
+        return bytes
+    }
+
+    private func claimLease(id: UUID, identity: String?, create: Bool) throws -> Lease? {
+        let folder = directory.appendingPathComponent(".leases", isDirectory: true)
+        if create { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                           attributes: [.posixPermissions: 0o700]) }
+        let folderFD = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard folderFD >= 0 else { throw Failure.leaseUnavailable }
+        defer { _ = close(folderFD) }
+        // Encode the key so case-insensitive filesystems don't conflate
+        // distinct case-sensitive platform IDs.
+        let name = identity.map { $0.utf8.map { String(format: "%02x", $0) }.joined() } ?? id.uuidString
+        let fd = openat(folderFD, name, O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (create ? O_CREAT : 0), 0o600)
+        guard fd >= 0 else { throw Failure.leaseUnavailable }
+        let lease = Lease(fd)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+              info.st_uid == geteuid(), info.st_nlink == 1 else { throw Failure.leaseUnavailable }
+        if flock(fd, LOCK_EX | LOCK_NB) == 0 { return lease }
+        if errno == EWOULDBLOCK { return nil }
+        throw Failure.leaseUnavailable
     }
 
     private func url(_ id: UUID) -> URL {

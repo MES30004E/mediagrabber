@@ -446,7 +446,15 @@ The journal performs history admission, destination reservation and the
 pending ownership write without yielding between them. Two windows
 confirming the same known item cannot both create attempt folders; a second
 confirmation is held even if it requested Force. This does not provide
-cross-process or native/fallback arbitration.
+native/fallback arbitration.
+
+Native journals sharing the same local state now also use nonblocking
+filesystem leases. A case-sensitive media key is claimed before reading
+admission evidence; a separate attempt lease keeps a live pending record from
+being displayed as interrupted by another app instance. Closing the lease
+does not delete the output, journal record, or lock inode. Legacy journal
+records remain readable. This does not arbitrate the Python fallback, prove
+orphan worker shutdown, or provide a durable scheduler.
 
 For unavailable imported Library files, **Locate File…** now lets the user
 select and confirm a new location. AVFoundation verifies playability before

@@ -7,10 +7,12 @@ final class TransferJournalTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
-        let journal = TransferJournal(directory: root.appendingPathComponent("journal"))
+        let path = root.appendingPathComponent("journal")
+        let journal = TransferJournal(directory: path)
+        let other = TransferJournal(directory: path)
         let key = "v1:youtube:abcdefghijk"
         async let first = journal.prepare(in: root, mediaIdentity: key, force: false)
-        async let second = journal.prepare(in: root, mediaIdentity: key, force: true)
+        async let second = other.prepare(in: root, mediaIdentity: key, force: true)
         let (firstResult, secondResult) = try await (first, second)
         let results = [firstResult, secondResult]
         let claimed = results.compactMap { result -> UUID? in
@@ -24,6 +26,20 @@ final class TransferJournalTests: XCTestCase {
         let records = try await journal.recover()
         XCTAssertEqual(records.map(\.id), claimed)
         XCTAssertEqual(records.map(\.state), [.pending])
+        let differentCase = try await other.prepare(in: root, mediaIdentity: "v1:youtube:Abcdefghijk", force: false)
+        guard case .reserved(.new, _, let differentID) = differentCase else {
+            return XCTFail("Case-sensitive platform IDs must not share a lock file")
+        }
+        await other.stopTracking(differentID)
+        let id = try XCTUnwrap(claimed.first)
+        await journal.stopTracking(id)
+        await other.stopTracking(id)
+        let retried = try await journal.prepare(in: root, mediaIdentity: key, force: false)
+        guard case .reserved(.new, _, let retryID) = retried else {
+            return XCTFail("An interrupted record must not retain the active lease")
+        }
+        XCTAssertNotEqual(id, retryID)
+        await journal.stopTracking(retryID)
     }
 
     func testRelinkPreservesOriginalHistoryAndVerifiesSelectedBytesWithoutCopying() async throws {
@@ -145,7 +161,7 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertEqual(TransferJournal.Record.matching([complete, interrupted], query: " "), [complete, interrupted])
     }
 
-    func testNewOwnerReportsInterruptedWithoutReplayingOrDeletingFiles() async throws {
+    func testRecoveredTransferStaysPendingUntilOwnerReleasesLease() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -162,12 +178,13 @@ final class TransferJournalTests: XCTestCase {
         let reopened = TransferJournal(directory: path)
         let recovered = try await reopened.recover()
         XCTAssertEqual(recovered.map(\.id), [id])
-        XCTAssertEqual(recovered.map(\.state), [.interrupted])
+        XCTAssertEqual(recovered.map(\.state), [.pending])
         XCTAssertEqual(recovered.first?.volumeID, destination.volumeID)
         XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
         XCTAssertTrue(recovered.allSatisfy { $0.files.isEmpty })
         await journal.stopTracking(id)
-        let stopped = try await journal.recover()
+        let stopped = try await reopened.recover()
         XCTAssertEqual(stopped.map(\.state), [.interrupted])
+        XCTAssertEqual(try Data(contentsOf: output), Data([1]))
     }
 }
