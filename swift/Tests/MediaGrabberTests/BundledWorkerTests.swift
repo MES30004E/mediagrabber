@@ -1,8 +1,23 @@
 import Foundation
+import MorganBackendClient
 import XCTest
 @testable import MediaGrabber
 
 final class BundledWorkerTests: XCTestCase {
+    func testReadinessUsesRealWorkerWithoutSubmittingAnalysis() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
+        var environment = ProcessInfo.processInfo.environment
+        environment["PYTHONPATH"] = root.appendingPathComponent("src").path
+        let service = PreviewService(configuration: WorkerConfiguration(executable: URL(fileURLWithPath: python),
+            arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
+            workingDirectory: root, environment: environment))
+        let result = try await service.checkRuntime()
+        XCTAssertEqual(result.mediaToolsPresent, ["ffmpeg": true, "ffprobe": true])
+        XCTAssertFalse(result.durableJobs)
+    }
+
     func testOnlyDirectExecutableInAuxiliaryDirectoryIsSelected() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

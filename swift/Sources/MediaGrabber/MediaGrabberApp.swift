@@ -236,6 +236,8 @@ private struct PreviewWorkspace: View {
     @State private var authentication = NativeAuthentication()
     @State private var showingAuthentication = false
     @State private var mediaToolNotice: String?
+    @State private var runtimeCheck: Task<Void, Never>?
+    @State private var runtimeMessage: String?
     @State private var reviewedMediaTools: [String: Bool]?
     @State private var choosingCookieExport = false
     @State private var preferencesBySource: [UUID: TransferPreferences] = [:]
@@ -273,7 +275,7 @@ private struct PreviewWorkspace: View {
                 HStack {
                     Button("Analyse", action: analyse)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(service == nil || work != nil || inputIssue != nil || connection.configuration == nil)
+                        .disabled(service == nil || work != nil || runtimeCheck != nil || inputIssue != nil || connection.configuration == nil)
                     if work != nil {
                         Button(cancelLabel) {
                             stopWork()
@@ -289,6 +291,23 @@ private struct PreviewWorkspace: View {
                             }
                             inputGroups = groups
                             loadInputGroup(0)
+                        }
+                    }
+                }
+                if !transferring {
+                    DisclosureGroup("Download Readiness") {
+                        if service != nil {
+                            Text("Check the media worker without contacting a site or reading browser cookies.")
+                                .foregroundColor(.secondary)
+                            Button(runtimeCheck == nil ? "Check Media Worker" : "Cancel Worker Check") {
+                                if let runtimeCheck { runtimeCheck.cancel() }
+                                else { checkRuntime() }
+                            }
+                            .disabled(work != nil)
+                            if let runtimeMessage { Text(runtimeMessage).foregroundColor(.secondary) }
+                        } else {
+                            Text("This copy can still open local Library files. For downloads, open a complete MediaGrabber bundle with its media worker.")
+                                .foregroundColor(.secondary)
                         }
                     }
                 }
@@ -560,7 +579,7 @@ private struct PreviewWorkspace: View {
             .padding(20)
             .frame(minWidth: 530)
         }
-        .onDisappear { work?.cancel(); clearBatchReview() }
+        .onDisappear { work?.cancel(); runtimeCheck?.cancel(); clearBatchReview() }
     }
 
     private func updateInputs(_ value: String) {
@@ -618,7 +637,7 @@ private struct PreviewWorkspace: View {
 
     private func analyse() {
         clearBatchReview()
-        guard let base = service, work == nil, let route = connection.configuration else { return }
+        guard let base = service, work == nil, runtimeCheck == nil, let route = connection.configuration else { return }
         let service = base.using(route, authentication: authentication)
         guard inputIssue == nil else { return }
         // Explicit opt-in for one worker scope; a new Analyse starts public.
@@ -769,6 +788,29 @@ private struct PreviewWorkspace: View {
                 } else {
                     status = Task.isCancelled ? "Analysis cancelled." : "Analysis couldn't finish. Check the worker setup and try again."
                 }
+            }
+        }
+    }
+
+    @MainActor
+    private func checkRuntime() {
+        guard let service, work == nil, runtimeCheck == nil else { return }
+        runtimeMessage = "Checking the media worker…"
+        runtimeCheck = Task { @MainActor in
+            defer { runtimeCheck = nil }
+            do {
+                let capabilities = try await service.checkRuntime()
+                try Task.checkCancellation()
+                if let tools = capabilities.mediaToolsPresent {
+                    runtimeMessage = tools["ffmpeg"] == true && tools["ffprobe"] == true
+                        ? "Media worker responds. FFmpeg and FFprobe were found. Codecs and online access were not tested."
+                        : "Media worker responds, but FFmpeg or FFprobe wasn’t found. Conversion and subtitle embedding may be unavailable."
+                } else {
+                    runtimeMessage = "Media worker responds. This worker does not report whether media tools are available."
+                }
+            } catch {
+                runtimeMessage = Task.isCancelled ? "Worker check cancelled." :
+                    "The media worker didn’t respond. Try a complete, compatible MediaGrabber bundle."
             }
         }
     }

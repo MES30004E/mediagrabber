@@ -30,6 +30,26 @@ struct PreviewService {
         try await withReviewedPreview(inputs) { preview, _ in preview.state }
     }
 
+    /// Explicit offline smoke for the configured worker. No analysis input,
+    /// proxy settings, cookie paths, or browser credentials are sent.
+    func checkRuntime() async throws -> Capabilities {
+        let client = BackendClient()
+        return try await withTaskCancellationHandler {
+            do {
+                let capabilities = try await client.start(configuration)
+                try Task.checkCancellation()
+                _ = try await client.send(.ping)
+                try await client.shutdown()
+                return capabilities
+            } catch {
+                await client.abortAndWaitForExit()
+                throw error
+            }
+        } onCancel: {
+            Task { await client.abort() }
+        }
+    }
+
     /// Consumers that need to act on source IDs must do it in this scope,
     /// after the matching completion, before this worker is shut down.
     func withReviewedPreview<Result>(

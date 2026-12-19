@@ -217,14 +217,10 @@ enum NativeWindowSmoke {
         guard let configuration = BundledWorker.configuration(
             auxiliaryDirectory: Bundle.main.executableURL?.deletingLastPathComponent(), state: state
         ) else { throw Failure.worker }
-        let client = BackendClient()
         do {
-            _ = try await client.start(configuration)
-            _ = try await client.send(.ping)
-            try await client.shutdown()
+            _ = try await PreviewService(configuration: configuration).checkRuntime()
             print("NATIVE_WORKER hello/ping/shutdown passed")
         } catch {
-            await client.abort()
             throw Failure.worker
         }
     }
