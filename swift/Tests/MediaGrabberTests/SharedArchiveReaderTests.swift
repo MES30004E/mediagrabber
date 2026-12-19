@@ -94,6 +94,13 @@ final class SharedArchiveReaderTests: XCTestCase {
             url.path == linkedDir.path ? linkedVolume : originalVolume
         }
         let defaultAdmission = try await journal.admission(for: key, force: false, volumeAt: volumes)
+        let bulk = try archive.snapshots(Set((0..<600).map { "v1:youtube:\(String(format: "%011d", $0))" } + [key]))
+        XCTAssertEqual(bulk, [key: try archive.snapshot(key)])
+        let batch = try await journal.reviewBatch([key, key, "v1:youtube:BBCDEFGHIJK", nil], volumeAt: volumes)
+        XCTAssertEqual(batch.existing, 1)
+        XCTAssertEqual(batch.new, 1)
+        XCTAssertEqual(batch.repeated, 1)
+        XCTAssertEqual(batch.unknownIdentity, 1)
         let forced = try await journal.admission(for: key, force: true, volumeAt: volumes)
         let offline = try await journal.admission(for: key, force: true, volumeAt: { url in
             url.path == linkedDir.path ? nil : originalVolume

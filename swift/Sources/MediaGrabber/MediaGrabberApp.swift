@@ -186,6 +186,9 @@ private struct PreviewWorkspace: View {
     @State private var transferProgress: TransferProgressSnapshot?
     @State private var stopControl: TransferStop?
     @State private var stopPending = false
+    @State private var batchReview: ArchiveBatchReview?
+    @State private var batchReviewStatus: String?
+    @State private var batchReviewTask: Task<Void, Never>?
     @FocusState private var inputFocused: Bool
 
     private struct TransferIntent: Sendable {
@@ -261,6 +264,7 @@ private struct PreviewWorkspace: View {
                                 if isFiltered { preview.selectVisible($0, visible: visibleIDs) }
                                 else { preview.select($0) }
                                 forceCandidate = nil
+                                clearBatchReview()
                             }
                         )) {
                             TableColumn("Title", value: \.item.title)
@@ -274,9 +278,9 @@ private struct PreviewWorkspace: View {
                     }
                     HStack {
                         Button(preview.requiresMatchReview ? "Select Non-Matches" : "Select All") {
-                            preview.selectAll(); forceCandidate = nil
+                            preview.selectAll(); forceCandidate = nil; clearBatchReview()
                         }
-                        Button("Select None") { preview.select([]); forceCandidate = nil }
+                        Button("Select None") { preview.select([]); forceCandidate = nil; clearBatchReview() }
                         Spacer()
                         if isFiltered {
                             Text("\(results.count) shown · \(preview.selected.count) selected total")
@@ -286,6 +290,12 @@ private struct PreviewWorkspace: View {
                     }
                     .disabled(transferring)
                     if review != nil {
+                        if preview.selected.count > 1 {
+                            Button("Check Selected Downloads") { checkSelectedDownloads() }
+                                .disabled(transferring || batchReviewTask != nil)
+                            if let batchReviewStatus { Text(batchReviewStatus).foregroundColor(.secondary) }
+                            if let batchReview { Text(batchReview.summary).foregroundColor(.secondary) }
+                        }
                         Button("Choose Download Folder…") { pickingFolder = true }
                             .disabled(preview.selected.count != 1 || transferring ||
                                       (isFiltered && preview.selected.isDisjoint(with: visibleIDs)))
@@ -336,7 +346,7 @@ private struct PreviewWorkspace: View {
         .onChange(of: input) { updateInputs($0) }
         .onChange(of: previewQuery) { _ in updatePreviewFilter() }
         .onChange(of: preview.completedRequestID) { _ in updatePreviewFilter() }
-        .onDisappear { work?.cancel() }
+        .onDisappear { work?.cancel(); clearBatchReview() }
     }
 
     private func updateInputs(_ value: String) {
@@ -361,6 +371,7 @@ private struct PreviewWorkspace: View {
     }
 
     private func analyse() {
+        clearBatchReview()
         guard let service, work == nil else { return }
         guard inputIssue == nil else { return }
         let inputs = parsedInputs
@@ -470,6 +481,36 @@ private struct PreviewWorkspace: View {
     private var cancelLabel: String {
         if transferring { return stopControl == nil ? "Cancel Check" : "Stop Transfer" }
         return review == nil ? "Cancel" : "Discard Review"
+    }
+
+    @MainActor
+    private func clearBatchReview() {
+        batchReviewTask?.cancel()
+        batchReviewTask = nil
+        batchReview = nil
+        batchReviewStatus = nil
+    }
+
+    @MainActor
+    private func checkSelectedDownloads() {
+        guard let journal, preview.selected.count > 1 else { return }
+        clearBatchReview()
+        let selected = preview.selected
+        let identities = preview.tableRows.filter { selected.contains($0.id) }.map { $0.item.mediaIdentity }
+        let request = preview.completedRequestID
+        batchReviewStatus = "Checking the selected downloads…"
+        batchReviewTask = Task { @MainActor in
+            do {
+                let checked = try await journal.reviewBatch(identities)
+                guard !Task.isCancelled, preview.completedRequestID == request, preview.selected == selected else { return }
+                batchReview = checked
+                batchReviewStatus = "Archive review only. No downloads were started."
+            } catch {
+                guard !Task.isCancelled else { return }
+                batchReviewStatus = "The archive check couldn’t finish. No downloads were started."
+            }
+            batchReviewTask = nil
+        }
     }
 
     private func stopWork() {

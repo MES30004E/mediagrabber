@@ -99,6 +99,40 @@ actor TransferJournal {
         key.flatMap { $0.range(of: #"\Av1:youtube:[A-Za-z0-9_-]{11}\z"#, options: .regularExpression) != nil ? $0 : nil }
     }
 
+    func reviewBatch(_ identities: [String?],
+                     volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }) async throws -> ArchiveBatchReview {
+        guard identities.count <= PreviewState.maximumPreviewRows else { throw Failure.invalidRecord }
+        let journal = try historySnapshot()
+        let keys = Set(identities.compactMap(Self.reviewedMediaIdentity))
+        let active = Set(owned.values.compactMap(\.mediaIdentity))
+        let local = Dictionary(grouping: journal.records.filter { record in
+            record.state == .completed && record.mediaIdentity.map { keys.contains($0) } == true
+        }, by: { $0.mediaIdentity ?? "" })
+        let archive = sharedArchive
+        return try await runExplicitProbe {
+            let shared = try archive?.snapshots(keys) ?? [:]
+            let deadline = DispatchTime.now() + .seconds(8)
+            var remaining = 32
+            return try ArchiveBatchReview.evaluate(identities, active: active) { key in
+                let records = local[key] ?? []
+                let evidence = shared[key]
+                if records.isEmpty && evidence == nil { return journal.unreadableCount == 0 ? .new : .needsVerification }
+                guard remaining > 0, DispatchTime.now() < deadline else { return .needsVerification }
+                remaining -= 1
+                let boundedVolume: @Sendable (URL) -> UUID? = { url in
+                    guard !Task.isCancelled, DispatchTime.now() < deadline else { return nil }
+                    return volumeAt(url)
+                }
+                let native: Admission = records.isEmpty ? .new : Self.classify(records, force: false, volumeAt: boundedVolume)
+                let fallback = evidence?.admission(force: false, volumeAt: boundedVolume) ?? .new
+                if DispatchTime.now() >= deadline { return .needsVerification }
+                let outcome = Self.mergeAdmission(native, fallback)
+                if journal.unreadableCount != 0 && outcome == .missing { return .needsVerification }
+                return outcome
+            }
+        }
+    }
+
     func admission(
         for mediaIdentity: String?, force: Bool,
         volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }

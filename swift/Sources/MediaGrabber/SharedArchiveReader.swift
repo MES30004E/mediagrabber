@@ -102,6 +102,48 @@ struct SharedArchiveReader: Sendable {
         }
     }
 
+    /// One consistent, indexed lookup for a reviewed playlist. SQLite work is
+    /// batched below the parameter limit and does not probe media files.
+    func snapshots(_ keys: Set<String>) throws -> [String: Snapshot] {
+        guard !keys.isEmpty else { return [:] }
+        return try withSnapshot(default: [:]) { connection, tables in
+            guard tables.contains("archive_candidates_v1") else { return [:] }
+            let (columns, joins) = Self.locations(tables)
+            let sorted = keys.sorted()
+            var result: [String: Snapshot] = [:]
+            for start in stride(from: 0, to: sorted.count, by: 200) {
+                try Task.checkCancellation()
+                let chunk = sorted[start..<min(start + 200, sorted.count)]
+                let parameters = Array(repeating: "(?)", count: chunk.count).joined(separator: ",")
+                let statement = try Self.prepare(connection, """
+                    WITH selected(key) AS (VALUES \(parameters)), latest(id) AS (
+                        SELECT c.rowid FROM selected s JOIN archive_candidates_v1 c ON c.rowid IN (
+                            SELECT a.rowid FROM archive_candidates_v1 a
+                            WHERE a.media_identity = s.key ORDER BY a.rowid DESC LIMIT 5
+                        )
+                    )
+                    SELECT c.path,\(columns),c.media_identity
+                    FROM latest l JOIN archive_candidates_v1 c ON c.rowid = l.id \(joins)
+                    ORDER BY c.rowid DESC
+                    """)
+                defer { sqlite3_finalize(statement) }
+                for (offset, key) in chunk.enumerated() { try Self.bind(statement, key, at: Int32(offset + 1)) }
+                var candidates: [String: [Candidate]] = [:]
+                while true {
+                    try Task.checkCancellation()
+                    let step = sqlite3_step(statement)
+                    if step == SQLITE_DONE { break }
+                    guard step == SQLITE_ROW, let key = Self.text(statement, 8, limit: 64) else { throw Failure.unavailable }
+                    candidates[key, default: []].append(Self.candidate(statement))
+                }
+                for (key, rows) in candidates {
+                    result[key] = Snapshot(candidates: Array(rows.prefix(4)), truncated: rows.count > 4)
+                }
+            }
+            return result
+        }
+    }
+
     struct RecentHistory: Sendable {
         var entries: [HistoryEntry] = []
         var limited = false

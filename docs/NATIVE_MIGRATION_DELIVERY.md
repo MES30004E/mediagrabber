@@ -705,6 +705,14 @@ display, verification and edits rather than storing a second mutable copy.
 Older native records lack this link and continue using the local journal.
 Older-history paging remains open.
 
+The native download review now exposes a read-only archive summary for
+multiple selected rows in development transfer mode. The SQLite lookup is
+indexed, uses bounded parameter batches and caps locations per key. File
+checks stop after 32 matching identities or an eight-second cooperative
+budget, leaving unchecked candidates as needing verification. This does not
+enqueue a batch or replace the transfer-time ownership check. Native durable
+playlist dispatch and live storage/scale qualification remain open.
+
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The
 signed preview exercised real muted PCM playback and seeking, synthetic
