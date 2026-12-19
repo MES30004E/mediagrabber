@@ -201,7 +201,7 @@ actor TransferJournal {
         let archive = sharedArchive
         guard !locations.isEmpty || archive != nil else { return .new }
         guard !checkingFiles else { return .verificationBusy }
-        let decision = try await runExplicitProbe {
+        let decision: Admission = try await runExplicitProbe { () -> Admission in
             // Linked records are classified by the archive, except if the
             // archive row was never published or lacks matching evidence.
             var local: [Record] = []
