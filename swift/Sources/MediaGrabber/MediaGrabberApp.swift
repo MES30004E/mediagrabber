@@ -37,6 +37,7 @@ struct MediaGrabberApp: App {
 private struct MainWorkspace: View {
     let service: PreviewService?
     @State private var destination: Destination? = .download
+    @State private var library = LocalMediaCatalog()
 
     private enum Destination: Hashable { case download, library }
 
@@ -56,7 +57,7 @@ private struct MainWorkspace: View {
                     .allowsHitTesting(destination != .library)
                     .accessibilityHidden(destination == .library)
                 if destination == .library {
-                    LocalPlaybackWorkspace()
+                    LocalPlaybackWorkspace(catalog: $library)
                 }
             }
             .frame(minWidth: 540, minHeight: 440)

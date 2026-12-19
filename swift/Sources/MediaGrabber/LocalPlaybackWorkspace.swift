@@ -21,6 +21,11 @@ enum LocalPlayback {
 }
 
 struct LocalPlaybackWorkspace: View {
+    @Binding var catalog: LocalMediaCatalog
+    @State private var query = ""
+    @State private var filter = LocalMediaCatalog.Kind.all
+    @State private var order = LocalMediaCatalog.Order.recent
+    @State private var marked: URL?
     @State private var player = AVPlayer()
     @State private var selected: URL?
     @State private var status = "Choose a local audio or video file."
@@ -32,15 +37,40 @@ struct LocalPlaybackWorkspace: View {
     @State private var scopedURL: URL?
 
     var body: some View {
+        let results = catalog.matching(query, kind: filter, order: order)
         VStack(alignment: .leading, spacing: 12) {
             Text("Library").font(.title2.bold())
             HStack {
-                Button("Open Media…") { showingImporter = true }
+                Button("Add Media…") { showingImporter = true }
+                Button("Open Selected") { if let marked { open(marked) } }
+                    .disabled(!results.contains { $0.id == marked })
                 if let selected {
                     Button("Show in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([selected])
                     }
                     Button("Close Media", action: clear)
+                }
+            }
+            if !catalog.entries.isEmpty {
+                HStack {
+                    TextField("Search Library", text: $query)
+                        .accessibilityLabel("Search Library")
+                    Picker("Type", selection: $filter) {
+                        ForEach(LocalMediaCatalog.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("Sort", selection: $order) {
+                        ForEach(LocalMediaCatalog.Order.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                }
+                if results.isEmpty {
+                    Text("No media matches the current search and filter.")
+                        .foregroundColor(.secondary)
+                } else {
+                    Table(results, selection: $marked) {
+                        TableColumn("Name", value: \.title)
+                        TableColumn("Type") { Text($0.kind.rawValue) }
+                    }
+                    .frame(minHeight: 110, maxHeight: hasPlayerItem ? 150 : .infinity)
                 }
             }
             if let selected {
@@ -63,8 +93,18 @@ struct LocalPlaybackWorkspace: View {
             }
         }
         .padding(16)
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.movie, .audio]) { result in
-            if case .success(let url) = result { open(url) }
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.movie, .audio],
+                      allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                let added = catalog.add(urls)
+                if added.count == 1, let url = added.first {
+                    marked = url
+                    open(url)
+                }
+            case .failure:
+                status = "The selected media couldn’t be imported."
+            }
         }
         .onDisappear(perform: clear)
     }

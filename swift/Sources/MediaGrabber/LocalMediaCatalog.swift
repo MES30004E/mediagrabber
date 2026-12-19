@@ -1,0 +1,53 @@
+import Foundation
+import UniformTypeIdentifiers
+
+/// References explicitly imported in this window. It never scans the filesystem
+/// and is not the durable download archive or History.
+struct LocalMediaCatalog {
+    enum Kind: String, CaseIterable { case all = "All media", video = "Video", audio = "Audio", other = "Other" }
+    enum Order: String, CaseIterable { case recent = "Recently added", title = "Title" }
+
+    struct Entry: Identifiable, Equatable {
+        let url: URL
+        let kind: Kind
+        var id: URL { url }
+        var title: String { url.lastPathComponent }
+    }
+
+    private(set) var entries: [Entry] = []
+    private var known: [URL: URL] = [:]
+
+    @discardableResult
+    mutating func add(_ urls: [URL]) -> [URL] {
+        var accepted: [URL] = []
+        for url in urls {
+            guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost" else { continue }
+            let key = url.standardizedFileURL
+            if known[key] == nil {
+                known[key] = url
+                let type = UTType(filenameExtension: url.pathExtension)
+                let kind: Kind = type?.conforms(to: .audio) == true ? .audio :
+                    type?.conforms(to: .movie) == true ? .video : .other
+                entries.append(Entry(url: url, kind: kind))
+            }
+            if let existing = known[key] { accepted.append(existing) }
+        }
+        return accepted
+    }
+
+    func matching(_ query: String, kind: Kind, order: Order) -> [Entry] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = entries.filter {
+            (kind == .all || $0.kind == kind) && (term.isEmpty || $0.title.localizedStandardContains(term))
+        }
+        switch order {
+        case .recent: return Array(matches.reversed())
+        case .title:
+            return matches.sorted {
+                let comparison = $0.title.localizedStandardCompare($1.title)
+                if comparison == .orderedSame { return $0.url.absoluteString < $1.url.absoluteString }
+                return comparison == .orderedAscending
+            }
+        }
+    }
+}

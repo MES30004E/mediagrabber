@@ -1,0 +1,27 @@
+import Foundation
+import XCTest
+@testable import MediaGrabber
+
+final class LocalMediaCatalogTests: XCTestCase {
+    func testImportRetainsOnlyExplicitLocalReferencesWithoutFilesystemAccess() throws {
+        var catalog = LocalMediaCatalog()
+        let first = URL(fileURLWithPath: "/missing-fixture/one.mp4")
+        let alias = URL(fileURLWithPath: "/missing-fixture/other/../one.mp4")
+        let remote = try XCTUnwrap(URL(string: "https://example.test/one.mp4"))
+        let networkAuthority = try XCTUnwrap(URL(string: "file://example.test/one.mp4"))
+        XCTAssertEqual(catalog.add([first, alias, remote, networkAuthority]), [first, first])
+        XCTAssertEqual(catalog.entries.map(\.id), [first])
+    }
+
+    func testSearchFilterAndOrderKeepStableReferences() {
+        var catalog = LocalMediaCatalog()
+        let first = URL(fileURLWithPath: "/fixture/clip 10.mp4")
+        let second = URL(fileURLWithPath: "/fixture/clip 2.mp4")
+        let audio = URL(fileURLWithPath: "/fixture/clip audio.wav")
+        catalog.add([first, second, audio])
+        XCTAssertEqual(catalog.matching(" CLIP ", kind: .video, order: .title).map(\.id), [second, first])
+        XCTAssertEqual(catalog.matching("", kind: .audio, order: .recent).map(\.id), [audio])
+        XCTAssertEqual(catalog.matching("", kind: .all, order: .recent).map(\.id), [audio, second, first])
+        XCTAssertTrue(catalog.matching("absent", kind: .all, order: .title).isEmpty)
+    }
+}

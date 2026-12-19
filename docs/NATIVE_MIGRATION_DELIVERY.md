@@ -170,3 +170,21 @@ but failed with a combined geometry/appearance/capture assertion before producin
 a Dark frame. The runner clamped the 1180×820 Light request to 1180×681. This is
 not visual qualification. Follow-up separates failure categories and tests
 debug-process appearance propagation without modifying system preferences.
+
+[Run 50501325295](https://github.com/MES30004E/mediagrabber/actions/runs/50501325295)
+on `7261f76` passed the hosted macOS job. The actual SwiftUI window produced
+all four own-content captures: Light and Dark at 900×650, and both appearances
+at 1180×681 (runner-clamped from 1180×820). The logs report Aqua and Dark Aqua
+on the respective content views. Swift build and all 31 tests passed, as did
+60 backend tests, 288 Cocoa fallback regressions and nine protocol fixtures.
+This proves automated native launch and appearance capture, not human visual
+review, fullscreen QA, or playback-control qualification. The smoke run does
+not upload the images. Linux and fallback packaging have separate results.
+
+Library now has a session catalog of explicitly imported local files, with
+multi-file import, title search, type filtering, and title/recent sorting. The
+catalog is kept when switching within a window; leaving Library stops playback.
+Import does not scan storage or infer archive membership. New Swift tests cover
+local-only references, repeated import, and stable selection IDs through search
+and sort; these tests still require the next hosted run. Durable catalog records,
+thumbnails and archive-managed locations remain open.
