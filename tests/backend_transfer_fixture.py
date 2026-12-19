@@ -59,6 +59,12 @@ def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnosti
         if not stop.wait(15):
             raise RuntimeError("Cancellation fixture did not receive a stop request")
         return job
+    if os.environ.get("MEDIAGRABBER_FIXTURE_SLOW_PROGRESS") == "1":
+        for count in range(1, 9):
+            job.downloaded_bytes = count
+            progress(job)
+            if stop.wait(0.65):
+                return job
     progress(job)
     failure = os.environ.get("MEDIAGRABBER_FIXTURE_BATCH_FAILURE")
     if failure in {"1", "auth"} and job.item.media_identity == "v1:youtube:AbCdEF123_-":

@@ -844,6 +844,8 @@ private struct PreviewWorkspace: View {
                     if Task.isCancelled || (error as? BackendError) == .cancelled {
                         status = stopControl == nil ? "Download preparation cancelled." :
                             "Transfer interrupted. Files were kept; see History."
+                    } else if (error as? BackendError) == .timeout {
+                        status = "The transfer stopped reporting progress. Files were kept; see History."
                     } else {
                         status = "Transfer didn’t finish. Check the destination and see History for any saved attempt."
                     }

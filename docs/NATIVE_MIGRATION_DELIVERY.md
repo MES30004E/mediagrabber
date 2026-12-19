@@ -897,6 +897,12 @@ when the worker returns a terminal failure matching its accepted job and
 attempt. The failed attempt is kept in History and counted in the receipt.
 Authentication failures, cancellation, timeouts, and uncertain worker state
 still stop the batch; no failed item is automatically retried.
+The native transfer watchdog measures five minutes without reported forward
+work, not overall download duration. Stage transitions and advancing bytes or
+fragments renew the deadline; repeated identical progress does not. Stalled
+workers are still reaped before releasing their ownership leases. This is not
+resume support, and a backend that emits no progress during a long phase can
+still time out.
 An explicit History file check updates the row's displayed file status without
 changing the saved successful attempt. A missing file points to Locate Existing
 File, and unavailable storage offers Check Again after reconnection.

@@ -348,6 +348,29 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: partial), Data("synthetic partial".utf8))
     }
 
+    func testSlowTransferCanCompleteBeyondTheInactivityLimitWhileBytesAdvance() async throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: output) }
+        let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
+        var environment = ProcessInfo.processInfo.environment
+        environment["PYTHONPATH"] = root.appendingPathComponent("src").path
+        environment["MEDIAGRABBER_FIXTURE_SLOW_PROGRESS"] = "1"
+        let journal = TransferJournal(directory: output.appendingPathComponent("journal"))
+        let service = PreviewService(configuration: WorkerConfiguration(executable: URL(fileURLWithPath: python),
+            arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
+            workingDirectory: root, environment: environment))
+        let completed = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
+            try await ReviewedTransfer.one(selection: preview.state, sourceID: XCTUnwrap(preview.state.selected.first),
+                preview: preview, owner: owner, parent: output, journal: journal, timeoutNanoseconds: 3_000_000_000)
+        }
+        XCTAssertEqual(completed.status, "Completed")
+        XCTAssertEqual(completed.finalFiles.count, 1)
+    }
+
     func testTimedOutTransferReapsStubbornWorkerBeforeReleasingLease() async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()

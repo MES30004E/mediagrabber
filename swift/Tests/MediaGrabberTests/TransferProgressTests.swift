@@ -4,6 +4,22 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferProgressTests: XCTestCase {
+    func testOnlyForwardWorkExtendsTransferInactivityDeadline() async {
+        let activity = ReviewedTransfer.Activity(now: 0)
+        await activity.observe(stage: "Downloading", bytes: 10, fragment: 1, now: 1)
+        await activity.observe(stage: "Downloading", bytes: 9, fragment: 1, now: 2)
+        await activity.observe(stage: "Downloading", bytes: 10, fragment: 1, now: 3)
+        let afterRepeat = await activity.timeRemaining(idleLimit: 4, now: 5)
+        XCTAssertEqual(afterRepeat, 0)
+        await activity.observe(stage: "Downloading", bytes: 10, fragment: 2, now: 6)
+        let afterFragment = await activity.timeRemaining(idleLimit: 4, now: 7)
+        XCTAssertEqual(afterFragment, 3)
+        await activity.observe(stage: "Muxing", bytes: 0, fragment: nil, now: 8)
+        await activity.observe(stage: "Muxing", bytes: 1, fragment: nil, now: 9)
+        let afterStage = await activity.timeRemaining(idleLimit: 4, now: 10)
+        XCTAssertEqual(afterStage, 3)
+    }
+
     func testBatchProgressDoesNotCountSkippedOrFailedItemsAsRemaining() {
         let progress = ReviewedTransfer.BatchProgress(selected: 9,
             result: .init(completed: 2, existing: 1, held: 1, repeated: 2, failed: 1))

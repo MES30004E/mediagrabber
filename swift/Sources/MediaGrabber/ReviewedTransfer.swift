@@ -34,10 +34,12 @@ enum ReviewedTransfer {
         let selectedCount: Int
         let cancelled: Bool
         var needsAuthentication = false
+        var timedOut = false
 
         var message: String {
             let state = cancelled ? "Batch stopped" : "Batch interrupted"
-            let recovery = needsAuthentication ? " Enable a signed-in browser and analyse again." : ""
+            let recovery = needsAuthentication ? " Enable a signed-in browser and analyse again." :
+                (timedOut ? " A transfer stopped reporting progress." : "")
             return "\(state): \(result.summary); \(selectedCount - result.accountedFor) not completed. Files were kept; see History.\(recovery)"
         }
     }
@@ -52,6 +54,37 @@ enum ReviewedTransfer {
         case accepted(JobIdentity)
         case completed(DownloadCompleted, job: UUID, attempt: UUID)
         case failed(BackendError, job: UUID, attempt: UUID)
+    }
+
+    /// A live transfer may legitimately take much longer than the request
+    /// watchdog. Only observable work extends the deadline; repeated progress
+    /// with the same stage and counters does not keep a hung worker alive.
+    actor Activity {
+        private var last: UInt64
+        private var stage: String?
+        private var bytes: Int64 = 0
+        private var fragment: Double = 0
+
+        init(now: UInt64 = DispatchTime.now().uptimeNanoseconds) { last = now }
+
+        func observe(stage: String, bytes: Int64, fragment: Double?, now: UInt64 = DispatchTime.now().uptimeNanoseconds) {
+            let position = fragment.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 0
+            guard stage != self.stage || bytes > self.bytes || position > self.fragment else { return }
+            if stage != self.stage {
+                self.stage = stage
+                self.bytes = bytes
+                self.fragment = position
+            } else {
+                self.bytes = max(bytes, self.bytes)
+                self.fragment = max(position, self.fragment)
+            }
+            last = max(last, now)
+        }
+
+        func timeRemaining(idleLimit: UInt64, now: UInt64 = DispatchTime.now().uptimeNanoseconds) -> UInt64 {
+            let elapsed = now >= last ? now - last : 0
+            return elapsed >= idleLimit ? 0 : idleLimit - elapsed
+        }
     }
 
     /// A scoped sequence, not a durable queue. Each item uses the same
@@ -109,10 +142,12 @@ enum ReviewedTransfer {
             } catch {
                 let cancelled = Task.isCancelled || error is CancellationError || (error as? BackendError) == .cancelled
                 let needsAuthentication = (error as? BackendError) == .authenticationRequired
-                let interruption: BatchReceipt.Interruption = cancelled ? .stopped : (needsAuthentication ? .authentication : .transfer)
+                let timedOut = !cancelled && (error as? BackendError) == .timeout
+                let interruption: BatchReceipt.Interruption = cancelled ? .stopped :
+                    (needsAuthentication ? .authentication : (timedOut ? .inactivity : .transfer))
                 try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted, interruption: interruption)
                 throw BatchInterrupted(result: result, selectedCount: rows.count,
-                    cancelled: cancelled, needsAuthentication: needsAuthentication)
+                    cancelled: cancelled, needsAuthentication: needsAuthentication, timedOut: timedOut)
             }
             do { try await journal.updateBatchReceipt(receipt, result: result) }
             catch {
@@ -217,6 +252,7 @@ enum ReviewedTransfer {
         options.destinationInode = destination.workerInode
         let transferOptions = options
         let request = UUID()
+        let activity = Activity()
         return try await withThrowingTaskGroup(of: Submission.self) { group in
             group.addTask {
                 let reply = try await owner.send(.enqueue(EnqueuePayload(
@@ -238,6 +274,7 @@ enum ReviewedTransfer {
                     switch message.payload {
                     case .progress(let value):
                         let next = TransferProgressSnapshot(value)
+                        await activity.observe(stage: next.stage, bytes: next.downloadedBytes, fragment: value.fragmentIndex)
                         let now = DispatchTime.now().uptimeNanoseconds
                         if next != latest && (next.stage != latest?.stage || now - lastPublished >= 200_000_000) {
                             latest = next
@@ -260,8 +297,12 @@ enum ReviewedTransfer {
                 throw BackendError.workerEOF
             }
             group.addTask {
-                try await Task.sleep(nanoseconds: timeoutNanoseconds)
-                throw BackendError.timeout
+                while true {
+                    try Task.checkCancellation()
+                    let remaining = await activity.timeRemaining(idleLimit: timeoutNanoseconds)
+                    guard remaining > 0 else { throw BackendError.timeout }
+                    try await Task.sleep(nanoseconds: remaining)
+                }
             }
             var acknowledged: JobIdentity?
             var finished: Submission?
