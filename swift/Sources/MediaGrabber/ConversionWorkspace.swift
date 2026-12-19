@@ -5,6 +5,7 @@ import MorganBackendClient
 
 struct ConversionWorkspace: View {
     let worker: WorkerConfiguration?
+    let library: LibraryStore
     @State private var source: URL?
     @State private var destination: URL?
     @State private var choosingSource = false
@@ -18,6 +19,7 @@ struct ConversionWorkspace: View {
     @State private var keepSubtitles = true
     @State private var message = "Choose a local video to make an MP4 copy."
     @State private var output: URL?
+    @State private var outputAdded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -71,7 +73,11 @@ struct ConversionWorkspace: View {
                 }
             }
             if let output {
-                Button("Show Converted File") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
+                HStack {
+                    Button("Show Converted File") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
+                    Button(outputAdded ? "Added to Library" : "Add to Library") { addToLibrary(output) }
+                        .disabled(outputAdded)
+                }
             }
             if worker?.arguments.isEmpty != true {
                 Text("Conversion requires a bundled media worker.").foregroundColor(.secondary)
@@ -96,6 +102,19 @@ struct ConversionWorkspace: View {
         conversion.cancel()
     }
 
+    @MainActor
+    private func addToLibrary(_ output: URL) {
+        switch ConversionLibraryImport.run(output, to: library) {
+        case .added, .alreadyListed:
+            outputAdded = true
+            message = "The converted copy is in your Library."
+        case .unavailable:
+            message = "The converted copy is unavailable. Check the output folder or reconnect its drive."
+        case .saveFailed:
+            message = "The converted copy was kept, but the Library couldn’t save its reference."
+        }
+    }
+
     private func convert() {
         guard !converting, let worker, let source, let destination else { return }
         converting = true
@@ -105,6 +124,7 @@ struct ConversionWorkspace: View {
         let selectedResolution = preset == .remux ? .original : resolution
         let includeSubtitles = keepSubtitles
         output = nil
+        outputAdded = false
         conversion = Task { @MainActor in
             let sourceAccess = source.startAccessingSecurityScopedResource()
             let destinationAccess = destination.startAccessingSecurityScopedResource()

@@ -4,6 +4,22 @@ import XCTest
 
 final class LibraryStoreTests: XCTestCase {
     @MainActor
+    func testConvertedCopyCanBeAddedOnceWithoutChangingTheFile() throws {
+        let file = try fixture()
+        let root = file.url.deletingLastPathComponent()
+        let output = root.appendingPathComponent("Generated - Converted.mp4")
+        let store = LibraryStore(file: file)
+        XCTAssertEqual(ConversionLibraryImport.run(output, to: store), .unavailable)
+        XCTAssertTrue(store.catalog.entries.isEmpty)
+        let bytes = Data([1, 2, 3])
+        try bytes.write(to: output)
+        XCTAssertEqual(ConversionLibraryImport.run(output, to: store), .added)
+        XCTAssertEqual(ConversionLibraryImport.run(output, to: store), .alreadyListed)
+        XCTAssertEqual(try file.load().entries.map(\.url), [output])
+        XCTAssertEqual(try Data(contentsOf: output), bytes)
+    }
+
+    @MainActor
     func testRemoveReferencePreservesFileAndConcurrentLibraryAdditions() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

@@ -74,8 +74,10 @@ enum NativeWindowSmoke {
                     guard try Data(contentsOf: source) == original else { throw Failure.conversion }
                     let asset = try await LocalPlayback.asset(at: output)
                     try await LocalPlayback.verifyMutedPlayback(asset, seekTarget: 0.2)
+                    guard ConversionLibraryImport.run(output, to: library) == .added,
+                          library.catalog.entries.contains(where: { $0.url == output }) else { throw Failure.library }
                     screens.append(.convert)
-                    print("NATIVE_CONVERSION Swift service published a playable MP4")
+                    print("NATIVE_CONVERSION Swift service published a playable MP4 and added a Library reference")
                 } catch {
                     throw Failure.conversion
                 }
