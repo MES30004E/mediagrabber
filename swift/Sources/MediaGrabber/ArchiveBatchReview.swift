@@ -37,7 +37,10 @@ struct ArchiveBatchReview: Equatable, Sendable {
     static func evaluate(_ identities: [String?], active: Set<String>,
                          inspect: (String) throws -> TransferJournal.Admission) throws -> Self {
         var result = Self()
+        result.decisions.reserveCapacity(identities.count)
+        result.labels.reserveCapacity(identities.count)
         var seen = Set<String>()
+        seen.reserveCapacity(identities.count)
         for identity in identities {
             try Task.checkCancellation()
             guard let key = TransferJournal.reviewedMediaIdentity(identity) else {

@@ -151,7 +151,10 @@ actor TransferJournal {
     }
 
     static func reviewedMediaIdentity(_ key: String?) -> String? {
-        key.flatMap { $0.range(of: #"\Av1:youtube:[A-Za-z0-9_-]{11}\z"#, options: .regularExpression) != nil ? $0 : nil }
+        guard let key, key.utf8.count == 22, key.hasPrefix("v1:youtube:") else { return nil }
+        return key.utf8.dropFirst(11).allSatisfy {
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 95 || $0 == 45
+        } ? key : nil
     }
 
     func reviewBatch(_ identities: [String?],

@@ -6,6 +6,37 @@ import XCTest
 @testable import MediaGrabber
 
 final class SharedArchiveReaderTests: XCTestCase {
+    func testReviewedIdentityAcceptsOnlyExactASCIIVideoIdentifiers() {
+        XCTAssertEqual(TransferJournal.reviewedMediaIdentity("v1:youtube:AbCdEF123_-"), "v1:youtube:AbCdEF123_-")
+        for value in ["v1:youtube:AAAAAAAAAA", "v1:youtube:AAAAAAAAAAAA", "v1:youtube:AAAAAAAAAAé",
+                      "v1:youtube:AAAAAAAAAAA\n", "v1:youtube:AAAAAAAAAA/", "V1:youtube:AAAAAAAAAAA"] {
+            XCTAssertNil(TransferJournal.reviewedMediaIdentity(value))
+        }
+    }
+
+    func testReviewOfFiveThousandRowsOnlyInspectsUniqueKnownIdentities() throws {
+        let keys = (0..<2_500).map { "v1:youtube:\(String(format: "%011d", $0))" }
+        let selections: [String?] = (keys + keys).map(Optional.some)
+        var probes = 0
+        let review = try ArchiveBatchReview.evaluate(selections, active: []) { _ in
+            defer { probes += 1 }
+            switch probes % 3 {
+            case 0: return .existing
+            case 1: return .missing
+            default: return .storageUnavailable
+            }
+        }
+        XCTAssertEqual(probes, 2_500)
+        XCTAssertEqual(review.decisions.count, 5_000)
+        XCTAssertEqual(review.labels.count, 5_000)
+        XCTAssertEqual(review.existing, 834)
+        XCTAssertEqual(review.missing, 833)
+        XCTAssertEqual(review.unavailable, 833)
+        XCTAssertEqual(review.repeated, 2_500)
+        XCTAssertEqual(review.readyCount, 833)
+        XCTAssertTrue(review.decisions.suffix(2_500).allSatisfy { $0 == .repeated })
+    }
+
     func testBatchRowLabelsDistinguishMissingFilesFromUnavailableStorage() throws {
         let old = "v1:youtube:AAAAAAAAAAA"
         let missing = "v1:youtube:BBBBBBBBBBB"
@@ -172,7 +203,7 @@ final class SharedArchiveReaderTests: XCTestCase {
             url.path == linkedDir.path ? linkedVolume : originalVolume
         }
         let defaultAdmission = try await journal.admission(for: key, force: false, volumeAt: volumes)
-        let bulk = try archive.snapshots(Set((0..<600).map { "v1:youtube:\(String(format: "%011d", $0))" } + [key]))
+        let bulk = try archive.snapshots(Set((0..<4_999).map { "v1:youtube:\(String(format: "%011d", $0))" } + [key]))
         XCTAssertEqual(bulk, [key: try archive.snapshot(key)])
         let batch = try await journal.reviewBatch([key, key, "v1:youtube:BBCDEFGHIJK", nil], volumeAt: volumes)
         XCTAssertEqual(batch.existing, 1)
