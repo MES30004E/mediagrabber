@@ -12,8 +12,15 @@ def fake_png(width, height, marker):
     return b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" + struct.pack(">II", width, height) + marker * 4096
 
 
-@pytest.mark.parametrize("problem", [None, "missing", "same appearance", "small", "corrupt"])
-def test_native_gate_requires_four_distinct_sized_captures(tmp_path, monkeypatch, problem):
+@pytest.mark.parametrize(("problem", "message"), [
+    (None, None),
+    ("missing", "exactly twelve"),
+    ("same appearance", "Light and Dark captures are identical"),
+    ("same workspace", "workspace captures are not distinct"),
+    ("small", "capture too small"),
+    ("corrupt", "missing or invalid PNG"),
+])
+def test_native_gate_requires_twelve_distinct_sized_captures(tmp_path, monkeypatch, problem, message):
     monkeypatch.setenv("MEDIAGRABBER_SMOKE_OUTPUT", str(tmp_path))
     monkeypatch.setenv("MEDIAGRABBER_DEV_PYTHON", "/must-not-be-used")
 
@@ -21,24 +28,27 @@ def test_native_gate_requires_four_distinct_sized_captures(tmp_path, monkeypatch
         assert args == ["/fixture/MediaGrabber", "--native-window-smoke"]
         assert "MEDIAGRABBER_DEV_PYTHON" not in env
         assert check and timeout == 60
-        for theme in ("light", "dark"):
-            for width, height in ((900, 650), (1180, 820)):
-                marker = b"L" if theme == "light" or problem == "same appearance" else b"D"
-                path = tmp_path / f"{theme}-{width}x{height}.png"
-                if theme == "dark" and width == 900:
-                    if problem == "missing":
-                        continue
-                    if problem == "small":
-                        path.write_bytes(fake_png(1, 1, marker))
-                        continue
-                    if problem == "corrupt":
-                        path.write_bytes(b"not an image")
-                        continue
-                path.write_bytes(fake_png(width, height, marker))
+        for screen in ("download", "library", "history"):
+            for theme in ("light", "dark"):
+                for width, height in ((900, 650), (1180, 820)):
+                    appearance = "light" if problem == "same appearance" else theme
+                    workspace = "download" if problem == "same workspace" else screen
+                    marker = f"{workspace}:{appearance}".encode()
+                    path = tmp_path / f"{screen}-{theme}-{width}x{height}.png"
+                    if screen == "library" and theme == "dark" and width == 900:
+                        if problem == "missing":
+                            continue
+                        if problem == "small":
+                            path.write_bytes(fake_png(1, 1, marker))
+                            continue
+                        if problem == "corrupt":
+                            path.write_bytes(b"not an image")
+                            continue
+                    path.write_bytes(fake_png(width, height, marker))
 
     monkeypatch.setattr(check_native_window.subprocess, "run", launch)
     if problem is None:
         check_native_window.main("/fixture/MediaGrabber")
     else:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=message):
             check_native_window.main("/fixture/MediaGrabber")
