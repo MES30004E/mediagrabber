@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from . import DISPLAY_NAME, __version__
 from .archive_batch import check_archive_batch
 from .archive_file import capture_completion_baseline
+from .archive_lease import ArchiveIdentityLease, claim_archive_identity
 from .archive_policy import Admission, BatchEntry
 from .database import ArchiveFileBaseline, Database
 from .collection_controls import CollectionControls
@@ -163,6 +164,28 @@ def _media_download_operation(job: DownloadJob, proxy: str | None, settings: App
     return result
 
 
+def _reviewed_media_download_operation(database: Database, job: DownloadJob, key: str, proxy, settings,
+                                       runtime, cancel_event, progress, tor):
+    plan = check_archive_batch(database, [BatchEntry(key, force=job.force_archive_redownload)],
+                               cancelled=cancel_event.is_set)
+    if plan is None or plan[0] not in {Admission.NEW, Admission.MISSING, Admission.FORCED}:
+        job.status = JobStatus.PAUSED
+        job.active_extractor_task = job.active_transfer_task = job.active_postprocess_task = False
+        job.postprocessing_stage = ""
+        job.technical_details = {
+            Admission.EXISTING: "A verified copy now exists. Review the download archive before retrying.",
+            Admission.STORAGE_UNAVAILABLE: "Storage unavailable. Reconnect it before resuming.",
+            Admission.NEEDS_VERIFICATION: "Download archive evidence needs verification before resuming.",
+        }.get(plan[0] if plan else None, "Archive check cancelled.")
+        return job
+    if (plan[0] in {Admission.MISSING, Admission.FORCED} and not job.fresh_archive_destination
+            and not (job.created_job_directory and job.options.destination_inode is not None)):
+        target = Path(job.options.download_dir) / f"MediaGrabber-{uuid4()}"
+        job.options.download_dir = job.created_job_directory = str(target)
+        job.fresh_archive_destination = job.options.protect_distinct_output = True
+    return _media_download_operation(job, proxy, settings, runtime, cancel_event, progress, tor)
+
+
 def _rotate_managed_tor(tor: ManagedTor, runtime: RuntimeSnapshot) -> dict[str, object]:
     health, detail = managed_tor_health(tor, runtime)
     if health != "internet_working": raise RuntimeError(f"Managed Tor health check failed: {detail}")
@@ -256,6 +279,7 @@ class MainWindow(QMainWindow):
         self.details_dialog_text: QPlainTextEdit | None = None
         self.active: dict[str, str] = {}
         self._dispatch_attempts: dict[str, UUID] = {}
+        self._archive_leases: dict[str, ArchiveIdentityLease] = {}
         self._archive_review_busy = False
         self.analysis_task_id = ""
         self.analysis_contexts: dict[str, AnalysisContext] = {}
@@ -1418,6 +1442,7 @@ class MainWindow(QMainWindow):
                 job.options.download_dir = str(target)
                 job.created_job_directory = str(target)
                 job.fresh_archive_destination = True
+                job.force_archive_redownload = forced
                 job.options.protect_distinct_output = True
             ready.append(job)
         try:
@@ -1430,15 +1455,20 @@ class MainWindow(QMainWindow):
         capacity = DispatchCapacity.from_queue(
             self.jobs, self.active, self.settings.concurrent_downloads, self.settings.torrent_max_active,
         )
+        deferred_archive_claims = 0
         for job in capacity.waiting(self.jobs.values()):
             # Stage only scalar dispatch metadata. Do not publish active
             # ownership or mutate the displayed job until SQLite accepts it.
             staged = copy.copy(job)
+            lease = None
             if job.kind == "torrent":
                 settings = copy.deepcopy(self.settings)
                 operation = lambda cancel, progress, j=copy.deepcopy(job), s=settings: _torrent_download_operation(j, s, cancel, progress)
                 staged.status = JobStatus.FETCHING_METADATA if job.torrent_source.startswith("magnet:?") else JobStatus.DOWNLOADING
             else:
+                key = verified_media_key(job.item.media_identity)
+                if key and deferred_archive_claims >= 8:
+                    continue
                 try: proxy = self._proxy()
                 except (ValueError, ConnectionError): continue
                 settings = copy.deepcopy(self.settings)
@@ -1456,10 +1486,22 @@ class MainWindow(QMainWindow):
                     staged.tor_internet_state = self.tor_internet_state
                     staged.tor_current_exit_ip = tor.current_exit_ip; staged.tor_previous_exit_ip = tor.previous_exit_ip
                     staged.tor_last_circuit_change = tor.last_circuit_change
-                operation = lambda cancel, progress, j=copy.deepcopy(staged), p=proxy, s=settings, r=runtime, t=tor: _media_download_operation(j, p, s, r, cancel, progress, t)
+                if key:
+                    operation = lambda cancel, progress, j=copy.deepcopy(staged), p=proxy, s=settings, r=runtime, t=tor, k=key, db=self.database: _reviewed_media_download_operation(db, j, k, p, s, r, cancel, progress, t)
+                else:
+                    operation = lambda cancel, progress, j=copy.deepcopy(staged), p=proxy, s=settings, r=runtime, t=tor: _media_download_operation(j, p, s, r, cancel, progress, t)
+                if key:
+                    try:
+                        lease = claim_archive_identity(self.database.path, key)
+                    except (OSError, ValueError):
+                        self.statusBar().showMessage("Couldn’t check download ownership. The item remains queued.", 8000)
+                    if lease is None:
+                        deferred_archive_claims += 1
+                        continue
             try:
                 self.database.save_job(staged)
             except (sqlite3.Error, OSError, TypeError, ValueError):
+                if lease is not None: lease.close()
                 self.statusBar().showMessage("Couldn’t save the download state. The item remains queued.", 8000)
                 break
             task_id = f"job-{job.id}"
@@ -1467,6 +1509,7 @@ class MainWindow(QMainWindow):
             vars(job).update(vars(staged))
             self.active[job.id] = task_id
             self._dispatch_attempts[job.id] = uuid4()
+            if lease is not None: self._archive_leases[job.id] = lease
             try:
                 self.task_manager.start(f"download-{job.kind}", operation, task_id=task_id,
                                         on_result=self._job_result, on_progress=self._job_progress,
@@ -1480,6 +1523,7 @@ class MainWindow(QMainWindow):
                     break
                 self.active.pop(job.id, None)
                 self._dispatch_attempts.pop(job.id, None)
+                if lease := self._archive_leases.pop(job.id, None): lease.close()
                 vars(job).update(before)
                 try:
                     self.database.save_job(job)
@@ -1585,6 +1629,7 @@ class MainWindow(QMainWindow):
         job_id = task_id.removeprefix("job-")
         self.active.pop(job_id, None)
         self._dispatch_attempts.pop(job_id, None)
+        if lease := self._archive_leases.pop(job_id, None): lease.close()
         # The latest removal decision supersedes an older restart request;
         # especially, keep-files removal must never delete restart data first.
         if job_id in self.pending_removals: self.pending_restarts.pop(job_id, None)
@@ -2659,6 +2704,8 @@ class MainWindow(QMainWindow):
                 self.shutdown_retry_timer = QTimer(self); self.shutdown_retry_timer.setSingleShot(True); self.shutdown_retry_timer.timeout.connect(self.close)
             self.shutdown_retry_timer.start(250)
             return
+        for lease in self._archive_leases.values(): lease.close()
+        self._archive_leases.clear()
         self.database.close()
         if not getattr(self, "_shutdown_persistence_failed", False):
             try: self.clean_marker.unlink(missing_ok=True)

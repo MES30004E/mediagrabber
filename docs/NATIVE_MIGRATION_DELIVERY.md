@@ -675,8 +675,13 @@ identity-confirmed terminal primary-output candidate into the same archive on
 explicit launch configuration. It records bounded file evidence when available
 and does not write native job payloads or authentication data to fallback
 History. Archive write failures do not invalidate the downloaded media.
-Cross-app active transfer locking, unified History and shared relink updates
-remain separate work.
+Native reviewed admission and fallback dispatch now use the same nonblocking
+per-identity lease next to the archive database. The fallback holds it through
+owned worker settlement and rechecks file evidence before invoking the engine;
+Force does not displace an active owner. Lock files contain no payload and stay
+in place so competing processes do not lock different inodes. Recovery from
+an abrupt app/worker exit, cross-app contention in packaged builds, unified
+History and shared relink updates still require verification or implementation.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

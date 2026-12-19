@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import MediaGrabberSQLite
 import XCTest
@@ -16,6 +17,24 @@ final class SharedArchiveReaderTests: XCTestCase {
     }
 
     private func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "''") + "'" }
+
+    func testNativePreparationHonorsSharedIdentityLeaseBeforeAnyReservation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let leases = root.appendingPathComponent(".archive-leases-v1")
+        try FileManager.default.createDirectory(at: leases, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let name = key.utf8.map { String(format: "%02x", $0) }.joined()
+        let lease = leases.appendingPathComponent(name)
+        try Data().write(to: lease)
+        let handle = try FileHandle(forUpdating: lease)
+        defer { try? handle.close() }
+        XCTAssertEqual(flock(handle.fileDescriptor, LOCK_EX | LOCK_NB), 0)
+        let archive = SharedArchiveReader(database: root.appendingPathComponent("downloads.sqlite3"))
+        let journal = TransferJournal(directory: root.appendingPathComponent("journal"), sharedArchive: archive)
+        let result = try await journal.prepare(in: root, mediaIdentity: key, force: true)
+        guard case .held(.active) = result else { return XCTFail("Force must not displace another owner") }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [".archive-leases-v1"])
+    }
 
     func testNativeAdmissionUsesFallbackRelinkAndHoldsOfflineStorage() async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)

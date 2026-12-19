@@ -1,6 +1,7 @@
 """Actual scheduler capacity and immutable-admission contracts; no transfers."""
 import copy
 import sqlite3
+from threading import Event
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -8,6 +9,7 @@ import pytest
 
 from morgan_media_downloader.models import DownloadJob, DownloadOptions, JobStatus, MediaItem
 from morgan_media_downloader.archive_policy import Admission
+from morgan_media_downloader.archive_lease import claim_archive_identity
 from morgan_media_downloader.settings import AppSettings
 from test_theme_ui import window
 
@@ -101,6 +103,40 @@ def test_admitted_workers_keep_independent_job_settings_route_and_runtime_snapsh
     assert received[0][0].item.title == "Fixture 0" and received[0][0] is not waiting[0]
     assert all(proxy == "synthetic-route" and runtime is dispatch.runtime for _, _, proxy, runtime in received[:2])
     assert waiting[3].status == JobStatus.WAITING
+
+
+def test_busy_archive_identity_does_not_start_or_block_unrelated_jobs(dispatch):
+    blocked, other = populate(dispatch, ["media", "media"])
+    blocked.item.media_identity = "v1:youtube:abcdefghijk"
+    lease = claim_archive_identity(dispatch.window.database.path, blocked.item.media_identity)
+    try:
+        dispatch.window._dispatch()
+        assert dispatch.writes == [other.id]
+        assert blocked.status == JobStatus.WAITING
+    finally:
+        lease.close()
+    dispatch.window._dispatch()
+    assert dispatch.writes == [other.id, blocked.id]
+    assert claim_archive_identity(dispatch.window.database.path, blocked.item.media_identity) is None
+    dispatch.window._job_finished(f"job-{blocked.id}")
+    reacquired = claim_archive_identity(dispatch.window.database.path, blocked.item.media_identity)
+    assert reacquired is not None
+    reacquired.close()
+
+
+def test_archive_decision_is_checked_again_under_transfer_lease(dispatch, monkeypatch):
+    job = populate(dispatch, ["media"])[0]
+    job.item.media_identity = "v1:youtube:abcdefghijk"
+    monkeypatch.setattr("morgan_media_downloader.ui.check_archive_batch", lambda *a, **k: (Admission.EXISTING,))
+    monkeypatch.setattr("morgan_media_downloader.ui._media_download_operation", lambda *a: pytest.fail("unexpected transfer"))
+    dispatch.window._dispatch()
+    _, operation, callbacks = dispatch.starts[0]
+    result = operation(Event(), lambda _: None)
+    assert result.status == JobStatus.PAUSED and "verified copy" in result.technical_details
+    callbacks["on_result"](result)
+    assert claim_archive_identity(dispatch.window.database.path, job.item.media_identity) is None
+    callbacks["on_finished"](f"job-{job.id}")
+    assert dispatch.window.jobs[job.id].status == JobStatus.PAUSED
 
 
 def test_failed_dispatch_persistence_cannot_publish_active_ownership(dispatch, monkeypatch):

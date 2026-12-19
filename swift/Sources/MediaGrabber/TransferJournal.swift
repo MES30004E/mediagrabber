@@ -403,7 +403,12 @@ actor TransferJournal {
     }
 
     private func claimLease(id: UUID, identity: String?, create: Bool) throws -> Lease? {
-        let folder = directory.appendingPathComponent(".leases", isDirectory: true)
+        let folder: URL
+        if identity != nil, let archive = sharedArchive {
+            folder = archive.database.deletingLastPathComponent().appendingPathComponent(".archive-leases-v1", isDirectory: true)
+        } else {
+            folder = directory.appendingPathComponent(".leases", isDirectory: true)
+        }
         if create { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                            attributes: [.posixPermissions: 0o700]) }
         let folderFD = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
