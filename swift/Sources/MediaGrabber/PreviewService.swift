@@ -1,6 +1,13 @@
 import Foundation
 import MorganBackendClient
 
+/// Valid only during the owner's scoped operation. IDs are never copied into
+/// durable history or reused after the worker is closed.
+struct ReviewedPreview {
+    let state: PreviewState
+    let requestID: UUID
+}
+
 struct PreviewService {
     let configuration: WorkerConfiguration
     var analysisConfiguration: AnalysisConfiguration = Self.publicAnalysis()
@@ -12,6 +19,15 @@ struct PreviewService {
     }
 
     func analyse(_ inputs: [String]) async throws -> PreviewState {
+        try await withReviewedPreview(inputs) { preview, _ in preview.state }
+    }
+
+    /// Consumers that need to act on source IDs must do it in this scope,
+    /// after the matching completion, before this worker is shut down.
+    func withReviewedPreview<Result>(
+        _ inputs: [String],
+        perform: (ReviewedPreview, BackendClient) async throws -> Result
+    ) async throws -> Result {
         let client = BackendClient()
         let config = analysisConfiguration
         return try await withTaskCancellationHandler {
@@ -50,8 +66,10 @@ struct PreviewService {
                     }
                     throw BackendError.malformedFrame
                 }
+                try Task.checkCancellation()
+                let value = try await perform(ReviewedPreview(state: result, requestID: id), client)
                 try await client.shutdown()
-                return result
+                return value
             } catch {
                 await client.abort()
                 throw error

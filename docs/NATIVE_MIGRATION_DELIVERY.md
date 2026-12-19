@@ -255,3 +255,11 @@ still preselect ordinary media, and bulk selection never silently adds a
 candidate. The new Swift regression covers a mixed batch and explicit
 selection. This changes preview behavior only; native queue admission is not
 yet connected.
+
+PreviewService now has a scoped handoff for a reviewed result and the worker
+session that owns its source IDs. The normal preview path still shuts down
+immediately after returning the result. Future download admission can act
+inside the owner scope, not by replaying IDs into a new worker. The real-worker
+test checks the worker is still ready at the handoff and answers a ping;
+shutdown is still required before the operation returns. No download mutation
+is exposed from the UI by this change.

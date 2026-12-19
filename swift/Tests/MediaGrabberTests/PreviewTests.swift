@@ -87,7 +87,17 @@ final class PreviewTests: XCTestCase {
             arguments: [root.appendingPathComponent("tests/backend_subprocess_fixture.py").path],
             workingDirectory: root, environment: environment
         ))
-        var result = try await service.analyse([":ytwatchlater"])
+        let (state, owner) = try await service.withReviewedPreview([":ytwatchlater"]) { preview, client in
+            XCTAssertEqual(preview.state.stage, .ready)
+            let lifecycle = await client.lifecycle()
+            XCTAssertEqual(lifecycle, .ready)
+            let pong = try await client.send(.ping)
+            XCTAssertEqual(pong.type, "session.ping")
+            return (preview.state, client)
+        }
+        let closed = await owner.lifecycle()
+        XCTAssertEqual(closed, .stopped)
+        var result = state
         XCTAssertEqual(result.stage, .ready)
         let item = try XCTUnwrap(result.rows.first)
         XCTAssertEqual(item.displayURL, "https://youtube.test/watch")
