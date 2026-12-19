@@ -788,8 +788,10 @@ bundled worker and media tools. The native workspace shows bounded, increasing
 progress without exposing media paths or raw diagnostics; it only reports
 completion after validating the published output. The source-engine tests
 exercise all three presets with generated video, including rejecting
-incompatible stream copy. Advanced settings and hosted preset coverage
-beyond QuickTime remain open. Stop Conversion closes the
+incompatible stream copy. The packaged-worker smoke check now also exercises
+HEVC, successful remux, and rejected remux with the bundled tools and no
+network or user media. Hosted results and advanced settings remain open.
+Stop Conversion closes the
 owner pipe; the worker terminates and reaps an active encoder, removes its
 partial output, and reports cancellation without changing the original. A
 conversion already published before cancellation is reported as completed.

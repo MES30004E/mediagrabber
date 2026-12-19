@@ -86,14 +86,23 @@ def verify_media_tools(binaries: Path, state: Path) -> None:
         raise ValueError("The frozen worker did not qualify its bundled media tools")
     print("NATIVE_MEDIA bundled ffmpeg AAC encode and ffprobe verification passed")
     source = state / "Synthetic Conversion Input.mkv"
+    quicktime = verify_conversion(worker, env, source, state / "Synthetic Conversion Result")
+    verify_conversion(worker, env, source, state / "Synthetic HEVC Result", preset="small-file")
+    verify_conversion(worker, env, quicktime, state / "Synthetic Remux Result", preset="remux")
+    verify_conversion(worker, env, source, state / "Synthetic Rejected Remux", preset="remux", expected_status=3)
+
+
+def verify_conversion(worker: Path, env: dict[str, str], source: Path, destination: Path, *,
+                      preset: str | None = None, expected_status: int = 0) -> Path:
     before = source.read_bytes()
-    destination = state / "Synthetic Conversion Result"
     destination.mkdir(mode=0o700)
     identity = destination.stat()
     command = [str(worker), "--convert-local", str(source), str(destination), str(identity.st_dev), str(identity.st_ino)]
+    if preset is not None:
+        command.append(preset)
     # Read at most 100 bytes. The worker emits no more than 99 increasing
     # percentage values, and stdin must stay open until the worker settles.
-    with subprocess.Popen(command, cwd=state, env=dict(env, MEDIAGRABBER_LOCAL_CONVERSION="1"),
+    with subprocess.Popen(command, cwd=destination.parent, env=dict(env, MEDIAGRABBER_LOCAL_CONVERSION="1"),
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as conversion:
         try:
             status = conversion.wait(timeout=45)
@@ -106,12 +115,22 @@ def verify_media_tools(binaries: Path, state: Path) -> None:
             raise
         progress = list(conversion.stdout.read(100))
     output = destination / "Converted.mp4"
-    if (status != 0 or list(destination.iterdir()) != [output] or output.is_symlink() or
-            not output.is_file() or output.stat().st_size <= 0 or source.read_bytes() != before):
+    if source.read_bytes() != before:
+        raise ValueError("The frozen worker changed its input")
+    if status != expected_status:
+        raise ValueError(f"The frozen worker returned status {status}, expected {expected_status}")
+    if expected_status == 3:
+        if list(destination.iterdir()) or progress != [5]:
+            raise ValueError("The frozen worker did not reject incompatible stream copy before writing")
+        print("NATIVE_MEDIA frozen worker rejected incompatible remux without publishing a file")
+        return output
+    if (list(destination.iterdir()) != [output] or output.is_symlink() or
+            not output.is_file() or output.stat().st_size <= 0):
         raise ValueError(f"The frozen worker did not publish a verified conversion copy (status {status})")
     if not progress or progress != sorted(set(progress)) or progress[0] != 5 or progress[-1] != 94:
         raise ValueError("The frozen worker did not report valid conversion progress")
-    print("NATIVE_MEDIA frozen worker converted synthetic MPEG-4 input and preserved the original")
+    print(f"NATIVE_MEDIA frozen worker verified {preset or 'quicktime'} output and preserved its input")
+    return output
 
 
 if __name__ == "__main__":

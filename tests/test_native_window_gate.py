@@ -42,11 +42,15 @@ def test_media_probe_requires_worker_to_resolve_both_bundled_tools_and_convert(t
             assert kwargs["env"]["MEDIAGRABBER_LOCAL_CONVERSION"] == "1"
             assert kwargs["stdin"] == check_native_window.subprocess.PIPE
             source, destination = map(Path, command[2:4])
-            assert source.read_bytes() == b"source"
+            preset = command[6:] or ["quicktime"]
+            calls.append(preset[0])
+            assert source.read_bytes() in (b"source", b"converted")
             assert not list(destination.iterdir())
-            assert [int(value) for value in command[4:]] == [destination.stat().st_dev, destination.stat().st_ino]
-            (destination / "Converted.mp4").write_bytes(b"converted")
-            self.stdout = BytesIO(progress)
+            assert [int(value) for value in command[4:6]] == [destination.stat().st_dev, destination.stat().st_ino]
+            self.rejected = preset == ["remux"] and source.suffix == ".mkv"
+            if not self.rejected:
+                (destination / "Converted.mp4").write_bytes(b"converted")
+            self.stdout = BytesIO(bytes([5]) if self.rejected else progress)
 
         def __enter__(self):
             return self
@@ -56,7 +60,7 @@ def test_media_probe_requires_worker_to_resolve_both_bundled_tools_and_convert(t
 
         def wait(self, *, timeout):
             assert timeout == 45
-            return 0
+            return 3 if self.rejected else 0
 
     monkeypatch.setattr(check_native_window.subprocess, "run", run)
     monkeypatch.setattr(check_native_window.subprocess, "Popen", Conversion)
@@ -65,7 +69,8 @@ def test_media_probe_requires_worker_to_resolve_both_bundled_tools_and_convert(t
     else:
         with pytest.raises(ValueError, match="valid conversion progress"):
             check_native_window.verify_media_tools(bundle, tmp_path)
-    assert calls == ["MediaGrabberWorker", "--convert-local"]
+    expected_presets = ["quicktime", "small-file", "remux", "remux"] if progress[-1] == 94 else ["quicktime"]
+    assert calls == ["MediaGrabberWorker", *[part for preset in expected_presets for part in ("--convert-local", preset)]]
 
 
 def test_smoke_refuses_symlink_or_nonempty_state_without_changing_it(tmp_path):
