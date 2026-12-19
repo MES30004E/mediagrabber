@@ -440,3 +440,10 @@ without writing to it, and the journal keeps the original attempt path and
 adds the verified location. Duplicate admission rechecks both locations on
 subsequent use. Failed verification keeps the previous link. Multi-file
 attempts and records without a digest cannot yet be relinked.
+
+Within one native process, review consent is validated before storage work.
+The journal performs history admission, destination reservation and the
+pending ownership write without yielding between them. Two windows
+confirming the same known item cannot both create attempt folders; a second
+confirmation is held even if it requested Force. This does not provide
+cross-process or native/fallback arbitration.

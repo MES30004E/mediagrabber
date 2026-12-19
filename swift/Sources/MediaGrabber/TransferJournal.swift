@@ -50,7 +50,11 @@ actor TransferJournal {
     }
 
     enum Failure: Error { case invalidTransition, invalidRecord, relinkNotVerified }
-    enum Admission: Equatable { case new, missing, existing, storageUnavailable, needsVerification, active, forced }
+    enum Admission: Equatable, Sendable { case new, missing, existing, storageUnavailable, needsVerification, active, forced }
+    enum Preparation: Sendable {
+        case held(Admission)
+        case reserved(Admission, TransferDestination, UUID)
+    }
     private let directory: URL
     private var owned: [UUID: Record] = [:]
 
@@ -113,9 +117,19 @@ actor TransferJournal {
         try JSONEncoder().encode(record).write(to: url(id), options: .atomic)
     }
 
-    func reserveDestination(in parent: URL) throws -> TransferDestination {
+    /// Keep the archive decision, reservation and ownership claim in one actor
+    /// turn, so a second native window cannot start from a stale decision.
+    func prepare(in parent: URL, mediaIdentity: String?, force: Bool) throws -> Preparation {
+        let identity = Self.reviewedMediaIdentity(mediaIdentity)
+        let decision = try admission(for: identity, force: force)
+        switch decision {
+        case .new, .missing, .forced: break
+        case .existing, .storageUnavailable, .needsVerification, .active: return .held(decision)
+        }
         try Task.checkCancellation()
-        return try TransferDestination.reserve(in: parent)
+        let destination = try TransferDestination.reserve(in: parent)
+        let record = try begin(destination: destination, mediaIdentity: identity)
+        return .reserved(decision, destination, record)
     }
 
     func begin(destination: TransferDestination, mediaIdentity: String? = nil) throws -> UUID {

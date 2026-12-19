@@ -11,7 +11,6 @@ final class PreviewTests: XCTestCase {
         let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: output) }
-        let destination = try TransferDestination.reserve(in: output)
         let journal = TransferJournal(directory: output.appendingPathComponent("journal"))
         let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
         var environment = ProcessInfo.processInfo.environment
@@ -23,16 +22,27 @@ final class PreviewTests: XCTestCase {
         ))
         let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
             let source = try XCTUnwrap(preview.state.selected.first)
-            return try await ReviewedTransfer.one(selection: preview.state, sourceID: source, preview: preview, owner: owner,
-                                                  destination: destination, journal: journal,
+            let completed = try await ReviewedTransfer.one(selection: preview.state, sourceID: source, preview: preview, owner: owner,
+                                                  parent: output, journal: journal,
                                                   timeoutNanoseconds: 10_000_000_000)
+            do {
+                _ = try await ReviewedTransfer.one(selection: preview.state, sourceID: source, preview: preview,
+                    owner: owner, parent: output, journal: journal, timeoutNanoseconds: 10_000_000_000)
+                XCTFail("The same reviewed item must not download twice")
+            } catch let held as ReviewedTransfer.Held {
+                XCTAssertEqual(held.reason, .existing)
+            }
+            return completed
         }
-        let expected = destination.directory.appendingPathComponent("reviewed-fixture.mp4")
+        let reopened = TransferJournal(directory: output.appendingPathComponent("journal"))
+        let recovered = try await reopened.recover()
+        let folder = try XCTUnwrap(recovered.first?.directory)
+        let expected = URL(fileURLWithPath: folder).appendingPathComponent("reviewed-fixture.mp4")
         XCTAssertEqual(result.status, "Completed")
         XCTAssertEqual(result.finalFiles, [expected.path])
         XCTAssertEqual(try Data(contentsOf: expected), Data("synthetic transfer".utf8))
-        let reopened = TransferJournal(directory: output.appendingPathComponent("journal"))
-        let recovered = try await reopened.recover()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: output.path)
+            .filter { $0.hasPrefix("MediaGrabber-") }.count, 1)
         XCTAssertEqual(recovered.map(\.state), [.completed])
         XCTAssertEqual(recovered.first?.files, [expected.path])
         XCTAssertEqual(recovered.first?.mediaIdentity, "v1:youtube:AbCdEF123_-")
@@ -47,7 +57,6 @@ final class PreviewTests: XCTestCase {
         let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: output) }
-        let destination = try TransferDestination.reserve(in: output)
         let journalPath = output.appendingPathComponent("journal")
         let journal = TransferJournal(directory: journalPath)
         let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
@@ -68,7 +77,7 @@ final class PreviewTests: XCTestCase {
                 let stop = TransferStop(owner: owner)
                 return try await ReviewedTransfer.one(
                     selection: preview.state, sourceID: source, preview: preview, owner: owner,
-                    destination: destination, journal: journal, stop: stop, timeoutNanoseconds: 10_000_000_000
+                    parent: output, journal: journal, stop: stop, timeoutNanoseconds: 10_000_000_000
                 ) { _ in
                     progress.fulfill()
                     Task {
@@ -88,7 +97,8 @@ final class PreviewTests: XCTestCase {
         let recovered = try await TransferJournal(directory: journalPath).recover()
         XCTAssertEqual(recovered.map(\.state), [.interrupted])
         XCTAssertTrue(recovered.allSatisfy { $0.files.isEmpty })
-        let partial = destination.directory.appendingPathComponent("reviewed-fixture.mp4.part")
+        let folder = try XCTUnwrap(recovered.first?.directory)
+        let partial = URL(fileURLWithPath: folder).appendingPathComponent("reviewed-fixture.mp4.part")
         XCTAssertEqual(try Data(contentsOf: partial), Data("synthetic partial".utf8))
     }
 
@@ -101,7 +111,6 @@ final class PreviewTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
-        let destination = try TransferDestination.reserve(in: root)
         let journal = TransferJournal(directory: root.appendingPathComponent("journal"))
         let request = UUID(), first = UUID(), second = UUID()
         func build(_ id: UUID) throws -> PreviewState {
@@ -122,7 +131,7 @@ final class PreviewTests: XCTestCase {
         for selection in [multiple, absent, stale] {
             do {
                 _ = try await ReviewedTransfer.one(selection: selection, sourceID: first, preview: preview,
-                                                   owner: owner, destination: destination, journal: journal)
+                                                   owner: owner, parent: root, journal: journal)
                 XCTFail("Invalid consent should be rejected")
             } catch BackendError.malformedFrame {
                 // Must reject before any journal write or attempt to use the idle worker.
@@ -130,7 +139,7 @@ final class PreviewTests: XCTestCase {
         }
         let records = try await journal.recover()
         XCTAssertTrue(records.isEmpty)
-        try destination.validateEmpty()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
     }
 
     func testCompletionFromAnOldRequestDoesNotFinishTheCurrentPreview() throws {

@@ -3,6 +3,29 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testConcurrentPreparationClaimsIdentityBeforeAnotherFolderCanBeCreated() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = TransferJournal(directory: root.appendingPathComponent("journal"))
+        let key = "v1:youtube:abcdefghijk"
+        async let first = journal.prepare(in: root, mediaIdentity: key, force: false)
+        async let second = journal.prepare(in: root, mediaIdentity: key, force: true)
+        let (firstResult, secondResult) = try await (first, second)
+        let results = [firstResult, secondResult]
+        let claimed = results.compactMap { result -> UUID? in
+            if case .reserved(.new, _, let id) = result { return id }
+            return nil
+        }
+        XCTAssertEqual(claimed.count, 1)
+        XCTAssertEqual(results.filter { if case .held(.active) = $0 { return true }; return false }.count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path)
+            .filter { $0.hasPrefix("MediaGrabber-") }.count, 1)
+        let records = try await journal.recover()
+        XCTAssertEqual(records.map(\.id), claimed)
+        XCTAssertEqual(records.map(\.state), [.pending])
+    }
+
     func testRelinkPreservesOriginalHistoryAndVerifiesSelectedBytesWithoutCopying() async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

@@ -1,24 +1,36 @@
 import Foundation
 import MorganBackendClient
 
-/// Proof of one reviewed transfer for an already reserved destination.
+/// Proof of one reviewed transfer with an archive-checked destination.
 /// This does not grant durable queue admission or overwrite permission.
 enum ReviewedTransfer {
+    struct Held: Error { let reason: TransferJournal.Admission }
+
     static func one(
         selection: PreviewState, sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
-        destination: TransferDestination, journal: TransferJournal,
+        parent: URL, journal: TransferJournal, force: Bool = false,
         stop: TransferStop? = nil,
         timeoutNanoseconds: UInt64 = 300_000_000_000,
+        started: @escaping @MainActor @Sendable (TransferJournal.Admission) -> Void = { _ in },
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void = { _ in }
     ) async throws -> DownloadCompleted {
         guard preview.state.stage == .ready,
               selection.completedRequestID == preview.requestID,
               selection.selected == [sourceID],
               let item = preview.state.rows.first(where: { $0.sourceID == sourceID }) else { throw BackendError.malformedFrame }
-        try destination.validateEmpty()
         let identity = TransferJournal.reviewedMediaIdentity(item.mediaIdentity)
-        let record = try await journal.begin(destination: destination, mediaIdentity: identity)
+        let admission: TransferJournal.Admission
+        let destination: TransferDestination
+        let record: UUID
+        switch try await journal.prepare(in: parent, mediaIdentity: identity, force: force) {
+        case .held(let reason): throw Held(reason: reason)
+        case .reserved(let decision, let reserved, let id):
+            (admission, destination, record) = (decision, reserved, id)
+        }
         do {
+            try Task.checkCancellation()
+            try destination.validateEmpty()
+            await started(admission)
             try Task.checkCancellation()
             let result = try await submit(sourceID: sourceID, preview: preview, owner: owner,
                                     destination: destination,

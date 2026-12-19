@@ -301,49 +301,46 @@ private struct PreviewWorkspace: View {
                         let choices = AsyncStream<TransferIntent>(bufferingPolicy: .bufferingNewest(1)) { review = $0 }
                         for await intent in choices {
                             try Task.checkCancellation()
-                            guard preview.selected == [intent.source],
-                                  let item = value.state.rows.first(where: { $0.sourceID == intent.source }) else {
+                            guard preview.selected == [intent.source] else {
                                 transferring = false
                                 continue
                             }
                             status = "Checking download history…"
                             forceCandidate = nil
-                            let admission = try await journal.admission(for: item.mediaIdentity, force: intent.force)
-                            try Task.checkCancellation()
-                            switch admission {
-                            case .existing:
-                                status = "Skipped: the previously downloaded file is verified."
-                                forceCandidate = intent
-                            case .storageUnavailable:
-                                status = "Storage unavailable. Reconnect the original drive and try again."
-                            case .needsVerification:
-                                status = "The previous file couldn’t be verified. No new download was started."
-                            case .active:
-                                status = "This item already has an active transfer."
-                            case .new, .missing, .forced:
-                                break
-                            }
-                            if admission != .new && admission != .missing && admission != .forced {
-                                transferring = false
-                                continue
-                            }
-                            review?.finish()
-                            review = nil
-                            status = admission == .missing ? "Previously downloaded — file missing. Downloading again…" : "Downloading…"
                             let scoped = intent.parent.startAccessingSecurityScopedResource()
                             defer { if scoped { intent.parent.stopAccessingSecurityScopedResource() } }
-                            let destination = try await journal.reserveDestination(in: intent.parent)
-                            try Task.checkCancellation()
                             let stop = TransferStop(owner: owner)
-                            stopControl = stop
-                            let result = try await ReviewedTransfer.one(selection: preview, sourceID: intent.source,
-                                                                       preview: value, owner: owner,
-                                                                       destination: destination, journal: journal, stop: stop) { update in
-                                transferProgress = update
+                            do {
+                                let result = try await ReviewedTransfer.one(
+                                    selection: preview, sourceID: intent.source, preview: value, owner: owner,
+                                    parent: intent.parent, journal: journal, force: intent.force, stop: stop,
+                                    started: { admission in
+                                        review?.finish()
+                                        review = nil
+                                        stopControl = stop
+                                        status = admission == .missing ?
+                                            "Previously downloaded — file missing. Downloading again…" : "Downloading…"
+                                    }, progress: { transferProgress = $0 }
+                                )
+                                status = result.warnings.isEmpty ? "Download complete. See History." :
+                                    "Download complete with warnings. See History."
+                                break
+                            } catch let held as ReviewedTransfer.Held {
+                                switch held.reason {
+                                case .existing:
+                                    status = "Skipped: the previously downloaded file is verified."
+                                    forceCandidate = intent
+                                case .storageUnavailable:
+                                    status = "Storage unavailable. Reconnect the original drive and try again."
+                                case .needsVerification:
+                                    status = "The previous file couldn’t be verified. No new download was started."
+                                case .active:
+                                    status = "This item already has an active transfer."
+                                case .new, .missing, .forced:
+                                    throw BackendError.malformedFrame
+                                }
+                                transferring = false
                             }
-                            status = result.warnings.isEmpty ? "Download complete. See History." :
-                                "Download complete with warnings. See History."
-                            break
                         }
                         try Task.checkCancellation()
                         return value.state
