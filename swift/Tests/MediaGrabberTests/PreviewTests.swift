@@ -560,7 +560,10 @@ final class PreviewTests: XCTestCase {
             state.accept(try item(request, source: source, origin: origin))
         }
         XCTAssertTrue(state.tableRows.isEmpty)
+        XCTAssertEqual(state.discoveredCount, 5_000)
+        XCTAssertTrue(state.selected.isEmpty)
         state.accept(try completion(request, count: ids.count))
+        XCTAssertEqual(state.discoveredCount, 0)
         XCTAssertTrue(state.requiresMatchReview)
         XCTAssertEqual(state.tableRows.map(\.id), ids)
         XCTAssertEqual(state.selected.count, 4_000)
@@ -660,7 +663,11 @@ final class PreviewTests: XCTestCase {
             arguments: [root.appendingPathComponent("tests/backend_subprocess_fixture.py").path],
             workingDirectory: root, environment: environment
         ))
-        let (state, owner) = try await service.withReviewedPreview([":ytwatchlater"]) { preview, client in
+        let discovery = expectation(description: "Worker discovered a result before review")
+        let (state, owner) = try await service.withReviewedPreview([":ytwatchlater"], discovered: { count in
+            XCTAssertEqual(count, 1)
+            discovery.fulfill()
+        }) { preview, client in
             XCTAssertEqual(preview.state.stage, .ready)
             let lifecycle = await client.lifecycle()
             XCTAssertEqual(lifecycle, .ready)
@@ -668,6 +675,7 @@ final class PreviewTests: XCTestCase {
             XCTAssertEqual(pong.type, "session.ping")
             return (preview.state, client)
         }
+        await fulfillment(of: [discovery], timeout: 1)
         let closed = await owner.lifecycle()
         XCTAssertEqual(closed, .stopped)
         var result = state

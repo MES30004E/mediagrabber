@@ -26,8 +26,9 @@ struct PreviewService {
         return copy
     }
 
-    func analyse(_ inputs: [String]) async throws -> PreviewState {
-        try await withReviewedPreview(inputs) { preview, _ in preview.state }
+    func analyse(_ inputs: [String],
+                 discovered: @escaping @MainActor @Sendable (Int) -> Void = { _ in }) async throws -> PreviewState {
+        try await withReviewedPreview(inputs, discovered: discovered) { preview, _ in preview.state }
     }
 
     /// Explicit offline smoke for the configured worker. No analysis input,
@@ -54,6 +55,7 @@ struct PreviewService {
     /// after the matching completion, before this worker is shut down.
     func withReviewedPreview<Result>(
         _ inputs: [String],
+        discovered: @escaping @MainActor @Sendable (Int) -> Void = { _ in },
         perform: (ReviewedPreview, BackendClient) async throws -> Result
     ) async throws -> Result {
         if let issue = PreviewState.inputIssue(inputs) { throw issue }
@@ -73,10 +75,19 @@ struct PreviewService {
                     }
                     group.addTask {
                         var preview = PreviewState()
+                        var published = 0
+                        var lastPublished: UInt64 = 0
                         preview.begin(id, maximumRows: capabilities.maxSessionItems)
                         for try await message in client.events {
                             preview.accept(message)
                             if preview.stage != .analysing { return preview }
+                            let count = preview.discoveredCount
+                            let now = DispatchTime.now().uptimeNanoseconds
+                            if count > published && (published == 0 || now - lastPublished >= 300_000_000) {
+                                published = count
+                                lastPublished = now
+                                await discovered(count)
+                            }
                         }
                         throw BackendError.workerEOF
                     }

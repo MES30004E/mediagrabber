@@ -45,6 +45,10 @@ struct PreviewState {
     private var defaultSelection: Set<UUID> = []
     private var rowLimit = PreviewState.maximumPreviewRows
 
+    /// Partial analysis rows are not selectable or transferable. This count
+    /// is the only information published before the terminal event.
+    var discoveredCount: Int { stage == .analysing ? pending.count : 0 }
+
     static func inputs(from text: String) -> [String] {
         text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }

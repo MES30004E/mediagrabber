@@ -934,6 +934,9 @@ be split into bounded review groups without dropping or automatically
 submitting any line. Overlong entries and hidden ASCII controls are refused.
 Switching groups resets the preview and requires a new explicit Analyse.
 This does not split the remote contents of one oversized playlist URL.
+During analysis, Download shows an indeterminate indicator and a throttled
+count as the worker reports items. Partial results are not selectable and
+do not authorize a transfer. The count is not a playlist total or an ETA.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

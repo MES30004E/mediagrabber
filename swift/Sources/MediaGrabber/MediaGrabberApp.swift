@@ -215,6 +215,7 @@ private struct PreviewWorkspace: View {
     @State private var previewQuery = ""
     @State private var filteredPreview: (FilterKey, PreviewState.SearchResult)?
     @State private var work: Task<Void, Never>?
+    @State private var analysisCount: Int?
     @State private var status = "Paste links or search terms to review available media."
     @State private var review: AsyncStream<TransferIntent>.Continuation?
     @State private var pickingFolder = false
@@ -396,6 +397,9 @@ private struct PreviewWorkspace: View {
                 }
                 .disabled(work != nil)
                 Text(service == nil ? "The analysis worker is not configured." : status)
+                if let analysisCount {
+                    ProgressView(analysisCount == 0 ? "Looking for media…" : "\(analysisCount) items found so far…")
+                }
                 if service != nil, journal == nil {
                     Text("Analysis only — downloads are disabled in this build.")
                         .font(.callout).foregroundColor(.secondary)
@@ -720,6 +724,7 @@ private struct PreviewWorkspace: View {
         preview = PreviewState()
         previewQuery = ""
         status = "Analysing…"
+        analysisCount = 0
         work = Task { @MainActor in
             let scoped = cookieExport?.startAccessingSecurityScopedResource() ?? false
             defer {
@@ -735,12 +740,17 @@ private struct PreviewWorkspace: View {
                 stopControl = nil
                 stopPending = false
                 runningBatch = false
+                analysisCount = nil
                 work = nil
             }
             do {
                 let result: PreviewState
+                let discovered: @MainActor @Sendable (Int) -> Void = { count in
+                    if !Task.isCancelled { analysisCount = count }
+                }
                 if let journal {
-                    result = try await service.withReviewedPreview(inputs) { value, owner in
+                    result = try await service.withReviewedPreview(inputs, discovered: discovered) { value, owner in
+                        analysisCount = nil
                         preview = value.state
                         reviewedMediaTools = value.mediaToolsPresent
                         if let tools = value.mediaToolsPresent, tools["ffmpeg"] != true || tools["ffprobe"] != true {
@@ -820,7 +830,7 @@ private struct PreviewWorkspace: View {
                     }
                     if transferring { return }
                 } else {
-                    result = try await service.analyse(inputs)
+                    result = try await service.analyse(inputs, discovered: discovered)
                 }
                 try Task.checkCancellation()
                 preview = result
