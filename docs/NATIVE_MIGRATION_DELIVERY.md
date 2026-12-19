@@ -964,8 +964,11 @@ Library renders at most 200 matching rows per page while searching and sorting
 the entire catalog. Previous and Next affect only the table selection; media
 already playing is not interrupted.
 Download shows how many selected items are outside the search, offers a
-one-click way to keep only visible selections, and includes the hidden count
+one-click way to keep only search matches, and includes the hidden count
 in batch confirmation before any eligible item starts.
+Download renders at most 200 results per page. Changing a row selection only
+affects the current page; selections on other pages are retained and the batch
+confirmation continues to represent the entire selection.
 An explicit multi-line paste with too many items or too many UTF-8 bytes can
 be split into bounded review groups without dropping or automatically
 submitting any line. Overlong entries and hidden ASCII controls are refused.

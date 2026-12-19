@@ -2,9 +2,20 @@ import Foundation
 import MorganBackendClient
 
 struct PreviewRow: Identifiable, Sendable {
+    static let pageSize = 200
     let item: MediaItem
     let requiresMatchReview: Bool
     var id: UUID { item.sourceID }
+
+    static func pageCount(for count: Int) -> Int {
+        count / pageSize + (count % pageSize == 0 ? 0 : 1)
+    }
+
+    static func page(_ index: Int, of rows: [Self]) -> ArraySlice<Self> {
+        guard index >= 0, index < pageCount(for: rows.count) else { return [] }
+        let start = index * pageSize
+        return rows[start..<min(start + pageSize, rows.count)]
+    }
     var matchLabel: String {
         guard requiresMatchReview else { return "—" }
         guard let confidence = item.confidence, confidence.isFinite else { return "Unscored" }

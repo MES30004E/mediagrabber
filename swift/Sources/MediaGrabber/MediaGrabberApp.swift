@@ -215,6 +215,7 @@ private struct PreviewWorkspace: View {
     @State private var canSplitFailedGroup = false
     @State private var preview = PreviewState()
     @State private var previewQuery = ""
+    @State private var previewPage = 0
     @State private var filteredPreview: (FilterKey, PreviewState.SearchResult)?
     @State private var work: Task<Void, Never>?
     @State private var analysisCount: Int?
@@ -294,7 +295,11 @@ private struct PreviewWorkspace: View {
         let isFiltered = key != nil
         let currentResults = visiblePreview
         let results = isFiltered ? currentResults?.rows ?? [] : preview.tableRows
-        let visibleIDs = currentResults?.ids ?? []
+        let pageCount = PreviewRow.pageCount(for: results.count)
+        let displayedPage = min(previewPage, max(0, pageCount - 1))
+        let pageRows = PreviewRow.page(displayedPage, of: results)
+        let pageIDs = Set(pageRows.map(\.id))
+        let requestID = preview.completedRequestID
         let hiddenSelected = currentResults.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0
         VStack(spacing: 0) {
             ScrollView {
@@ -455,12 +460,21 @@ private struct PreviewWorkspace: View {
                         Text("No results match this search.").foregroundColor(.secondary)
                         Spacer()
                     } else {
-                        Table(results, selection: Binding(
-                            get: { isFiltered ? preview.selected.intersection(visibleIDs) : preview.selected },
+                        if pageCount > 1 {
+                            HStack {
+                                Button("Previous Page") { previewPage = displayedPage - 1 }.disabled(displayedPage == 0)
+                                Text("Page \(displayedPage + 1) of \(pageCount) · \(results.count) results")
+                                    .foregroundColor(.secondary)
+                                Button("Next Page") { previewPage = displayedPage + 1 }.disabled(displayedPage + 1 >= pageCount)
+                            }
+                            .disabled(transferring)
+                        }
+                        Table(pageRows, selection: Binding(
+                            get: { preview.selected.intersection(pageIDs) },
                             set: {
-                                guard key == filterKey else { return }
-                                if isFiltered { preview.selectVisible($0, visible: visibleIDs) }
-                                else { preview.select($0) }
+                                guard key == filterKey, requestID == preview.completedRequestID,
+                                      displayedPage == previewPage else { return }
+                                preview.selectVisible($0, visible: pageIDs)
                                 forceCandidate = nil
                                 clearBatchReview()
                             }
@@ -494,7 +508,7 @@ private struct PreviewWorkspace: View {
                     if hiddenSelected > 0 {
                         HStack {
                             Text("\(hiddenSelected) selected outside this search.").foregroundColor(.secondary)
-                            Button("Keep Only Visible Selection") {
+                            Button("Keep Only Search Matches") {
                                 guard key == filterKey, let current = visiblePreview else { return }
                                 preview.keepOnlyVisibleSelection(current.ids)
                                 forceCandidate = nil
@@ -552,7 +566,7 @@ private struct PreviewWorkspace: View {
                                 .foregroundColor(.secondary)
                         }
                         if let candidate = forceCandidate, preview.selected == [candidate.source],
-                           !isFiltered || visibleIDs.contains(candidate.source) {
+                           !isFiltered || currentResults?.ids.contains(candidate.source) == true {
                             Button("Force Re-download…") {
                                 var intent = candidate
                                 intent.force = true
@@ -663,6 +677,7 @@ private struct PreviewWorkspace: View {
             savedPreferences = data
         }
         .onChange(of: input) { updateInputs($0) }
+        .onChange(of: previewQuery) { _ in previewPage = 0 }
         .onChange(of: isVisible) { visible in
             // The workspace stays mounted to retain review and transfers.
             // Its hidden editor must not keep receiving keyboard input.
@@ -683,6 +698,7 @@ private struct PreviewWorkspace: View {
             }
         }
         .onChange(of: preview.completedRequestID) { _ in
+            previewPage = 0
             preferencesBySource.removeAll()
             editingOverride = false
             overrideTarget = nil
