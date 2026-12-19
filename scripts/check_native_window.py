@@ -56,8 +56,8 @@ REQUIRED_CONVERSION_CHECKS = {
     "NATIVE_CONVERSION playable MP4 verified",
     "NATIVE_CONVERSION alternate audio and caption selection verified",
     "NATIVE_CONVERSION Library reference verified",
-    "NATIVE_DOWNLOAD loopback media verified through packaged worker and History",
 }
+REQUIRED_DOWNLOAD_CHECK = "NATIVE_DOWNLOAD loopback media verified through packaged worker and History"
 
 DOWNLOAD_FIXTURE_PATH = "/synthetic-download.mp4"
 
@@ -104,11 +104,14 @@ def serve_download_fixture(source: Path):
 
 
 def verify_runtime(stdout: str, *, media_tools: bool, expected_revision: str | None = None) -> None:
-    required = REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS if media_tools else REQUIRED_NATIVE_CHECKS
+    required = (REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS | {REQUIRED_DOWNLOAD_CHECK}
+                if media_tools else REQUIRED_NATIVE_CHECKS)
     lines = stdout.splitlines()
     for marker in sorted(required):
         if lines.count(marker) != 1:
             raise ValueError(f"Expected exactly one runtime result: {marker}")
+    if not media_tools and REQUIRED_DOWNLOAD_CHECK in lines:
+        raise ValueError("Analysis-only smoke reported a packaged download")
     if expected_revision is not None:
         revisions = [line for line in lines if line.startswith("NATIVE_BUILD ")]
         if revisions != [f"NATIVE_BUILD {expected_revision}"]:
@@ -154,7 +157,7 @@ def main(executable: str, *, media_tools: bool = False) -> None:
                                 stdout=subprocess.PIPE, text=True)
     # Retain only the app's known diagnostic strata, never arbitrary stdout.
     for line in result.stdout.splitlines():
-        if line in REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS or line.startswith(
+        if line in REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS | {REQUIRED_DOWNLOAD_CHECK} or line.startswith(
             ("NATIVE_WINDOW ", "NATIVE_LAYOUT ", "NATIVE_APPEARANCE ")
         ) or (expected_revision is not None and line == f"NATIVE_BUILD {expected_revision}"):
             print(line)

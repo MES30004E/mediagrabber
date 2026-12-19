@@ -178,12 +178,20 @@ def test_native_gate_requires_distinct_captures_at_all_requested_sizes(tmp_path,
 def test_media_capture_gate_also_requires_every_runtime_check_exactly_once():
     plain = "\n".join(check_native_window.REQUIRED_NATIVE_CHECKS)
     conversion = "\n".join(check_native_window.REQUIRED_CONVERSION_CHECKS)
+    download = check_native_window.REQUIRED_DOWNLOAD_CHECK
+    converted = plain + "\n" + conversion
     check_native_window.verify_runtime(plain, media_tools=False)
-    check_native_window.verify_runtime(plain + "\n" + conversion, media_tools=True)
+    check_native_window.verify_runtime(converted + "\n" + download, media_tools=True)
     with pytest.raises(ValueError, match="runtime result: NATIVE_CONVERSION"):
         check_native_window.verify_runtime(plain, media_tools=True)
     with pytest.raises(ValueError, match="exactly one runtime result: NATIVE_CONVERSION"):
         check_native_window.verify_runtime(plain + "\n" + conversion + "\n" + conversion, media_tools=True)
+    with pytest.raises(ValueError, match="runtime result: NATIVE_DOWNLOAD"):
+        check_native_window.verify_runtime(converted, media_tools=True)
+    with pytest.raises(ValueError, match="runtime result: NATIVE_DOWNLOAD"):
+        check_native_window.verify_runtime(converted + "\n" + download + "\n" + download, media_tools=True)
+    with pytest.raises(ValueError, match="Analysis-only smoke"):
+        check_native_window.verify_runtime(plain + "\n" + download, media_tools=False)
 
 
 @pytest.mark.parametrize("reported", ["", "0" * 40, "1" * 40, "1" * 40 + "\nNATIVE_BUILD " + "0" * 40])
