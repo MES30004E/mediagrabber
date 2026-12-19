@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import hashlib
 import os
 from pathlib import Path
+import re
 import stat
 from typing import Callable
 
@@ -83,3 +84,18 @@ def check_file(
     if previous is not None and previous.sha256 != digest:
         return FileEvidence.CHANGED, None
     return FileEvidence.VERIFIED, Fingerprint(*stamp, digest)
+
+
+def verify_relink(
+    selected: Path,
+    selected_volume: str,
+    volume_at: Callable[[Path], str | None],
+    historical_sha256: str,
+) -> tuple[FileEvidence, Fingerprint | None]:
+    """Compare only the selected file, with no writes or cleanup authority."""
+    if re.fullmatch(r"[0-9a-f]{64}", historical_sha256) is None:
+        return FileEvidence.UNVERIFIED, None
+    status, fingerprint = check_file(selected, selected_volume, volume_at)
+    if fingerprint is not None and fingerprint.sha256 != historical_sha256:
+        return FileEvidence.CHANGED, None
+    return status, fingerprint

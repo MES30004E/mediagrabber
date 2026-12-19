@@ -141,3 +141,13 @@ failure, symlink, empty output and replacement during read. A verified unchanged
 stat tuple can reuse its saved SHA-256 instead of re-reading the whole file.
 This is not a GUI-callable service yet: the persistent volume adapter, evidence
 writeback and owned timeout-bounded helper still need implementation.
+
+Locate/Relink now has a read-only verifier for the explicitly selected path.
+Only a digest match on the verified selected volume yields a successful
+fingerprint; mismatches and legacy records without a digest do not. This is
+not yet connected to a file picker or persistent relink transaction.
+
+The full local regression suite including archive candidate persistence passed
+1,194 tests (five existing Qt warnings). The isolated file-evidence and relink
+changes were added afterward; the focused archive, identity and window-gate
+suite passed 45 tests.

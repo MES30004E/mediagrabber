@@ -1,4 +1,5 @@
 from pathlib import Path
+from hashlib import sha256
 
 import pytest
 
@@ -73,3 +74,34 @@ def test_replaced_path_during_read_is_not_verified_or_missing(tmp_path, monkeypa
 
     monkeypatch.setattr(archive_file.os, "read", read_and_remove)
     assert archive_file.check_file(path, "original-volume", mounted) == (FileEvidence.UNVERIFIED, None)
+
+
+def test_relink_can_verify_an_exact_copy_on_another_volume(tmp_path):
+    selected = tmp_path / "user-selected.mp4"
+    selected.write_bytes(b"known output")
+    digest = sha256(b"known output").hexdigest()
+    status, evidence = archive_file.verify_relink(selected, "new-volume", lambda _: "new-volume", digest)
+    assert status == FileEvidence.VERIFIED
+    assert evidence.sha256 == digest
+    assert selected.read_bytes() == b"known output"
+
+
+def test_relink_rejects_different_bytes_without_changing_selected_file(tmp_path):
+    selected = tmp_path / "user-selected.mp4"
+    selected.write_bytes(b"other output")
+    digest = sha256(b"known output").hexdigest()
+    assert archive_file.verify_relink(selected, "new-volume", lambda _: "new-volume", digest) == (
+        FileEvidence.CHANGED, None,
+    )
+    assert selected.read_bytes() == b"other output"
+
+
+@pytest.mark.parametrize("digest", ["", "not a digest", "0" * 63])
+def test_relink_without_valid_historical_digest_is_unverified(digest, tmp_path, monkeypatch):
+    def forbidden(*args):
+        pytest.fail("unverified legacy relink should not access disk")
+
+    monkeypatch.setattr(archive_file, "check_file", forbidden)
+    assert archive_file.verify_relink(tmp_path / "selected.mp4", "new-volume", mounted, digest) == (
+        FileEvidence.UNVERIFIED, None,
+    )
