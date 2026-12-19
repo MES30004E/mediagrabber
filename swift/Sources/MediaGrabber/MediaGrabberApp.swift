@@ -176,7 +176,8 @@ private struct MainWorkspace: View {
                     TransferHistoryWorkspace(journal: journal, library: library)
                 }
                 if showsConversion {
-                    ConversionWorkspace(worker: conversionWorker, library: library, requestedSource: $conversionInput)
+                    ConversionWorkspace(worker: conversionWorker, library: library, requestedSource: $conversionInput,
+                                        isVisible: destination == .convert)
                         .opacity(destination == .convert ? 1 : 0)
                         .allowsHitTesting(destination == .convert)
                         .accessibilityHidden(destination != .convert)

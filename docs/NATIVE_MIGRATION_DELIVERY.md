@@ -820,6 +820,8 @@ and large sizes in both appearances. The compact 720×520 request has
 its own AppKit geometry bounds; larger screenshots cannot stand in for it.
 Convert settings scroll independently, keeping Convert, Stop, and the
 output actions visible when the window is short or Advanced Options is open.
+Convert and Stop Conversion support the standard Return and Escape shortcuts
+only while Convert is visible. Switching workspaces doesn’t cancel conversion.
 Download also separates the scrolling form from its action bar. Analyse,
 Cancel/Stop, and the destination action don't scroll away; the preview
 table retains a bounded viewport for large result sets.

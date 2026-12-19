@@ -7,6 +7,7 @@ struct ConversionWorkspace: View {
     let worker: WorkerConfiguration?
     let library: LibraryStore
     @Binding var requestedSource: URL?
+    let isVisible: Bool
     @State private var source: URL?
     @State private var destination: URL?
     @State private var choosingSource = false
@@ -112,11 +113,14 @@ struct ConversionWorkspace: View {
                     } else {
                         ProgressView(stopping ? "Stopping…" : "Preparing conversion…")
                     }
-                    Button("Stop Conversion") { stop() }.disabled(stopping)
+                    Button("Stop Conversion") { stop() }
+                        .disabled(stopping || !isVisible)
+                        .keyboardShortcut(.cancelAction)
                 }
             } else {
                 Button("Convert to MP4", action: convert)
-                    .disabled(source == nil || destination == nil || worker?.arguments.isEmpty != true)
+                    .disabled(!isVisible || source == nil || destination == nil || worker?.arguments.isEmpty != true)
+                    .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("convert-start")
             }
             if let output {
@@ -170,7 +174,7 @@ struct ConversionWorkspace: View {
     }
 
     private func convert() {
-        guard !converting, let worker, let source, let destination else { return }
+        guard isVisible, !converting, let worker, worker.arguments.isEmpty, let source, let destination else { return }
         converting = true
         stopping = false
         percent = nil
