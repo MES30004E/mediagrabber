@@ -38,6 +38,19 @@ existing feature rows and evidence remain authoritative for the Python fallback.
 | P1 authentication + capabilities (AU/F/M rows) | Existing Python behaviors; native parity open | Guided Companion, temporary/persistent credentials, multi-site and Watch Later fixtures, routing and truthful safe failures; native conversion/subtitle/torrent controls. |
 | P1 updates/package/distribution (R rows) | Existing Python artifact checks do not qualify Swift | Isolated signed archive, worker/resources/runtime verification, source and frozen launch, update rollback, visual review and release approval; exFAT destination unresolved. |
 
+Hosted qualification checkpoints (development only):
+
+- [Run 50526207387](https://github.com/MES30004E/mediagrabber/actions/runs/50526207387)
+  passed every job on `456c2e9bb9757be2e725230c0f728b9387e74b0d`:
+  Python and Swift validation, both signed native preview variants, and the
+  frozen Python fallback through its 5,000-item queue, replacement, archive
+  round trip, and signature checks.
+- [Run 50528326731](https://github.com/MES30004E/mediagrabber/actions/runs/50528326731)
+  is the first run on `d93e6db0413554ef303f4bda06a25498d492dd10` with the
+  real loopback download and verified History-to-Library requirement. Its
+  Python and Swift jobs passed; inspect the packaged job separately for that
+  new end-to-end evidence. A passing analysis-only preview does not prove it.
+
 Playback direction: use AVFoundation and an
 [AVPlayerView](https://developer.apple.com/documentation/avkit/avplayerview) for
 native controls. Load [asset suitability and media selections](https://developer.apple.com/documentation/avfoundation/avasset)
