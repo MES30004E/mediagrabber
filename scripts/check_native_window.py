@@ -31,6 +31,7 @@ REQUIRED_NATIVE_CHECKS = {
     "NATIVE_HISTORY synthetic completed and interrupted records recovered",
     "NATIVE_HISTORY synthetic legacy download shown without granting file trust",
     "NATIVE_LIBRARY verified History output imported without copying",
+    "NATIVE_LIBRARY embedded playback workspace verified",
 }
 REQUIRED_CONVERSION_CHECKS = {
     "NATIVE_CONVERSION playable MP4 verified",

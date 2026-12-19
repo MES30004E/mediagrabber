@@ -10,6 +10,18 @@ import MorganBackendClient
 enum NativeWindowSmoke {
     enum Screen: String { case download, library, history, convert }
     private static var started = false
+    private static var currentLibraryPreview: URL?
+    private static var expectsTracks = false
+    private static var libraryPlayerReady = false
+
+    static func recordLibraryPlayer(tracks: PlaybackTracks, item: AVPlayerItem, url: URL) -> Bool {
+        guard started, url == currentLibraryPreview else { return false }
+        guard item.status != .failed,
+              !expectsTracks || (tracks.groups.contains(where: { $0.title == "Audio" && $0.options.count == 2 }) &&
+                tracks.groups.contains(where: { $0.title == "Subtitles" && !$0.options.isEmpty })) else { return false }
+        libraryPlayerReady = true
+        return true
+    }
 
     static func fixtureDirectory() -> URL? {
         guard CommandLine.arguments == [CommandLine.arguments[0], "--native-window-smoke"],
@@ -35,7 +47,7 @@ enum NativeWindowSmoke {
     }
 
     static func runIfRequested(
-        journal: TransferJournal?, library: LibraryStore, show: @MainActor (Screen) -> Void
+        journal: TransferJournal?, library: LibraryStore, show: @MainActor (Screen, URL?) -> Void
     ) async {
         guard !started, CommandLine.arguments == [CommandLine.arguments[0], "--native-window-smoke"],
               let output = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_OUTPUT"],
@@ -67,6 +79,7 @@ enum NativeWindowSmoke {
                   library.catalog.entries.contains(where: { $0.url == output }) else { throw Failure.library }
             print("NATIVE_LIBRARY verified History output imported without copying")
             var screens: [Screen] = [.download, .library, .history]
+            var libraryPlayback = fixture
             if let source = conversionFixture() {
                 guard let worker = conversionWorker() else { throw Failure.worker }
                 do {
@@ -80,12 +93,15 @@ enum NativeWindowSmoke {
                     print("NATIVE_CONVERSION alternate audio and caption selection verified")
                     guard ConversionLibraryImport.run(output, to: library) == .added,
                           library.catalog.entries.contains(where: { $0.url == output }) else { throw Failure.library }
+                    libraryPlayback = output
                     screens.append(.convert)
                     print("NATIVE_CONVERSION Library reference verified")
                 } catch {
                     throw Failure.conversion
                 }
             }
+            expectsTracks = screens.contains(.convert)
+            currentLibraryPreview = libraryPlayback
             for (appearanceName, label) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
                 guard let appearance = NSAppearance(named: appearanceName) else { throw Failure.appearance }
                 // SwiftUI may propagate an explicit hosting-view appearance
@@ -94,7 +110,15 @@ enum NativeWindowSmoke {
                 NSApplication.shared.appearance = appearance
                 window.appearance = appearance
                 for screen in screens {
-                    show(screen)
+                    libraryPlayerReady = false
+                    show(screen, screen == .library ? libraryPlayback : nil)
+                    if screen == .library {
+                        for _ in 0..<60 {
+                            if libraryPlayerReady { break }
+                            try await Task.sleep(nanoseconds: 50_000_000)
+                        }
+                        guard libraryPlayerReady else { throw Failure.library }
+                    }
                     for (width, height) in [(900, 650), (1180, 820)] {
                         window.setContentSize(NSSize(width: width, height: height))
                         let view = try await settledContent(of: window, matching: appearanceName)
@@ -103,6 +127,7 @@ enum NativeWindowSmoke {
                     }
                 }
             }
+            print("NATIVE_LIBRARY embedded playback workspace verified")
             fflush(stdout)
             NSApplication.shared.terminate(nil)
         } catch {

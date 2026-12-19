@@ -91,6 +91,7 @@ enum LocalPlayback {
 struct LocalPlaybackWorkspace: View {
     @ObservedObject var library: LibraryStore
     var prepareConversion: ((URL) -> Void)? = nil
+    var previewPlayback: URL? = nil
     @State private var query = ""
     @State private var filter = LocalMediaCatalog.Kind.all
     @State private var order = LocalMediaCatalog.Order.recent
@@ -270,6 +271,16 @@ struct LocalPlaybackWorkspace: View {
                     LocalPlayback.contains(selection, on: volume) else { return }
             showFailure(unavailable: true)
         }
+        .onAppear {
+            #if DEBUG
+            // Only the isolated hosted smoke supplies a preview URL. Use the
+            // same open path and embedded player view as an ordinary selection.
+            if let previewPlayback {
+                marked = previewPlayback
+                open(previewPlayback)
+            }
+            #endif
+        }
         .onDisappear(perform: clear)
     }
 
@@ -302,6 +313,12 @@ struct LocalPlaybackWorkspace: View {
                 let duration = try? await asset.load(.duration)
                 if !Task.isCancelled && player.currentItem === item {
                     mediaDuration = duration.flatMap { LocalPlayback.durationLabel($0.seconds) }
+                    #if DEBUG
+                    if previewPlayback == url {
+                        let proven = NativeWindowSmoke.recordLibraryPlayer(tracks: discovered, item: item, url: url)
+                        if !proven { showFailure(unavailable: false) }
+                    }
+                    #endif
                 }
             } catch {
                 if Task.isCancelled { return }

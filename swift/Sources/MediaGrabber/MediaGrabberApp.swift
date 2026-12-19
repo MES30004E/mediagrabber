@@ -124,6 +124,7 @@ private struct MainWorkspace: View {
     let allowsTransfers: Bool
     @State private var destination: Destination? = .download
     @State private var conversionInput: URL?
+    @State private var previewPlayback: URL?
 
     private enum Destination: Hashable { case download, library, history, convert }
 
@@ -167,7 +168,7 @@ private struct MainWorkspace: View {
                                 conversionInput = input
                                 destination = .convert
                             }
-                            : nil)
+                            : nil, previewPlayback: previewPlayback)
                 }
                 if destination == .history {
                     TransferHistoryWorkspace(journal: journal, library: library)
@@ -184,7 +185,8 @@ private struct MainWorkspace: View {
         }
         #if DEBUG
         .task {
-            await NativeWindowSmoke.runIfRequested(journal: journal, library: library) { screen in
+            await NativeWindowSmoke.runIfRequested(journal: journal, library: library) { screen, playback in
+                previewPlayback = playback
                 switch screen {
                 case .download: destination = .download
                 case .library: destination = .library

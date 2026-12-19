@@ -824,6 +824,10 @@ launch. Its media probe requires the binaries inside the frozen worker's
 extraction root, not adjacent tools or Homebrew executables.
 The hosted gate independently requires each expected runtime result once,
 as well as the capture matrix; screenshots alone cannot qualify playback.
+The Library captures now open a synthetic media item through the same
+workspace path as a normal selection, so both appearances include its
+embedded player rather than an idle Library. The media-enabled run also
+requires the audio and subtitle groups to reach that workspace.
 This does not replace
 manual interaction or qualify the converter for release.
 History keeps a small atomic receipt of the latest batch's counts. If its
