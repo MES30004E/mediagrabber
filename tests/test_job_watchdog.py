@@ -1,5 +1,5 @@
 from morgan_media_downloader.models import DownloadJob, DownloadOptions, JobStatus, MediaItem
-from morgan_media_downloader.ui import reconcile_stuck_job
+from morgan_media_downloader.scheduler_policy import reconcile_stuck_job
 
 
 def _job():
@@ -25,3 +25,10 @@ def test_active_transfer_and_recent_progress_prevent_false_timeout():
     assert not reconcile_stuck_job(transfer, now=100)
     recent = _job(); recent.last_progress_timestamp = 90
     assert not reconcile_stuck_job(recent, now=100, timeout=15)
+
+
+def test_postprocessing_and_known_formats_prevent_false_timeout():
+    postprocess = _job(); postprocess.active_postprocess_task = True
+    assert not reconcile_stuck_job(postprocess, now=100)
+    resolved = _job(); resolved.formats_playable = 1
+    assert not reconcile_stuck_job(resolved, now=100)

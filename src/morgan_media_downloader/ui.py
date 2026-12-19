@@ -57,7 +57,7 @@ from .parsing import input_kind, split_input
 from .paths import application_support_dir, logs_dir
 from .provider import check_provider
 from .settings import AppSettings, SettingsStore
-from .scheduler_policy import DispatchCapacity
+from .scheduler_policy import DispatchCapacity, reconcile_stuck_job
 from .settings_window import SettingsWindow
 from .tasks import TaskManager
 from .thumbnail_cache import fetch_thumbnail
@@ -69,24 +69,6 @@ from .ui_components import NavigationShell, page_heading, polish_table, Disclosu
 from .theme import apply_theme
 from .queue_presentation import QueuePresentation
 from .auth import connection_failure, requires_authentication
-
-
-def reconcile_stuck_job(job: DownloadJob, *, now: float | None = None, timeout: float = 15.0) -> bool:
-    """Fail a zero-byte zombie state while leaving genuine extractor/transfer work alone."""
-    if job.status != JobStatus.DOWNLOADING: return False
-    if job.metadata_success or job.formats_playable or job.downloaded_bytes: return False
-    if job.active_extractor_task:
-        job.status = JobStatus.ANALYSING; job.postprocessing_stage = "Resolving media"; return True
-    if job.active_transfer_task or job.active_postprocess_task: return False
-    current = now if now is not None else time.time()
-    since = job.last_progress_timestamp or job.last_state_transition or 0.0
-    if since and current - since < timeout: return False
-    job.status = JobStatus.FAILED; job.failure_stage = "Format resolution"
-    job.failure_code = "Extractor returned no media"
-    job.error = "No playable media was found and no extractor or transfer task remained active."
-    job.postprocessing_stage = "Failed — Extractor returned no media"
-    job.active_extractor_task = job.active_transfer_task = job.active_postprocess_task = False
-    return True
 
 
 class DropInput(QPlainTextEdit):

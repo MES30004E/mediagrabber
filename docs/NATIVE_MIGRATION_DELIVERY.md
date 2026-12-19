@@ -604,6 +604,9 @@ policy to a UI-independent module. It avoids scanning waiting rows when all
 slots are occupied. Settings, persistence and worker ownership are still
 owned by the fallback UI; this extracts reusable policy, not a second
 scheduler or native access to the fallback database.
+The watchdog's job-state reconciliation also lives in this module, where
+headless tests can assert the same behavior without importing Qt. The fallback
+continues to own persistence, UI refresh and cancellation of its live workers.
 
 New native attempts retain the reviewed item's bounded, single-line title.
 History shows and searches that title even when an attempt was interrupted
