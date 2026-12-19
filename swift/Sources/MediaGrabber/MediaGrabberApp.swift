@@ -195,6 +195,7 @@ private struct PreviewWorkspace: View {
     @State private var loadedPreferences = false
     @State private var connection = NativeConnection()
     @State private var authentication = NativeAuthentication()
+    @State private var showingAuthentication = false
     @State private var preferencesBySource: [UUID: TransferPreferences] = [:]
     @State private var editingOverride = false
     @State private var overrideTarget: UUID?
@@ -258,7 +259,7 @@ private struct PreviewWorkspace: View {
                     }
                 }
                 .disabled(work != nil)
-                DisclosureGroup("Authentication") {
+                DisclosureGroup("Authentication", isExpanded: $showingAuthentication) {
                     Toggle("Use a signed-in browser for this review", isOn: $authentication.allowBrowserSession)
                     if authentication.allowBrowserSession {
                         Picker("Browser", selection: $authentication.browser) {
@@ -590,14 +591,23 @@ private struct PreviewWorkspace: View {
                 case .ready: status = result.tableRows.isEmpty ? "No media found." : "\(result.tableRows.count) items ready to review."
                 case .cancelled: status = "Analysis cancelled."
                 default:
-                    status = result.failure == .operationFailed("analysis.capacity") ?
-                        "Too many results for one preview. Try fewer inputs or a smaller playlist." :
-                        "Analysis failed. Check the input or use the Python fallback for authenticated analysis."
+                    if result.failure == .authenticationRequired {
+                        showingAuthentication = true
+                        status = "This source requires a signed-in session. Choose an authorized browser under Authentication, then analyse again."
+                    } else if result.failure == .operationFailed("analysis.capacity") {
+                        status = "Too many results for one preview. Try fewer inputs or a smaller playlist."
+                    } else {
+                        status = "Analysis failed. Check the input, connection, and worker settings."
+                    }
                 }
             } catch let stopped as ReviewedTransfer.BatchInterrupted {
                 status = stopped.message
+                if stopped.needsAuthentication { showingAuthentication = true }
             } catch let issue as PreviewState.InputIssue {
                 status = issue.message
+            } catch BackendError.authenticationRequired {
+                showingAuthentication = true
+                status = "Authentication was not accepted. Choose an authorized signed-in browser and analyse again. Files from any started attempt were kept."
             } catch {
                 if transferring {
                     if Task.isCancelled || (error as? BackendError) == .cancelled {

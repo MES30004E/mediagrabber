@@ -747,6 +747,9 @@ worker session. The reviewed transfer retains that choice; the next analysis is
 public unless enabled again. Only the browser name and mode cross the protocol;
 Swift does not access browser files or store authentication information. Native
 Companion onboarding, imported cookies, and real account validation remain open.
+Terminal analysis and transfer errors retain the worker's safe authentication
+category so native review can show recovery instructions instead of a generic
+destination failure. No automatic sign-in or authentication retry is triggered.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

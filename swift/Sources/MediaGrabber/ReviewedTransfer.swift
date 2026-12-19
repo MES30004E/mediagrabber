@@ -26,10 +26,12 @@ enum ReviewedTransfer {
         let result: BatchResult
         let selectedCount: Int
         let cancelled: Bool
+        var needsAuthentication = false
 
         var message: String {
             let state = cancelled ? "Batch stopped" : "Batch interrupted"
-            return "\(state): \(result.summary); \(selectedCount - result.accountedFor) not completed. Files were kept; see History."
+            let recovery = needsAuthentication ? " Enable a signed-in browser and analyse again." : ""
+            return "\(state): \(result.summary); \(selectedCount - result.accountedFor) not completed. Files were kept; see History.\(recovery)"
         }
     }
     private enum Submission: Sendable {
@@ -82,7 +84,8 @@ enum ReviewedTransfer {
             } catch {
                 try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted)
                 throw BatchInterrupted(result: result, selectedCount: rows.count,
-                    cancelled: Task.isCancelled || error is CancellationError || (error as? BackendError) == .cancelled)
+                    cancelled: Task.isCancelled || error is CancellationError || (error as? BackendError) == .cancelled,
+                    needsAuthentication: (error as? BackendError) == .authenticationRequired)
             }
             do { try await journal.updateBatchReceipt(receipt, result: result) }
             catch {

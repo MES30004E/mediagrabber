@@ -204,7 +204,8 @@ def test_explicit_private_failure_is_safe_and_never_drops_auth(service, monkeypa
     assert worker.wait_idle(5)
     assert len(FixtureYDL.calls) == 1
     assert events(messages, 'auth.failed')
-    assert events(messages, 'analysis.failed')
+    terminal, = events(messages, 'analysis.failed')
+    assert terminal['payload']['error']['category'] == 'auth'
     assert 'private-value' not in json.dumps(messages) and '/private/cookies.txt' not in json.dumps(messages)
 
 
@@ -302,6 +303,25 @@ def test_incomplete_download_is_never_reported_completed(service, tmp_path, monk
         'source_ids': [events(messages, 'analysis.item')[0]['source_id']], 'options': {'download_dir': str(tmp_path)}})
     assert worker.wait_idle(5)
     assert events(messages, 'download.failed') and not events(messages, 'download.completed')
+
+
+def test_download_auth_failure_is_preserved_in_terminal_error(service, tmp_path, monkeypatch):
+    worker, messages = service
+    analysis = send(worker, 'analysis.start', {'inputs': ['search']})
+    assert worker.wait_idle(5)
+
+    def denied(job, *_):
+        job.status = JobStatus.FAILED
+        job.error = 'Authentication required: private playlist cookie=fixture-secret'
+        return job
+
+    monkeypatch.setattr('morgan_media_downloader.backend.service.download_job', denied)
+    send(worker, 'jobs.enqueue', {'analysis_request_id': analysis,
+        'source_ids': [events(messages, 'analysis.item')[0]['source_id']], 'options': {'download_dir': str(tmp_path)}})
+    assert worker.wait_idle(5)
+    terminal, = events(messages, 'download.failed')
+    assert terminal['payload']['error']['category'] == 'auth'
+    assert 'fixture-secret' not in json.dumps(messages)
 
 
 def test_job_cancellation_uses_stable_id_and_waits_for_worker(service, tmp_path):

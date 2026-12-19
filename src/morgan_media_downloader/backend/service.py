@@ -243,10 +243,13 @@ class BackendService:
                     self._event(op, EventType.ANALYSIS_FAILED, {'error': error_payload(
                         'analysis.capacity', 'extraction', 'analysis', 'The analysis exceeds the session item limit.')})
                 else:
-                    if requires_authentication(exc):
+                    auth_failed = requires_authentication(exc)
+                    if auth_failed:
                         self._event(op, EventType.AUTH_FAILED, {'error': error_payload('auth.failed', 'auth', 'analysis', 'Authentication was not accepted.')})
                     self._event(op, EventType.ANALYSIS_FAILED,
-                                {'error': error_payload('analysis.failed', 'extraction', 'analysis', 'Analysis failed. Check authentication, connection and provider settings.')})
+                                {'error': error_payload('auth.failed', 'auth', 'analysis', 'Authentication was not accepted.')
+                                 if auth_failed else error_payload('analysis.failed', 'extraction', 'analysis',
+                                     'Analysis failed. Check authentication, connection and provider settings.')})
                 op.finished = True
 
     def _enqueue(self, command):
@@ -310,9 +313,13 @@ class BackendService:
                 if op.stop.is_set():
                     self._event(op, EventType.JOB_CANCELLED, {'retained_files': True})
                 elif result.status not in (JobStatus.COMPLETED, JobStatus.COMPLETED_WARNINGS):
-                    if requires_authentication(result.error):
+                    auth_failed = requires_authentication(result.error)
+                    if auth_failed:
                         self._event(op, EventType.AUTH_FAILED, {'error': error_payload('auth.failed', 'auth', 'download', 'Authentication was not accepted.')})
-                    self._event(op, EventType.DOWNLOAD_FAILED, {'error': error_payload('download.failed', 'transfer', 'download', 'Download failed. Check the source and settings.')})
+                    self._event(op, EventType.DOWNLOAD_FAILED,
+                                {'error': error_payload('auth.failed', 'auth', 'download', 'Authentication was not accepted.')
+                                 if auth_failed else error_payload('download.failed', 'transfer', 'download',
+                                     'Download failed. Check the source and settings.')})
                 else:
                     if archive is not None:
                         self._publish_native_archive(op, result, archive[0])
