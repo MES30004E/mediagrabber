@@ -269,10 +269,12 @@ struct LocalPlaybackWorkspace: View {
                       allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
-                let added = library.add(urls)
-                if added.count == 1, let url = added.first {
+                guard let imported = library.addReporting(urls) else { return }
+                if urls.count == 1, let url = imported.accepted.first {
                     marked = url
                     open(url)
+                } else if !urls.isEmpty {
+                    status = "Library import: \(imported.added) added, \(imported.alreadyListed) already listed, \(imported.unsupported) not added."
                 }
             case .failure:
                 status = "The selected media couldn’t be imported."

@@ -75,6 +75,13 @@ final class LibraryStore: ObservableObject {
     private var writable = true
     private let file: LibraryFile?
 
+    struct ImportResult: Equatable {
+        let accepted: [URL]
+        let added: Int
+        let alreadyListed: Int
+        let unsupported: Int
+    }
+
     init(file: LibraryFile?, previewFixture: URL? = nil) {
         self.file = file
         guard let file else {
@@ -89,21 +96,28 @@ final class LibraryStore: ObservableObject {
     }
 
     func add(_ urls: [URL]) -> [URL] {
-        guard writable, !urls.isEmpty else { return [] }
+        addReporting(urls)?.accepted ?? []
+    }
+
+    func addReporting(_ urls: [URL]) -> ImportResult? {
+        guard writable else { return nil }
+        if urls.isEmpty { return ImportResult(accepted: [], added: 0, alreadyListed: 0, unsupported: 0) }
         do {
-            let accepted = try update { next in
+            let result = try update { next in
                 let count = next.entries.count
                 let accepted = next.add(urls)
-                return (accepted, next.entries.count != count)
+                let added = next.entries.count - count
+                return (ImportResult(accepted: accepted, added: added, alreadyListed: accepted.count - added,
+                                     unsupported: urls.count - accepted.count), added != 0)
             }
             message = nil
-            return accepted
+            return result
         } catch LibraryFile.InvalidCatalog.busy {
             message = "The Library is being saved by another MediaGrabber instance. Try again."
-            return []
+            return nil
         } catch {
             message = "The Library couldn’t save these files. The previous list is unchanged."
-            return []
+            return nil
         }
     }
 

@@ -3,6 +3,19 @@ import XCTest
 @testable import MediaGrabber
 
 final class LibraryStoreTests: XCTestCase {
+    func testBatchImportCountsOnlyNewReferencesAndPreservesTheSavedOrder() throws {
+        let file = try fixture()
+        let store = LibraryStore(file: file)
+        let first = URL(fileURLWithPath: "/unmounted-fixture/first.wav")
+        let alias = URL(fileURLWithPath: "/unmounted-fixture/folder/../first.wav")
+        let second = URL(fileURLWithPath: "/unmounted-fixture/second.mp4")
+        let invalid = try XCTUnwrap(URL(string: "https://example.test/not-local.mp4"))
+        XCTAssertEqual(store.add([first]), [first])
+        let result = try XCTUnwrap(store.addReporting([alias, second, second, invalid]))
+        XCTAssertEqual(result, .init(accepted: [first, second, second], added: 1, alreadyListed: 2, unsupported: 1))
+        XCTAssertEqual(try file.load().entries.map(\.id), [first, second])
+    }
+
     @MainActor
     func testConvertedCopyCanBeAddedOnceWithoutChangingTheFile() throws {
         let file = try fixture()

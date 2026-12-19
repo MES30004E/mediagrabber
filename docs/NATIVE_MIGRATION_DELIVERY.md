@@ -940,6 +940,8 @@ preserves selections hidden by the current search, and Library lookup of the
 selected row no longer scans the filtered catalog on each redraw. Synthetic
 5,000-row regressions cover ordering, selection and cancellation; this does not
 establish real-world playback, playlist extraction or long-running memory limits.
+Manual Library batch import reports new references, already listed references,
+and rejected selections without starting playback or scanning for missing files.
 Download shows how many selected items are outside the search, offers a
 one-click way to keep only visible selections, and includes the hidden count
 in batch confirmation before any eligible item starts.
