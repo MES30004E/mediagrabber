@@ -59,6 +59,10 @@ REQUIRED_CONVERSION_CHECKS = {
     "NATIVE_CONVERSION Library reference verified",
 }
 REQUIRED_DOWNLOAD_CHECK = "NATIVE_DOWNLOAD loopback media verified through packaged worker and History"
+CONVERT_AVAILABILITY = {
+    False: "NATIVE_CONVERT workspace unavailable",
+    True: "NATIVE_CONVERT workspace available",
+}
 
 DOWNLOAD_FIXTURE_PATH = "/synthetic-download.mp4"
 
@@ -121,6 +125,9 @@ def verify_runtime(stdout: str, *, media_tools: bool, expected_revision: str | N
             raise ValueError(f"Expected exactly one runtime result: {marker}")
     if not media_tools and REQUIRED_DOWNLOAD_CHECK in lines:
         raise ValueError("Analysis-only smoke reported a packaged download")
+    reported = [line for line in lines if line.startswith("NATIVE_CONVERT ")]
+    if reported != [CONVERT_AVAILABILITY[media_tools]]:
+        raise ValueError("The launched native app did not report the expected Convert workspace availability")
     if expected_revision is not None:
         revisions = [line for line in lines if line.startswith("NATIVE_BUILD ")]
         if revisions != [f"NATIVE_BUILD {expected_revision}"]:
@@ -169,8 +176,11 @@ def main(executable: str, *, media_tools: bool = False) -> None:
         result = subprocess.run([executable, "--native-window-smoke"], env=env, timeout=110 if media_tools else 60,
                                 stdout=subprocess.PIPE, text=True)
     # Retain only the app's known diagnostic strata, never arbitrary stdout.
+    safe_results = REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS | {
+        REQUIRED_DOWNLOAD_CHECK, *CONVERT_AVAILABILITY.values(),
+    }
     for line in result.stdout.splitlines():
-        if line in REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS | {REQUIRED_DOWNLOAD_CHECK} or line.startswith(
+        if line in safe_results or line.startswith(
             ("NATIVE_WINDOW ", "NATIVE_LAYOUT ", "NATIVE_APPEARANCE ")
         ) or line in {"NATIVE_PACKAGING none", "NATIVE_PACKAGING embedded-worker"} or (
             expected_revision is not None and line == f"NATIVE_BUILD {expected_revision}"

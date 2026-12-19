@@ -130,26 +130,25 @@ private struct MainWorkspace: View {
     private enum Destination: Hashable { case download, library, history, convert }
 
     private var conversionWorker: WorkerConfiguration? {
+        let packaging = Bundle.main.object(forInfoDictionaryKey: "MediaGrabberMediaPackaging") as? String
         #if DEBUG
-        if let worker = NativeWindowSmoke.conversionWorker() { return worker }
+        if let state = NativeWindowSmoke.fixtureDirectory() {
+            let worker = BundledWorker.configuration(
+                auxiliaryDirectory: Bundle.main.executableURL?.deletingLastPathComponent(), state: state)
+            return BundledWorker.conversionConfiguration(worker, packaging: packaging)
+        }
         #endif
-        return service?.configuration
-    }
-
-    private var showsConversion: Bool {
-        #if DEBUG
-        if NativeWindowSmoke.conversionFixture() != nil { return true }
-        #endif
-        return allowsTransfers
+        return BundledWorker.conversionConfiguration(service?.configuration, packaging: packaging)
     }
 
     var body: some View {
+        let conversionWorker = self.conversionWorker
         NavigationView {
             List(selection: $destination) {
                 Label("Download", systemImage: "arrow.down.circle").tag(Destination.download)
                 Label("Library", systemImage: "play.rectangle").tag(Destination.library)
                 Label("History", systemImage: "clock").tag(Destination.history)
-                if showsConversion {
+                if conversionWorker != nil {
                     Label("Convert", systemImage: "arrow.triangle.2.circlepath").tag(Destination.convert)
                 }
             }
@@ -165,7 +164,7 @@ private struct MainWorkspace: View {
                     .accessibilityHidden(destination != .download)
                 if destination == .library {
                     LocalPlaybackWorkspace(library: library,
-                        prepareConversion: showsConversion && conversionWorker?.arguments.isEmpty == true
+                        prepareConversion: conversionWorker != nil
                             ? { input in
                                 conversionInput = input
                                 destination = .convert
@@ -175,7 +174,7 @@ private struct MainWorkspace: View {
                 if destination == .history {
                     TransferHistoryWorkspace(journal: journal, library: library)
                 }
-                if showsConversion {
+                if let conversionWorker {
                     ConversionWorkspace(worker: conversionWorker, library: library, requestedSource: $conversionInput,
                                         isVisible: destination == .convert)
                         .opacity(destination == .convert ? 1 : 0)
@@ -188,7 +187,8 @@ private struct MainWorkspace: View {
         }
         #if DEBUG
         .task {
-            await NativeWindowSmoke.runIfRequested(journal: journal, library: library) { screen, playback in
+            await NativeWindowSmoke.runIfRequested(journal: journal, library: library,
+                                                   conversionWorker: conversionWorker) { screen, playback in
                 previewPlayback = playback
                 switch screen {
                 case .download: destination = .download

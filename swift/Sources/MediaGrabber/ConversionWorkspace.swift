@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import MorganBackendClient
 
 struct ConversionWorkspace: View {
-    let worker: WorkerConfiguration?
+    let worker: WorkerConfiguration
     @ObservedObject var library: LibraryStore
     @Binding var requestedSource: URL?
     let isVisible: Bool
@@ -48,6 +48,11 @@ struct ConversionWorkspace: View {
         }
         .onChange(of: requestedSource) { _ in acceptRequestedSource() }
         .onChange(of: converting) { if !$0 { acceptRequestedSource() } }
+        #if DEBUG
+        .task(id: isVisible) { @MainActor in
+            if isVisible { NativeWindowSmoke.recordConversionWorkspace() }
+        }
+        #endif
         .onDisappear { stop() }
         .fileImporter(isPresented: $choosingSource, allowedContentTypes: LocalMediaCatalog.videoPickerTypes) { result in
             if case .success(let url) = result { prepareSource(url) }
@@ -94,9 +99,6 @@ struct ConversionWorkspace: View {
                     .font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
                     .accessibilityLabel("Output filename: \(NativeLocalConversion.outputName(for: source))")
             }
-            if worker?.arguments.isEmpty != true {
-                Text("Conversion requires a bundled media worker.").foregroundColor(.secondary)
-            }
         }
     }
 
@@ -119,7 +121,7 @@ struct ConversionWorkspace: View {
                 }
             } else {
                 Button("Convert to MP4", action: convert)
-                    .disabled(!isVisible || source == nil || destination == nil || worker?.arguments.isEmpty != true)
+                    .disabled(!isVisible || source == nil || destination == nil)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("convert-start")
             }
@@ -174,7 +176,7 @@ struct ConversionWorkspace: View {
     }
 
     private func convert() {
-        guard isVisible, !converting, let worker, worker.arguments.isEmpty, let source, let destination else { return }
+        guard isVisible, !converting, let source, let destination else { return }
         converting = true
         stopping = false
         percent = nil

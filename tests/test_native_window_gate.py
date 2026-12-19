@@ -165,7 +165,9 @@ def test_native_gate_requires_distinct_captures_at_all_requested_sizes(tmp_path,
                             path.write_bytes(b"not an image")
                             continue
                     path.write_bytes(fixture_png(width, height, marker))
-        return check_native_window.subprocess.CompletedProcess(args, 0, "\n".join(check_native_window.REQUIRED_NATIVE_CHECKS))
+        return check_native_window.subprocess.CompletedProcess(
+            args, 0, "\n".join([*check_native_window.REQUIRED_NATIVE_CHECKS, "NATIVE_CONVERT workspace unavailable"]),
+        )
 
     monkeypatch.setattr(check_native_window.subprocess, "run", launch)
     if problem is None:
@@ -180,8 +182,8 @@ def test_media_capture_gate_also_requires_every_runtime_check_exactly_once():
     conversion = "\n".join(check_native_window.REQUIRED_CONVERSION_CHECKS)
     download = check_native_window.REQUIRED_DOWNLOAD_CHECK
     converted = plain + "\n" + conversion
-    check_native_window.verify_runtime(plain, media_tools=False)
-    check_native_window.verify_runtime(converted + "\n" + download, media_tools=True)
+    check_native_window.verify_runtime(plain + "\nNATIVE_CONVERT workspace unavailable", media_tools=False)
+    check_native_window.verify_runtime(converted + "\n" + download + "\nNATIVE_CONVERT workspace available", media_tools=True)
     with pytest.raises(ValueError, match="runtime result: NATIVE_CONVERSION"):
         check_native_window.verify_runtime(plain, media_tools=True)
     with pytest.raises(ValueError, match="exactly one runtime result: NATIVE_CONVERSION"):
@@ -196,7 +198,7 @@ def test_media_capture_gate_also_requires_every_runtime_check_exactly_once():
 
 @pytest.mark.parametrize("reported", ["", "0" * 40, "1" * 40, "1" * 40 + "\nNATIVE_BUILD " + "0" * 40])
 def test_hosted_gate_requires_exactly_one_matching_running_app_revision(reported):
-    plain = "\n".join(check_native_window.REQUIRED_NATIVE_CHECKS)
+    plain = "\n".join([*check_native_window.REQUIRED_NATIVE_CHECKS, "NATIVE_CONVERT workspace unavailable"])
     log = plain + "\nNATIVE_PACKAGING none" + ("\nNATIVE_BUILD " + reported if reported else "")
     if reported == "1" * 40:
         check_native_window.verify_runtime(log, media_tools=False, expected_revision="1" * 40)
@@ -207,7 +209,23 @@ def test_hosted_gate_requires_exactly_one_matching_running_app_revision(reported
 
 def test_hosted_gate_rejects_mismatched_or_missing_preview_packaging():
     revision = "1" * 40
-    log = "\n".join(check_native_window.REQUIRED_NATIVE_CHECKS) + f"\nNATIVE_BUILD {revision}"
+    log = "\n".join([*check_native_window.REQUIRED_NATIVE_CHECKS, "NATIVE_CONVERT workspace unavailable",
+                    f"NATIVE_BUILD {revision}"])
     for marker in ["", "\nNATIVE_PACKAGING embedded-worker", "\nNATIVE_PACKAGING none\nNATIVE_PACKAGING none"]:
         with pytest.raises(ValueError, match="expected preview packaging"):
             check_native_window.verify_runtime(log + marker, media_tools=False, expected_revision=revision)
+
+
+@pytest.mark.parametrize("media_tools", [False, True])
+def test_hosted_gate_requires_correct_conversion_availability_without_download_opt_in(media_tools):
+    markers = set(check_native_window.REQUIRED_NATIVE_CHECKS)
+    if media_tools:
+        markers |= check_native_window.REQUIRED_CONVERSION_CHECKS | {check_native_window.REQUIRED_DOWNLOAD_CHECK}
+    markers -= {"NATIVE_CONVERT workspace available", "NATIVE_CONVERT workspace unavailable"}
+    base = "\n".join(markers)
+    expected = "NATIVE_CONVERT workspace available" if media_tools else "NATIVE_CONVERT workspace unavailable"
+    wrong = "NATIVE_CONVERT workspace unavailable" if media_tools else "NATIVE_CONVERT workspace available"
+    check_native_window.verify_runtime(f"{base}\n{expected}", media_tools=media_tools)
+    for contradictory in ("", wrong, f"{expected}\n{wrong}", f"{expected}\n{expected}"):
+        with pytest.raises(ValueError, match="expected Convert workspace availability"):
+            check_native_window.verify_runtime(f"{base}\n{contradictory}", media_tools=media_tools)

@@ -2,6 +2,14 @@ import Foundation
 import MorganBackendClient
 
 enum BundledWorker {
+    /// Local conversion has no download or authentication authority. Do not
+    /// expose controls on source or analysis-only previews that lack media tools.
+    static func conversionConfiguration(_ worker: WorkerConfiguration?, packaging: String?) -> WorkerConfiguration? {
+        guard let worker, worker.arguments.isEmpty,
+              packaging == "embedded-worker" || packaging == "adjacent-tools" else { return nil }
+        return worker
+    }
+
     static func configuration(auxiliaryDirectory: URL?, state: URL, sharedArchive: URL? = nil) -> WorkerConfiguration? {
         guard let auxiliaryDirectory, state.isFileURL, state.path.hasPrefix("/") else { return nil }
         let executable = auxiliaryDirectory.appendingPathComponent("MediaGrabberWorker")

@@ -49,6 +49,20 @@ final class BundledWorkerTests: XCTestCase {
             .contains("Downloads are enabled"))
     }
 
+    func testLocalConversionRequiresNativeWorkerAndMediaEnabledBundle() {
+        let executable = URL(fileURLWithPath: "/fixture/MediaGrabberWorker")
+        let bundled = WorkerConfiguration(executable: executable, arguments: [])
+        let sourceMode = WorkerConfiguration(executable: executable, arguments: ["-m", "worker"])
+        XCTAssertNil(BundledWorker.conversionConfiguration(nil, packaging: "embedded-worker"))
+        XCTAssertNil(BundledWorker.conversionConfiguration(sourceMode, packaging: "embedded-worker"))
+        for mode in [nil, "none", "unrecognized"] as [String?] {
+            XCTAssertNil(BundledWorker.conversionConfiguration(bundled, packaging: mode))
+        }
+        for mode in ["embedded-worker", "adjacent-tools"] {
+            XCTAssertEqual(BundledWorker.conversionConfiguration(bundled, packaging: mode)?.executable, executable)
+        }
+    }
+
     func testOnlyDirectExecutableInAuxiliaryDirectoryIsSelected() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

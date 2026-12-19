@@ -14,12 +14,17 @@ enum NativeWindowSmoke {
     private static var expectsTracks = false
     private static var libraryPlayerReady = false
     private static var downloadPageReady = false
+    private static var conversionWorkspaceReady = false
     static let downloadFixtureCount = 240
 
     static func recordDownloadPage(visibleCount: Int, totalCount: Int) {
         guard fixtureDirectory() != nil, visibleCount == PreviewRow.pageSize,
               totalCount == downloadFixtureCount else { return }
         downloadPageReady = true
+    }
+
+    static func recordConversionWorkspace() {
+        if fixtureDirectory() != nil { conversionWorkspaceReady = true }
     }
 
     static func recordLibraryPlayer(tracks: PlaybackTracks, item: AVPlayerItem, url: URL) -> Bool {
@@ -77,14 +82,9 @@ enum NativeWindowSmoke {
         return url
     }
 
-    static func conversionWorker() -> WorkerConfiguration? {
-        guard conversionFixture() != nil, let state = fixtureDirectory() else { return nil }
-        return BundledWorker.configuration(auxiliaryDirectory: Bundle.main.executableURL?.deletingLastPathComponent(),
-                                           state: state)
-    }
-
     static func runIfRequested(
-        journal: TransferJournal?, library: LibraryStore, show: @MainActor (Screen, URL?) -> Void
+        journal: TransferJournal?, library: LibraryStore, conversionWorker: WorkerConfiguration?,
+        show: @MainActor (Screen, URL?) -> Void
     ) async {
         guard !started, CommandLine.arguments == [CommandLine.arguments[0], "--native-window-smoke"],
               let output = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_OUTPUT"],
@@ -98,7 +98,8 @@ enum NativeWindowSmoke {
             }
             let packaging = conversionFixture() == nil ? "none" : "embedded-worker"
             guard Bundle.main.object(forInfoDictionaryKey: "MediaGrabberBuildPurpose") as? String == "development-preview",
-                  Bundle.main.object(forInfoDictionaryKey: "MediaGrabberMediaPackaging") as? String == packaging else {
+                  Bundle.main.object(forInfoDictionaryKey: "MediaGrabberMediaPackaging") as? String == packaging,
+                  (conversionWorker != nil) == (packaging == "embedded-worker") else {
                 throw Failure.worker
             }
             print("NATIVE_PACKAGING \(packaging)")
@@ -129,7 +130,7 @@ enum NativeWindowSmoke {
             var screens: [Screen] = [.download, .library, .history]
             var libraryPlayback = fixture
             if let source = conversionFixture() {
-                guard let worker = conversionWorker() else { throw Failure.worker }
+                guard let worker = conversionWorker else { throw Failure.worker }
                 try await verifyLoopbackDownload(state: state, worker: worker, journal: journal, library: library)
                 do {
                     let original = try Data(contentsOf: source)
@@ -177,6 +178,8 @@ enum NativeWindowSmoke {
                 }
             }
             guard downloadPageReady else { throw Failure.geometry }
+            guard conversionWorkspaceReady == (conversionWorker != nil) else { throw Failure.conversion }
+            print("NATIVE_CONVERT workspace \(conversionWorkspaceReady ? "available" : "unavailable")")
             print("NATIVE_DOWNLOAD populated preview rendered a bounded results page")
             print("NATIVE_LIBRARY embedded playback workspace verified")
             fflush(stdout)

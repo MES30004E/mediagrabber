@@ -853,6 +853,12 @@ Convert settings scroll independently, keeping Convert, Stop, and the
 output actions visible when the window is short or Advanced Options is open.
 Convert and Stop Conversion support the standard Return and Escape shortcuts
 only while Convert is visible. Switching workspaces doesn’t cancel conversion.
+Convert is available on normal launch when the bundle declares embedded or
+adjacent media tools and resolves its native worker. It does not require the
+experimental download opt-in. Analysis-only and source previews do not offer
+the workspace. Hosted smoke uses this same capability check with isolated
+state and requires a mounted Convert workspace only in the media-enabled
+bundle; this does not enable normal-launch network transfers.
 Download also separates the scrolling form from its action bar. Analyse,
 Cancel/Stop, and the destination action don't scroll away; the preview
 table retains a bounded viewport for large result sets.
