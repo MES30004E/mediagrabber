@@ -3,6 +3,24 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testStartingNewBatchPreservesAbandonedReceiptAsPreviousWithoutReplay() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var old: TransferJournal? = TransferJournal(directory: root)
+        let oldID = try await old!.beginBatchReceipt(selectedCount: 3, result: .init(held: 1))
+        old = nil
+        let current = TransferJournal(directory: root)
+        let newID = try await current.beginBatchReceipt(selectedCount: 2)
+        let latest = try await current.latestBatchReceipt()
+        let previous = try await current.previousBatchReceipt(excluding: latest?.id)
+        XCTAssertEqual(latest?.id, newID)
+        XCTAssertEqual(latest?.state, .running)
+        XCTAssertEqual(previous?.id, oldID)
+        XCTAssertEqual(previous?.state, .interrupted)
+        XCTAssertEqual(previous?.interruption, .appClosed)
+        XCTAssertEqual(previous?.result.held, 1)
+    }
+
     func testHistoryShowsUnavailableStorageSeparatelyFromMissingFiles() {
         XCTAssertEqual(TransferHistoryWorkspace.statusLabel(for: .unavailable), "Storage unavailable")
         XCTAssertEqual(TransferHistoryWorkspace.statusLabel(for: .missing), "Completed — file missing")

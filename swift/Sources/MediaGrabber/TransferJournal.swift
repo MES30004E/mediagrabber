@@ -99,6 +99,7 @@ actor TransferJournal {
     }
 
     private var latestBatchURL: URL { directory.appendingPathComponent("LatestBatchReceipt-v1.json") }
+    private var priorBatchURL: URL { directory.appendingPathComponent("PreviousBatchReceipt-v1.json") }
 
     func beginBatchReceipt(selectedCount: Int, result: ReviewedTransfer.BatchResult = .init()) throws -> UUID {
         try Task.checkCancellation()
@@ -110,6 +111,15 @@ actor TransferJournal {
         guard receipt.valid else { throw Failure.invalidRecord }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
+        // Preserve the previous outcome before replacing the latest receipt.
+        // The receipt lease serializes this with another batch starting.
+        if var previous = try readBatchReceipt(at: latestBatchURL) {
+            if previous.state == .running {
+                previous.state = .interrupted
+                previous.interruption = .appClosed
+            }
+            try JSONEncoder().encode(previous).write(to: priorBatchURL, options: .atomic)
+        }
         try JSONEncoder().encode(receipt).write(to: latestBatchURL, options: .atomic)
         batchReceipts[receipt.id] = receipt
         batchReceiptLease = lease
@@ -136,11 +146,7 @@ actor TransferJournal {
     }
 
     func latestBatchReceipt() throws -> BatchReceipt? {
-        let data: Data
-        do { data = try boundedRecord(at: latestBatchURL) }
-        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return nil }
-        var receipt = try JSONDecoder().decode(BatchReceipt.self, from: data)
-        guard receipt.valid else { throw Failure.invalidRecord }
+        guard var receipt = try readBatchReceipt(at: latestBatchURL) else { return nil }
         if receipt.state == .running && batchReceipts[receipt.id] == nil,
            let lease = try claimLease(id: Self.receiptLeaseID, identity: nil, create: false) {
             defer { withExtendedLifetime(lease) {} }
@@ -151,6 +157,20 @@ actor TransferJournal {
                 receipt.interruption = .appClosed
             }
         }
+        return receipt
+    }
+
+    func previousBatchReceipt(excluding id: UUID?) throws -> BatchReceipt? {
+        guard let receipt = try readBatchReceipt(at: priorBatchURL), receipt.id != id else { return nil }
+        return receipt
+    }
+
+    private func readBatchReceipt(at url: URL) throws -> BatchReceipt? {
+        let data: Data
+        do { data = try boundedRecord(at: url) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return nil }
+        let receipt = try JSONDecoder().decode(BatchReceipt.self, from: data)
+        guard receipt.valid else { throw Failure.invalidRecord }
         return receipt
     }
 

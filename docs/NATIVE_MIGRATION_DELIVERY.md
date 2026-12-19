@@ -836,7 +836,8 @@ embedded player rather than an idle Library. The media-enabled run also
 requires the audio and subtitle groups to reach that workspace.
 This does not replace
 manual interaction or qualify the converter for release.
-History keeps a small atomic receipt of the latest batch's counts. If its
+History keeps small atomic receipts for the latest and previous batch counts,
+so starting another batch does not immediately erase an interruption. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers
 and never retries anything automatically. It can distinguish a manual stop,
