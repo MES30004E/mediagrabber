@@ -754,6 +754,11 @@ destination failure. No automatic sign-in or authentication retry is triggered.
 The hosted signed-app window smoke also seeds a disposable legacy SQLite
 download and checks that native History reads it as unverified before capturing
 the window. It does not access personal History or an authenticated browser.
+
+Library playback shows the duration returned by AVFoundation for the active
+item and clears it when the player changes, closes or fails. A missing file
+can be checked again after reconnecting its drive without changing the saved
+reference or entering the relink flow.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

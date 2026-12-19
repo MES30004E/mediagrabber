@@ -3,6 +3,13 @@ import XCTest
 @testable import MediaGrabber
 
 final class LocalPlaybackTests: XCTestCase {
+    func testDurationLabelUsesOnlyFiniteMediaDuration() {
+        XCTAssertNil(LocalPlayback.durationLabel(.nan))
+        XCTAssertNil(LocalPlayback.durationLabel(.infinity))
+        XCTAssertNil(LocalPlayback.durationLabel(-1))
+        XCTAssertEqual(LocalPlayback.durationLabel(61.9), "1:01")
+        XCTAssertEqual(LocalPlayback.durationLabel(3661), "1:01:01")
+    }
     func testUnmountPathMatchDoesNotConfuseSiblingVolumes() {
         let volume = URL(fileURLWithPath: "/Volumes/Media", isDirectory: true)
         XCTAssertTrue(LocalPlayback.contains(URL(fileURLWithPath: "/Volumes/Media/folder/song.wav"), on: volume))

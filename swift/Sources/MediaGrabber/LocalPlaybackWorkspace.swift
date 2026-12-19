@@ -29,6 +29,16 @@ enum LocalPlayback {
         return !root.isEmpty && target.count > root.count && target.starts(with: root)
     }
 
+    static func durationLabel(_ seconds: Double) -> String? {
+        guard seconds.isFinite, seconds > 0, seconds < 1_000_000_000 else { return nil }
+        let duration = Int(seconds.rounded(.down))
+        let hours = duration / 3600
+        let minutes = duration / 60 % 60
+        let remainder = duration % 60
+        if hours > 0 { return String(format: "%d:%02d:%02d", hours, minutes, remainder) }
+        return String(format: "%d:%02d", minutes, remainder)
+    }
+
     static func asset(at url: URL) async throws -> AVURLAsset {
         // A saved URL may cache resource attributes. Check the current path
         // while retaining the original URL for the security-scoped asset.
@@ -96,6 +106,7 @@ struct LocalPlaybackWorkspace: View {
     @State private var showingImporter = false
     @State private var scopedURL: URL?
     @State private var tracks: PlaybackTracks?
+    @State private var mediaDuration: String?
     @State private var choosingReplacement = false
     @State private var confirmingReplacement = false
     @State private var replacement: Replacement?
@@ -175,7 +186,14 @@ struct LocalPlaybackWorkspace: View {
                 }
             }
             if let selected {
-                Text(selected.lastPathComponent).font(.headline).lineLimit(2)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(selected.lastPathComponent).font(.headline).lineLimit(2)
+                    Spacer()
+                    if let mediaDuration {
+                        Text(mediaDuration).monospacedDigit().foregroundColor(.secondary)
+                            .accessibilityLabel("Duration \(mediaDuration)")
+                    }
+                }
             }
             if work != nil {
                 ProgressView("Checking media…")
@@ -185,8 +203,11 @@ struct LocalPlaybackWorkspace: View {
             }
             if failed, let selected {
                 if unavailable {
-                    Button("Locate File…") { choosingReplacement = true }
-                        .disabled(work != nil)
+                    HStack {
+                        Button("Check Again") { open(selected) }
+                        Button("Locate File…") { choosingReplacement = true }
+                    }
+                    .disabled(work != nil)
                 } else {
                     Button("Open in Default Player…") { NSWorkspace.shared.open(selected) }
                 }
@@ -269,6 +290,10 @@ struct LocalPlaybackWorkspace: View {
                 }
                 let discovered = await PlaybackTracks.load(for: asset)
                 if !Task.isCancelled && player.currentItem === item { tracks = discovered }
+                let duration = try? await asset.load(.duration)
+                if !Task.isCancelled && player.currentItem === item {
+                    mediaDuration = duration.flatMap { LocalPlayback.durationLabel($0.seconds) }
+                }
             } catch {
                 if Task.isCancelled { return }
                 showFailure(unavailable: LocalPlayback.isUnavailable(error))
@@ -316,6 +341,7 @@ struct LocalPlaybackWorkspace: View {
         player.replaceCurrentItem(with: nil)
         hasPlayerItem = false
         tracks = nil
+        mediaDuration = nil
         scopedURL?.stopAccessingSecurityScopedResource()
         scopedURL = nil
         failed = true
@@ -331,6 +357,7 @@ struct LocalPlaybackWorkspace: View {
         player.pause()
         player.replaceCurrentItem(with: nil)
         tracks = nil
+        mediaDuration = nil
         scopedURL?.stopAccessingSecurityScopedResource()
         scopedURL = nil
         hasPlayerItem = false
