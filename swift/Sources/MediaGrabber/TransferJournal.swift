@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import MediaGrabberPOSIX
 
 /// Process-owned recovery records, separate from the fallback DB. They describe
 /// observed outcomes, never authorize replay or deletion.
@@ -248,7 +249,7 @@ actor TransferJournal {
         // Encode the key so case-insensitive filesystems don't conflate
         // distinct case-sensitive platform IDs.
         let name = identity.map { $0.utf8.map { String(format: "%02x", $0) }.joined() } ?? id.uuidString
-        let fd = openat(folderFD, name, O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (create ? O_CREAT : 0), 0o600)
+        let fd = mg_openat(folderFD, name, O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (create ? O_CREAT : 0), 0o600)
         guard fd >= 0 else { throw Failure.leaseUnavailable }
         let lease = Lease(fd)
         var info = stat()

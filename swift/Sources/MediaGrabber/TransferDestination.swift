@@ -2,6 +2,7 @@ import CryptoKit
 import Darwin
 import Dispatch
 import Foundation
+import MediaGrabberPOSIX
 
 /// A new child of an explicitly chosen existing directory. Reservation never
 /// creates missing parents, reuses an existing child, or grants cleanup rights.
@@ -199,7 +200,7 @@ struct TransferDestination: Sendable {
         guard fstatat(directoryFD, name, &before, AT_SYMLINK_NOFOLLOW) == 0,
               before.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
               before.st_dev == device, before.st_size > 0, before.st_size <= remaining else { return nil }
-        let fd = openat(directoryFD, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        let fd = mg_openat(directoryFD, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0)
         guard fd >= 0 else { return nil }
         defer { _ = close(fd) }
         var opened = stat()

@@ -10,7 +10,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "MorganBackendClient"),
-        .executableTarget(name: "MediaGrabber", dependencies: ["MorganBackendClient"]),
+        .target(name: "MediaGrabberPOSIX"),
+        .executableTarget(name: "MediaGrabber", dependencies: ["MorganBackendClient", "MediaGrabberPOSIX"]),
         .testTarget(name: "MediaGrabberTests", dependencies: ["MediaGrabber"]),
         .testTarget(name: "MorganBackendClientTests", dependencies: ["MorganBackendClient"],
                     resources: [.copy("Fixtures")])
