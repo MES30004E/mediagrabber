@@ -175,15 +175,15 @@ jobs:
           set -euo pipefail
           swift build --package-path swift
           executable="$(swift build --package-path swift --show-bin-path)/MediaGrabber"
-          bundle="$(python scripts/stage_native_preview.py "$executable" resources/AppIcon.icns "$RUNNER_TEMP" --media-stage "$MORGAN_MEDIA_STAGE")"
+          bundle="$(python scripts/stage_native_preview.py "$executable" resources/AppIcon.icns "$RUNNER_TEMP" --media-stage "$MORGAN_MEDIA_STAGE" --media-in-worker)"
           worker_stage=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-worker.XXXXXX")
           python -m PyInstaller --noconfirm --clean --onefile --console --name MediaGrabberWorker \
             --paths src --collect-all yt_dlp --distpath "$worker_stage/dist" \
+            --add-binary "$MORGAN_MEDIA_STAGE/bin/ffmpeg:bin" \
+            --add-binary "$MORGAN_MEDIA_STAGE/bin/ffprobe:bin" \
             --workpath "$worker_stage/work" --specpath "$worker_stage" backend_worker_launcher.py
           install -m 755 "$worker_stage/dist/MediaGrabberWorker" "$bundle/Contents/MacOS/MediaGrabberWorker"
-          for tool in MediaGrabberWorker ffmpeg ffprobe; do
-            codesign --force --sign - "$bundle/Contents/MacOS/$tool"
-          done
+          codesign --verify --strict "$bundle/Contents/MacOS/MediaGrabberWorker"
           codesign --force --sign - "$bundle"
           codesign --verify --deep --strict "$bundle"
           export MEDIAGRABBER_SMOKE_OUTPUT MEDIAGRABBER_SMOKE_STATE

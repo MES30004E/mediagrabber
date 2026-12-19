@@ -29,10 +29,15 @@ def test_stage_embeds_only_verified_media_binary_pair_with_notices(tmp_path):
     assert {p.name for p in (app / "Contents" / "MacOS").iterdir()} == {"MediaGrabber", "ffmpeg", "ffprobe"}
     assert (app / "Contents" / "MacOS" / "ffmpeg").stat().st_mode & stat.S_IXUSR
     assert (app / "Contents" / "Resources" / "licenses" / "media" / "notice.txt").read_text() == "fixture notice"
+    embedded = stage(executable, icon, tmp_path, media_stage=media, media_in_worker=True)
+    embedded_contents = embedded / "Contents"
+    assert {p.name for p in (embedded_contents / "MacOS").iterdir()} == {"MediaGrabber"}
+    assert (embedded_contents / "Resources" / "media-build.json").is_file()
+    assert plistlib.loads((embedded_contents / "Info.plist").read_bytes())["LSMinimumSystemVersion"] == "15.0"
     (media / "bin" / "ffprobe").write_bytes(b"replacement")
     with pytest.raises(ValueError, match="does not match"):
         stage(executable, icon, tmp_path, media_stage=media)
-    assert len(list(tmp_path.glob("native-preview-*"))) == 1
+    assert len(list(tmp_path.glob("native-preview-*"))) == 2
 
 
 def test_stage_preserves_original_icon_and_never_overwrites_an_existing_bundle(tmp_path):

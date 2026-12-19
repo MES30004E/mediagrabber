@@ -29,7 +29,8 @@ def checked_media_tools(stage: Path) -> list[Path]:
     return tools
 
 
-def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path | None = None) -> Path:
+def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path | None = None,
+          media_in_worker: bool = False) -> Path:
     if not executable.is_file() or executable.is_symlink():
         raise ValueError("Expected a built MediaGrabber executable")
     if not icon.is_file() or icon.is_symlink():
@@ -54,7 +55,7 @@ def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path 
     shutil.copyfile(icon, resources / "AppIcon.icns")
     if media_stage is not None:
         # The frozen worker already searches its executable's directory.
-        for source in tools:
+        for source in ([] if media_in_worker else tools):
             target = binaries / source.name
             shutil.copyfile(source, target)
             target.chmod(0o755)
@@ -71,7 +72,7 @@ def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path 
             "CFBundlePackageType": "APPL",
             "CFBundleVersion": "1",
             "CFBundleShortVersionString": "0.1.0",
-            "LSMinimumSystemVersion": "12.0",
+            "LSMinimumSystemVersion": "15.0" if media_stage is not None else "12.0",
             "NSHighResolutionCapable": True,
         }, handle)
     return app
@@ -83,5 +84,7 @@ if __name__ == "__main__":
     parser.add_argument("icon", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--media-stage", type=Path)
+    parser.add_argument("--media-in-worker", action="store_true")
     args = parser.parse_args()
-    print(stage(args.executable, args.icon, args.destination, media_stage=args.media_stage))
+    print(stage(args.executable, args.icon, args.destination, media_stage=args.media_stage,
+                media_in_worker=args.media_in_worker))

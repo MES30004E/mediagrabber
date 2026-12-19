@@ -18,8 +18,7 @@ def fake_png(width, height, marker):
 def test_media_probe_requires_worker_to_resolve_both_bundled_tools(tmp_path, monkeypatch):
     bundle = tmp_path / "MacOS"
     bundle.mkdir()
-    for name in ("MediaGrabberWorker", "ffmpeg", "ffprobe"):
-        (bundle / name).touch()
+    (bundle / "MediaGrabberWorker").touch()
     calls = []
 
     def run(command, **kwargs):
@@ -28,12 +27,13 @@ def test_media_probe_requires_worker_to_resolve_both_bundled_tools(tmp_path, mon
         if command[0].endswith("MediaGrabberWorker"):
             assert command[1:] == ["--check-bundled-media-tools"]
             assert kwargs["env"]["MEDIAGRABBER_BUNDLE_PROBE"] == "1"
-            return SimpleNamespace(stdout='{"ffmpeg":true,"ffprobe":true}')
-        return SimpleNamespace(stdout="aac\n")
+            assert kwargs["env"]["MEDIAGRABBER_BUNDLE_MEDIA_SAMPLE"] == "1"
+            return SimpleNamespace(stdout='{"ffmpeg":true,"ffprobe":true,"aac":true}')
+        pytest.fail("Only the frozen worker should run the media tools")
 
     monkeypatch.setattr(check_native_window.subprocess, "run", run)
     check_native_window.verify_media_tools(bundle, tmp_path)
-    assert calls == ["MediaGrabberWorker", "ffmpeg", "ffprobe"]
+    assert calls == ["MediaGrabberWorker"]
 
 
 def test_smoke_refuses_symlink_or_nonempty_state_without_changing_it(tmp_path):

@@ -3,20 +3,42 @@ import json
 import os
 from pathlib import Path
 import sys
+import subprocess
 
 from morgan_media_downloader.backend.worker import main
-from morgan_media_downloader.paths import find_binary
+from morgan_media_downloader.paths import bundle_root, find_binary
 
 
 def report_media_tools() -> int:
-    """Local packaging probe, no tool execution or private path output."""
+    """Offline packaging probe; do not print any filesystem paths."""
     host = Path(sys.executable).resolve().parent
+    packaged = bundle_root() / "bin"
     result = {}
+    tools = {}
     for name in ("ffmpeg", "ffprobe"):
         found = find_binary(name)
-        result[name] = bool(found and Path(found) == host / name and not Path(found).is_symlink())
+        result[name] = bool(found and Path(found).parent in {host, packaged} and not Path(found).is_symlink())
+        if result[name]: tools[name] = found
+    if os.environ.get("MEDIAGRABBER_BUNDLE_MEDIA_SAMPLE") == "1":
+        result["aac"] = bool(all(result.values()) and _verify_aac(tools))
     print(json.dumps(result, sort_keys=True))
     return 0 if all(result.values()) else 1
+
+
+def _verify_aac(tools: dict[str, str]) -> bool:
+    source = Path("Synthetic Library Fixture.wav")
+    output = Path("Synthetic media probe.m4a")
+    if not source.is_file() or source.is_symlink() or output.exists() or output.is_symlink():
+        return False
+    try:
+        subprocess.run([tools["ffmpeg"], "-nostdin", "-v", "error", "-n", "-i", str(source), "-c:a", "aac", str(output)],
+                       capture_output=True, check=True, timeout=30)
+        probe = subprocess.run([tools["ffprobe"], "-v", "error", "-select_streams", "a:0", "-show_entries",
+                                "stream=codec_name", "-of", "csv=p=0", str(output)],
+                               capture_output=True, text=True, check=True, timeout=15)
+        return probe.stdout.strip() == "aac"
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 if __name__ == "__main__":

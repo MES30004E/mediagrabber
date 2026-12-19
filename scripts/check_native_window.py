@@ -73,29 +73,15 @@ def prepare_library_fixture(state: Path) -> None:
 
 
 def verify_media_tools(binaries: Path, state: Path) -> None:
-    tools = [binaries / name for name in ("ffmpeg", "ffprobe")]
-    if any(path.is_symlink() or not path.is_file() for path in tools):
-        raise ValueError("Expected direct media tools inside the native bundle")
-    output = state / "Synthetic media probe.m4a"
-    if output.exists() or output.is_symlink():
-        raise ValueError("Expected a fresh media probe path")
     env = {"PATH": "/usr/bin:/bin", "HOME": str(state)}
     worker = binaries / "MediaGrabberWorker"
     if worker.is_symlink() or not worker.is_file():
         raise ValueError("Expected a direct worker inside the native bundle")
     report = subprocess.run([str(worker), "--check-bundled-media-tools"], cwd=state,
-                            env=dict(env, MEDIAGRABBER_BUNDLE_PROBE="1"),
-                            check=True, timeout=30, capture_output=True, text=True)
-    if json.loads(report.stdout) != {"ffmpeg": True, "ffprobe": True}:
-        raise ValueError("The frozen worker did not resolve both adjacent media tools")
-    subprocess.run([str(tools[0]), "-nostdin", "-v", "error", "-n", "-i",
-                    str(state / "Synthetic Library Fixture.wav"), "-c:a", "aac", str(output)],
-                   cwd=state, env=env, check=True, timeout=30)
-    result = subprocess.run([str(tools[1]), "-v", "error", "-select_streams", "a:0", "-show_entries",
-                             "stream=codec_name", "-of", "csv=p=0", str(output)],
-                            cwd=state, env=env, check=True, timeout=15, capture_output=True, text=True)
-    if result.stdout.strip() != "aac":
-        raise ValueError("Native bundled media tools did not produce the expected AAC stream")
+                            env=dict(env, MEDIAGRABBER_BUNDLE_PROBE="1", MEDIAGRABBER_BUNDLE_MEDIA_SAMPLE="1"),
+                            check=True, timeout=60, capture_output=True, text=True)
+    if json.loads(report.stdout) != {"ffmpeg": True, "ffprobe": True, "aac": True}:
+        raise ValueError("The frozen worker did not qualify its bundled media tools")
     print("NATIVE_MEDIA bundled ffmpeg AAC encode and ffprobe verification passed")
 
 
