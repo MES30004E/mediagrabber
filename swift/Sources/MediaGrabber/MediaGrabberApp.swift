@@ -331,10 +331,14 @@ private struct PreviewWorkspace: View {
                             Text("Enter a host and port only, without a URL or credentials.").foregroundColor(.secondary)
                         }
                     }
-                    if connection.mode == .system {
-                        Text("Uses the current system connection. MediaGrabber does not start or verify your VPN.")
-                            .foregroundColor(.secondary)
+                    if connection.mode == .externalTor {
+                        TextField("Local Tor SOCKS port", text: $connection.torPort)
+                            .accessibilityLabel("Local Tor SOCKS port")
+                        if connection.configuration == nil {
+                            Text("Enter a local SOCKS port from 1 to 65535.").foregroundColor(.secondary)
+                        }
                     }
+                    Text(connection.explanation).foregroundColor(.secondary)
                 }
                 .disabled(work != nil)
                 DisclosureGroup("Authentication", isExpanded: $showingAuthentication) {
@@ -360,6 +364,10 @@ private struct PreviewWorkspace: View {
                     }
                     if authentication.importedFile != nil {
                         Text("Use only an export from your own authorized session. The worker reads it without changing it.")
+                            .foregroundColor(.secondary)
+                    }
+                    if connection.usesProxy && (authentication.allowBrowserSession || authentication.importedFile != nil) {
+                        Text("Signing in can identify you to the site even when you use a proxy.")
                             .foregroundColor(.secondary)
                     }
                 }

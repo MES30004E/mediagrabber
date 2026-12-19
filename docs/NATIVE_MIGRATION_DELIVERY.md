@@ -832,6 +832,10 @@ distinguishes tool presence from actual codec or online access.
 The Download workspace explicitly labels analysis-only builds, and the
 readiness panel distinguishes missing FFmpeg from missing FFprobe without
 enabling downloads for a preview-only configuration.
+Native Download can select an existing local Tor listener explicitly.
+The Python route uses SOCKS hostname resolution. The UI never starts Tor,
+rotates circuits, or switches a failed proxy to Direct, and warns that
+using a signed-in account can identify the user despite proxy routing.
 The hosted gate independently requires each expected runtime result once,
 as well as the capture matrix. The capture checker decodes the full PNG,
 rejects blank views, and compares rendered pixels rather than PNG metadata.

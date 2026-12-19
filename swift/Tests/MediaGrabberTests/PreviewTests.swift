@@ -77,6 +77,11 @@ final class PreviewTests: XCTestCase {
         let socks = try XCTUnwrap(NativeConnection(mode: .socks, host: "127.0.0.1", port: "1080").configuration)
         XCTAssertEqual(socks.mode, "Custom SOCKS5 Proxy")
         XCTAssertEqual(socks.port, 1080)
+        let tor = try XCTUnwrap(NativeConnection(mode: .externalTor, host: "example.test", port: "8080").configuration)
+        XCTAssertEqual(tor.mode, "External Tor")
+        XCTAssertEqual(tor.host, "127.0.0.1")
+        XCTAssertEqual(tor.port, 9150)
+        XCTAssertNil(NativeConnection(mode: .externalTor, torPort: "0").configuration)
     }
     func testReviewedBatchDeduplicatesAndCompletesTwoSequentialWorkerRequests() async throws {
         try await checkReviewedBatch()
