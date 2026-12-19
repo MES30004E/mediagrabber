@@ -176,40 +176,44 @@ enum NativeWindowSmoke {
     private static func verifyLoopbackDownload(state: URL, worker: WorkerConfiguration, journal: TransferJournal,
                                                library: LibraryStore) async throws {
         guard let rawPort = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_DOWNLOAD_PORT"],
-              let port = UInt16(rawPort), port > 0, String(port) == rawPort else { throw Failure.download }
+              let port = UInt16(rawPort), port > 0, String(port) == rawPort else { throw Failure.downloadAnalysis }
         let input = "http://127.0.0.1:\(port)/synthetic-download.mp4"
         let original = state.appendingPathComponent("Synthetic Conversion Result/Converted.mp4")
         let bytes = try Data(contentsOf: original)
         let service = PreviewService(configuration: worker).using(.init(mode: "Direct"))
+        let completed: DownloadCompleted
         do {
-            let completed = try await service.withReviewedPreview([input]) { preview, owner in
+            completed = try await service.withReviewedPreview([input], inactivityNanoseconds: 15_000_000_000) { preview, owner in
                 guard preview.state.stage == .ready, preview.state.tableRows.count == 1,
-                      let id = preview.state.selected.first else { throw Failure.download }
-                return try await ReviewedTransfer.one(selection: preview.state, sourceID: id, preview: preview, owner: owner,
-                    parent: state, journal: journal, timeoutNanoseconds: 15_000_000_000)
+                      let id = preview.state.selected.first else { throw Failure.downloadAnalysis }
+                do {
+                    return try await ReviewedTransfer.one(selection: preview.state, sourceID: id, preview: preview, owner: owner,
+                        parent: state, journal: journal, timeoutNanoseconds: 15_000_000_000)
+                } catch { throw Failure.downloadTransfer }
             }
-            guard completed.finalFiles.count == 1, let path = completed.finalFiles.first,
-                  try Data(contentsOf: original) == bytes else { throw Failure.download }
-            let records = try await journal.recover()
-            guard let record = records.first(where: { $0.files == [path] }), record.state == .completed else {
-                throw Failure.download
-            }
+        } catch let failure as Failure { throw failure }
+        catch { throw Failure.downloadAnalysis }
+        guard completed.finalFiles.count == 1, let path = completed.finalFiles.first,
+              try Data(contentsOf: original) == bytes else { throw Failure.downloadTransfer }
+        let downloaded = URL(fileURLWithPath: path)
+        do {
             // yt-dlp can remux the file to add metadata. Verify actual decode
             // and duration rather than requiring identical container bytes.
-            let downloaded = URL(fileURLWithPath: path)
             let asset = try await LocalPlayback.asset(at: downloaded)
             let duration = try await asset.load(.duration).seconds
             let expectedDuration = try await AVURLAsset(url: original).load(.duration).seconds
             guard duration.isFinite, expectedDuration.isFinite,
-                  abs(duration - expectedDuration) < 0.15 else { throw Failure.download }
+                  abs(duration - expectedDuration) < 0.15 else { throw Failure.downloadPlayback }
             try await LocalPlayback.verifyMutedPlayback(asset, seekTarget: 0.2)
-            guard record.mediaIdentity == nil,
+        } catch { throw Failure.downloadPlayback }
+        do {
+            let records = try await journal.recover()
+            guard let record = records.first(where: { $0.files == [path] }), record.state == .completed,
+                  record.mediaIdentity == nil,
                   try await HistoryLibraryImport.run(record.id, journal: journal, library: library) == .added([downloaded]),
-                  library.catalog.entries.contains(where: { $0.url == downloaded }) else { throw Failure.download }
-            print("NATIVE_DOWNLOAD loopback media verified through packaged worker and History")
-        } catch {
-            throw Failure.download
-        }
+                  library.catalog.entries.contains(where: { $0.url == downloaded }) else { throw Failure.downloadHistory }
+        } catch { throw Failure.downloadHistory }
+        print("NATIVE_DOWNLOAD loopback media verified through packaged worker and History")
     }
 
     private static func verifyTrackSelection(_ asset: AVAsset) async throws {
@@ -324,6 +328,9 @@ enum NativeWindowSmoke {
         throw Failure.window
     }
 
-    private enum Failure: String, Error { case window, geometry, appearance, image, worker, library, history, conversion, download }
+    private enum Failure: String, Error {
+        case window, geometry, appearance, image, worker, library, history, conversion
+        case downloadAnalysis, downloadTransfer, downloadPlayback, downloadHistory
+    }
 }
 #endif

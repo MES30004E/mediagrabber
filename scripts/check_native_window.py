@@ -93,8 +93,16 @@ def serve_download_fixture(source: Path):
         def do_GET(self):
             self.send_fixture(body=True)
 
-    with HTTPServer(("127.0.0.1", 0), FixtureHandler) as server:
-        thread = Thread(target=server.serve_forever, daemon=True)
+    # Bound connection I/O so fixture teardown won't wait indefinitely for
+    # a client that connects without completing its request.
+    class BoundedFixtureServer(HTTPServer):
+        def get_request(self):
+            client, address = super().get_request()
+            client.settimeout(3)
+            return client, address
+
+    with BoundedFixtureServer(("127.0.0.1", 0), FixtureHandler) as server:
+        thread = Thread(target=lambda: server.serve_forever(poll_interval=0.1), daemon=True)
         thread.start()
         try:
             yield str(server.server_port)
