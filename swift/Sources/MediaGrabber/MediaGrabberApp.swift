@@ -187,7 +187,7 @@ private struct PreviewWorkspace: View {
     @State private var stopControl: TransferStop?
     @State private var stopPending = false
     @State private var runningBatch = false
-    @State private var batchReview: ArchiveBatchReview?
+    @State private var batchReview: ReviewedTransfer.ConfirmedBatch?
     @State private var batchReviewStatus: String?
     @State private var batchReviewTask: Task<Void, Never>?
     @FocusState private var inputFocused: Bool
@@ -197,8 +197,8 @@ private struct PreviewWorkspace: View {
         let name: String
         let parent: URL
         var force = false
-        var batch: Set<UUID>? = nil
-        var selection: Set<UUID> { batch ?? [source] }
+        var batch: ReviewedTransfer.ConfirmedBatch? = nil
+        var selection: Set<UUID> { batch.map { Set($0.sources) } ?? [source] }
     }
 
     var body: some View {
@@ -297,11 +297,11 @@ private struct PreviewWorkspace: View {
                             Button("Check Selected Downloads") { checkSelectedDownloads() }
                                 .disabled(transferring || batchReviewTask != nil)
                             if let batchReviewStatus { Text(batchReviewStatus).foregroundColor(.secondary) }
-                            if let batchReview { Text(batchReview.summary).foregroundColor(.secondary) }
+                            if let batchReview { Text(batchReview.review.summary).foregroundColor(.secondary) }
                         }
                         Button("Choose Download Folder…") { pickingFolder = true }
                             .disabled(preview.selected.isEmpty || transferring || batchReviewTask != nil ||
-                                      (preview.selected.count > 1 && batchReview == nil) ||
+                                      (preview.selected.count > 1 && (batchReview?.review.readyCount ?? 0) == 0) ||
                                       (isFiltered && preview.selected.isDisjoint(with: visibleIDs)))
                         if let candidate = forceCandidate, preview.selected == [candidate.source],
                            !isFiltered || visibleIDs.contains(candidate.source) {
@@ -330,8 +330,9 @@ private struct PreviewWorkspace: View {
                       previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !selected.isDisjoint(with: filteredIDs),
                       let item = preview.item(withID: id) else { return }
                 if selected.count > 1 {
-                    guard batchReview != nil else { return }
-                    proposed = TransferIntent(source: id, name: "\(selected.count) selected items", parent: parent, batch: selected)
+                    guard let batchReview, batchReview.review.readyCount > 0,
+                          Set(batchReview.sources) == selected else { return }
+                    proposed = TransferIntent(source: id, name: "\(selected.count) selected items", parent: parent, batch: batchReview)
                 } else {
                     proposed = TransferIntent(source: id, name: item.title, parent: parent)
                 }
@@ -351,8 +352,8 @@ private struct PreviewWorkspace: View {
             }
             Button("Cancel", role: .cancel) { proposed = nil }
         } message: { intent in
-            if intent.batch != nil, let batchReview {
-                Text("\(batchReview.summary)\nEligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
+            if let batch = intent.batch {
+                Text("\(batch.review.summary)\nEligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
             } else {
                 Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path).")
             }
@@ -425,11 +426,11 @@ private struct PreviewWorkspace: View {
                             forceCandidate = nil
                             let scoped = intent.parent.startAccessingSecurityScopedResource()
                             defer { if scoped { intent.parent.stopAccessingSecurityScopedResource() } }
-                            if intent.batch != nil {
+                            if let batch = intent.batch {
                                 review?.finish()
                                 review = nil
                                 let result = try await ReviewedTransfer.batch(selection: preview, preview: value,
-                                    owner: owner, parent: intent.parent, journal: journal,
+                                    owner: owner, parent: intent.parent, journal: journal, confirmed: batch,
                                     itemStarted: { index, count, stop in
                                         stopControl = stop
                                         transferProgress = nil
@@ -528,14 +529,15 @@ private struct PreviewWorkspace: View {
         guard let journal, preview.selected.count > 1 else { return }
         clearBatchReview()
         let selected = preview.selected
-        let identities = preview.tableRows.filter { selected.contains($0.id) }.map { $0.item.mediaIdentity }
-        let request = preview.completedRequestID
+        let rows = preview.tableRows.filter { selected.contains($0.id) }
+        let identities = rows.map { $0.item.mediaIdentity }
+        guard let request = preview.completedRequestID else { return }
         batchReviewStatus = "Checking the selected downloads…"
         batchReviewTask = Task { @MainActor in
             do {
                 let checked = try await journal.reviewBatch(identities)
                 guard !Task.isCancelled, preview.completedRequestID == request, preview.selected == selected else { return }
-                batchReview = checked
+                batchReview = .init(request: request, sources: rows.map(\.id), review: checked)
                 batchReviewStatus = "Archive review only. No downloads were started."
             } catch {
                 guard !Task.isCancelled else { return }

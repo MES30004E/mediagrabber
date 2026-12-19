@@ -5,6 +5,11 @@ import MorganBackendClient
 /// This does not grant durable queue admission or overwrite permission.
 enum ReviewedTransfer {
     struct Held: Error { let reason: TransferJournal.Admission }
+    struct ConfirmedBatch: Sendable {
+        let request: UUID
+        let sources: [UUID]
+        let review: ArchiveBatchReview
+    }
     struct BatchResult: Equatable, Sendable {
         var completed = 0
         var warnings = 0
@@ -36,7 +41,7 @@ enum ReviewedTransfer {
     /// reservation, file checks and cancellation ownership as a single item.
     static func batch(
         selection: PreviewState, preview: ReviewedPreview, owner: BackendClient,
-        parent: URL, journal: TransferJournal,
+        parent: URL, journal: TransferJournal, confirmed: ConfirmedBatch,
         itemStarted: @escaping @MainActor @Sendable (Int, Int, TransferStop) -> Void = { _, _, _ in },
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void = { _ in }
     ) async throws -> BatchResult {
@@ -44,15 +49,19 @@ enum ReviewedTransfer {
         guard preview.state.stage == .ready, selection.completedRequestID == preview.requestID,
               selected.count > 1 else { throw BackendError.malformedFrame }
         let rows = preview.state.tableRows.filter { selected.contains($0.id) }
-        guard rows.count == selected.count else { throw BackendError.malformedFrame }
-        var seen = Set<String>()
+        guard rows.count == selected.count, confirmed.request == preview.requestID,
+              confirmed.sources == rows.map(\.id), confirmed.review.decisions.count == rows.count else {
+            throw BackendError.malformedFrame
+        }
         var result = BatchResult()
         for (index, row) in rows.enumerated() {
             do {
                 try Task.checkCancellation()
-                if let identity = TransferJournal.reviewedMediaIdentity(row.item.mediaIdentity), !seen.insert(identity).inserted {
-                    result.repeated += 1
-                    continue
+                switch confirmed.review.decisions[index] {
+                case .existing: result.existing += 1; continue
+                case .held: result.held += 1; continue
+                case .repeated: result.repeated += 1; continue
+                case .ready: break
                 }
                 let stop = TransferStop(owner: owner)
                 let output = try await transfer(row.item, preview: preview, owner: owner, parent: parent,

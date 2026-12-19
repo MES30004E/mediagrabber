@@ -24,13 +24,15 @@ final class PreviewTests: XCTestCase {
         generated.accept(try item(request, source: UUID(), origin: "https://example.test/second"))
         generated.accept(try completion(request, count: 2))
         let state = generated
+        let review = try ArchiveBatchReview.evaluate([nil, nil], active: []) { _ in .new }
         let journal = TransferJournal(directory: root.appendingPathComponent("journal"))
         let task = Task {
             // Cancel the task itself deterministically, without a timing race
             // or a worker that could write files after the assertion.
             withUnsafeCurrentTask { $0?.cancel() }
             return try await ReviewedTransfer.batch(selection: state, preview: .init(state: state, requestID: request),
-                owner: BackendClient(), parent: root, journal: journal)
+                owner: BackendClient(), parent: root, journal: journal,
+                confirmed: .init(request: request, sources: state.tableRows.map(\.id), review: review))
         }
         do {
             _ = try await task.value
@@ -42,7 +44,11 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
     }
 
-    private func checkReviewedBatch(failSecond: Bool) async throws {
+    func testReviewedBatchDoesNotStartAnItemHeldAtConfirmation() async throws {
+        try await checkReviewedBatch(failSecond: false, holdSecond: true)
+    }
+
+    private func checkReviewedBatch(failSecond: Bool, holdSecond: Bool = false) async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -63,11 +69,16 @@ final class PreviewTests: XCTestCase {
         do {
             let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
                 XCTAssertEqual(preview.state.selected.count, 3)
+                let rows = preview.state.tableRows
+                let review = try ArchiveBatchReview.evaluate(rows.map { $0.item.mediaIdentity }, active: []) {
+                    holdSecond && $0 == "v1:youtube:BBCDEFGHIJK" ? .needsVerification : .new
+                }
                 return try await ReviewedTransfer.batch(selection: preview.state, preview: preview, owner: owner,
-                                                         parent: output, journal: journal)
+                    parent: output, journal: journal,
+                    confirmed: .init(request: preview.requestID, sources: rows.map(\.id), review: review))
             }
             XCTAssertFalse(failSecond)
-            XCTAssertEqual(result, .init(completed: 2, repeated: 1))
+            XCTAssertEqual(result, .init(completed: holdSecond ? 1 : 2, held: holdSecond ? 1 : 0, repeated: 1))
         } catch let failure as ReviewedTransfer.BatchInterrupted {
             XCTAssertTrue(failSecond)
             XCTAssertFalse(failure.cancelled)
@@ -75,10 +86,10 @@ final class PreviewTests: XCTestCase {
             XCTAssertEqual(failure.selectedCount - failure.result.accountedFor, 1)
         }
         let records = try await journal.recover()
-        XCTAssertEqual(records.count, 2)
-        XCTAssertEqual(records.filter { $0.state == .completed && $0.archiveAttempt != nil }.count, failSecond ? 1 : 2)
+        XCTAssertEqual(records.count, holdSecond ? 1 : 2)
+        XCTAssertEqual(records.filter { $0.state == .completed && $0.archiveAttempt != nil }.count, (failSecond || holdSecond) ? 1 : 2)
         XCTAssertEqual(records.filter { $0.state == .interrupted }.count, failSecond ? 1 : 0)
-        XCTAssertEqual(Set(records.map(\.directory)).count, 2)
+        XCTAssertEqual(Set(records.map(\.directory)).count, records.count)
     }
 
     func testReviewedItemTransfersThroughSameActualWorker() async throws {

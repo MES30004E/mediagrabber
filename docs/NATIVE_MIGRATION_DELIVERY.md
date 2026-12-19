@@ -720,6 +720,9 @@ Stopped batches keep the counts of completed, skipped and unfinished items and
 leave completed files and interrupted attempts visible in History.
 Stop Batch cancels the owning sequence even between items; single-item Stop
 Transfer still uses the worker's cooperative cancellation path.
+The confirmed plan is bound to the exact preview request and ordered source
+selection. Dispatch cannot promote a held or skipped item from that plan;
+fresh checks can only hold additional items that were eligible at confirmation.
 This is not a restartable or durable queue. Native durable playlist dispatch
 and live storage/scale qualification remain open.
 
