@@ -3,11 +3,11 @@ import UniformTypeIdentifiers
 
 /// References explicitly imported in this window. It never scans the filesystem
 /// and is not the durable download archive or History.
-struct LocalMediaCatalog {
-    enum Kind: String, CaseIterable { case all = "All media", video = "Video", audio = "Audio", other = "Other" }
-    enum Order: String, CaseIterable { case recent = "Recently added", title = "Title" }
+struct LocalMediaCatalog: Sendable {
+    enum Kind: String, CaseIterable, Sendable { case all = "All media", video = "Video", audio = "Audio", other = "Other" }
+    enum Order: String, CaseIterable, Sendable { case recent = "Recently added", title = "Title" }
 
-    struct Entry: Identifiable, Equatable {
+    struct Entry: Identifiable, Equatable, Sendable {
         let url: URL
         let kind: Kind
         var id: URL { url }
@@ -15,6 +15,7 @@ struct LocalMediaCatalog {
     }
 
     private(set) var entries: [Entry] = []
+    private(set) var revision = UUID()
     private var known: [URL: URL] = [:]
     private var byTitle: [Entry] = []
 
@@ -87,6 +88,7 @@ struct LocalMediaCatalog {
     }
 
     private mutating func sortTitles() {
+        revision = UUID()
         byTitle = entries.sorted {
             let comparison = $0.title.localizedStandardCompare($1.title)
             if comparison == .orderedSame { return $0.url.absoluteString < $1.url.absoluteString }
@@ -95,13 +97,49 @@ struct LocalMediaCatalog {
     }
 
     func matching(_ query: String, kind: Kind, order: Order) -> [Entry] {
+        (try? matching(query, kind: kind, order: order, checkCancellation: {})) ?? []
+    }
+
+    struct SearchResult: Sendable {
+        let entries: [Entry]
+        let byID: [URL: Entry]
+    }
+
+    func search(_ query: String, kind: Kind, order: Order) async throws -> SearchResult {
+        let task = Task.detached(priority: .userInitiated) {
+            let entries = try matching(query, kind: kind, order: order) { try Task.checkCancellation() }
+            var byID: [URL: Entry] = [:]
+            byID.reserveCapacity(entries.count)
+            for entry in entries {
+                try Task.checkCancellation()
+                byID[entry.id] = entry
+            }
+            return SearchResult(entries: entries, byID: byID)
+        }
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            let result = try await task.value
+            try Task.checkCancellation()
+            return result
+        } onCancel: { task.cancel() }
+    }
+
+    private func matching(_ query: String, kind: Kind, order: Order, checkCancellation: () throws -> Void) throws -> [Entry] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches: (Entry) -> Bool = {
             (kind == .all || $0.kind == kind) && (term.isEmpty || $0.title.localizedStandardContains(term))
         }
+        func collect<S: Sequence>(_ source: S) throws -> [Entry] where S.Element == Entry {
+            var result: [Entry] = []
+            for entry in source {
+                try checkCancellation()
+                if matches(entry) { result.append(entry) }
+            }
+            return result
+        }
         switch order {
-        case .recent: return entries.reversed().filter(matches)
-        case .title: return byTitle.filter(matches)
+        case .recent: return try collect(entries.reversed())
+        case .title: return try collect(byTitle)
         }
     }
 }

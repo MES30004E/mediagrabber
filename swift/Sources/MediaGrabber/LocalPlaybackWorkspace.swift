@@ -95,6 +95,7 @@ struct LocalPlaybackWorkspace: View {
     @State private var query = ""
     @State private var filter = LocalMediaCatalog.Kind.all
     @State private var order = LocalMediaCatalog.Order.recent
+    @State private var completedSearch: (SearchRequest, LocalMediaCatalog.SearchResult)?
     @State private var marked: URL?
     @State private var player = AVPlayer()
     @State private var selected: URL?
@@ -120,9 +121,18 @@ struct LocalPlaybackWorkspace: View {
         let candidate: URL
     }
 
+    private struct SearchRequest: Equatable {
+        let revision: UUID
+        let query: String
+        let filter: LocalMediaCatalog.Kind
+        let order: LocalMediaCatalog.Order
+    }
+
     var body: some View {
-        let results = library.catalog.matching(query, kind: filter, order: order)
-        let markedEntry = results.first { $0.id == marked }
+        let catalog = library.catalog
+        let request = SearchRequest(revision: catalog.revision, query: query, filter: filter, order: order)
+        let currentSearch = completedSearch.flatMap { $0.0 == request ? $0.1 : nil }
+        let markedEntry = marked.flatMap { currentSearch?.byID[$0] }
         VStack(alignment: .leading, spacing: 12) {
             Text("Library").font(.title2.bold())
             HStack {
@@ -177,15 +187,20 @@ struct LocalPlaybackWorkspace: View {
                         ForEach(LocalMediaCatalog.Order.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                 }
-                if results.isEmpty {
-                    Text("No media matches the current search and filter.")
-                        .foregroundColor(.secondary)
-                } else {
-                    Table(results, selection: $marked) {
-                        TableColumn("Name", value: \.title)
-                        TableColumn("Type") { Text($0.kind.rawValue) }
+                if let currentSearch {
+                    if currentSearch.entries.isEmpty {
+                        Text("No media matches the current search and filter.")
+                            .foregroundColor(.secondary)
+                    } else {
+                        Table(currentSearch.entries, selection: $marked) {
+                            TableColumn("Name", value: \.title)
+                            TableColumn("Type") { Text($0.kind.rawValue) }
+                        }
+                        .frame(minHeight: 110, maxHeight: hasPlayerItem ? 150 : .infinity)
                     }
-                    .frame(minHeight: 110, maxHeight: hasPlayerItem ? 150 : .infinity)
+                } else {
+                    ProgressView("Updating Library…")
+                        .frame(minHeight: 110)
                 }
                 if !hasPlayerItem, let entry = markedEntry {
                     HStack(spacing: 12) {
@@ -235,6 +250,18 @@ struct LocalPlaybackWorkspace: View {
                     .frame(minHeight: 220)
             } else {
                 Spacer()
+            }
+        }
+        .task(id: request) { @MainActor in
+            do {
+                if !request.query.isEmpty {
+                    try await Task.sleep(nanoseconds: 120_000_000)
+                }
+                let result = try await catalog.search(request.query, kind: request.filter, order: request.order)
+                try Task.checkCancellation()
+                completedSearch = (request, result)
+            } catch {
+                // A newer query, catalog update, or navigation canceled this search.
             }
         }
         .padding(16)

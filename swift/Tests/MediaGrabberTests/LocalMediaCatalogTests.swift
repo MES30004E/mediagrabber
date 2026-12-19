@@ -59,4 +59,43 @@ final class LocalMediaCatalogTests: XCTestCase {
         XCTAssertEqual(catalog.matching("", kind: .video, order: .recent).map(\.id), [second, moved])
         XCTAssertEqual(catalog.matching("clip 1", kind: .video, order: .title).map(\.id), [moved])
     }
+
+    func testLargeBackgroundSearchPreservesOrderingAndSelectionIndex() async throws {
+        var catalog = LocalMediaCatalog()
+        let urls = (0..<5_000).map { index in
+            URL(fileURLWithPath: "/fixture/Clip \(index).\(index.isMultiple(of: 2) ? "mkv" : "flac")")
+        }
+        catalog.add(urls)
+        let audio = try await catalog.search(" CLIP ", kind: .audio, order: .title)
+        let expectedAudio = urls.enumerated().filter { !$0.offset.isMultiple(of: 2) }.map { $0.element }
+        XCTAssertEqual(audio.entries.map(\.id), expectedAudio)
+        XCTAssertEqual(audio.byID.count, 2_500)
+        XCTAssertNil(audio.byID[urls[0]])
+        XCTAssertEqual(audio.byID[urls[1]]?.kind, .audio)
+        let recent = try await catalog.search("", kind: .all, order: .recent)
+        XCTAssertEqual(recent.entries.map(\.id), Array(urls.reversed()))
+    }
+
+    func testCancelledSearchDoesNotPublishResultsAndRevisionChangesOnRelink() async throws {
+        var catalog = LocalMediaCatalog()
+        let first = URL(fileURLWithPath: "/fixture/old.mkv")
+        let moved = URL(fileURLWithPath: "/fixture/new.mkv")
+        catalog.add([first])
+        let previous = catalog
+        catalog.add([first])
+        XCTAssertEqual(catalog.revision, previous.revision)
+        XCTAssertTrue(catalog.replaceReference(first, with: moved))
+        XCTAssertNotEqual(catalog.revision, previous.revision)
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await previous.search("old", kind: .video, order: .recent)
+        }
+        do {
+            _ = try await cancelled.value
+            XCTFail("A cancelled search returned results")
+        } catch is CancellationError {}
+        let current = try await catalog.search("new", kind: .video, order: .recent)
+        XCTAssertEqual(current.entries.map(\.id), [moved])
+        XCTAssertNil(current.byID[first])
+    }
 }
