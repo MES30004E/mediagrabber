@@ -110,6 +110,7 @@ def test_native_gate_requires_twelve_distinct_sized_captures(tmp_path, monkeypat
     monkeypatch.setenv("MEDIAGRABBER_SMOKE_STATE", str(state))
     monkeypatch.setenv("MEDIAGRABBER_SMOKE_OUTPUT", str(output))
     monkeypatch.setenv("MEDIAGRABBER_DEV_PYTHON", "/must-not-be-used")
+    monkeypatch.delenv("GITHUB_SHA", raising=False)
 
     def launch(args, *, env, stdout, text, timeout):
         assert args == ["/fixture/MediaGrabber", "--native-window-smoke"]
@@ -161,3 +162,14 @@ def test_media_capture_gate_also_requires_every_runtime_check_exactly_once():
         check_native_window.verify_runtime(plain, media_tools=True)
     with pytest.raises(ValueError, match="exactly one runtime result: NATIVE_CONVERSION"):
         check_native_window.verify_runtime(plain + "\n" + conversion + "\n" + conversion, media_tools=True)
+
+
+@pytest.mark.parametrize("reported", ["", "0" * 40, "1" * 40, "1" * 40 + "\nNATIVE_BUILD " + "0" * 40])
+def test_hosted_gate_requires_exactly_one_matching_running_app_revision(reported):
+    plain = "\n".join(check_native_window.REQUIRED_NATIVE_CHECKS)
+    log = plain + ("\nNATIVE_BUILD " + reported if reported else "")
+    if reported == "1" * 40:
+        check_native_window.verify_runtime(log, media_tools=False, expected_revision="1" * 40)
+    else:
+        with pytest.raises(ValueError, match="expected source revision"):
+            check_native_window.verify_runtime(log, media_tools=False, expected_revision="1" * 40)

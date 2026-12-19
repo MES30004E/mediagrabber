@@ -841,7 +841,8 @@ The Python route uses SOCKS hostname resolution. The UI never starts Tor,
 rotates circuits, or switches a failed proxy to Direct, and warns that
 using a signed-in account can identify the user despite proxy routing.
 The hosted gate independently requires each expected runtime result once,
-as well as the capture matrix. The capture checker decodes the full PNG,
+as well as the capture matrix. It also requires the launched application to
+report the same source revision as the hosted checkout. The capture checker decodes the full PNG,
 rejects blank views, and compares rendered pixels rather than PNG metadata.
 These checks do not replace visual review or qualify playback on their own.
 The Library captures now open a synthetic media item through the same

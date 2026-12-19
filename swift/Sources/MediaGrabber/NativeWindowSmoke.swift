@@ -54,6 +54,11 @@ enum NativeWindowSmoke {
               output.hasPrefix("/") else { return }
         started = true
         do {
+            if let revision = Bundle.main.object(forInfoDictionaryKey: "MediaGrabberSourceRevision") as? String,
+               revision.utf8.count == 40,
+               revision.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) {
+                print("NATIVE_BUILD \(revision)")
+            }
             let window = try await visibleWindow()
             let destination = URL(fileURLWithPath: output, isDirectory: true)
             guard let state = fixtureDirectory() else { throw Failure.worker }

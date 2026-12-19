@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 from contextlib import closing
+import re
 import sqlite3
 from pathlib import Path
 import subprocess
@@ -55,12 +56,16 @@ REQUIRED_CONVERSION_CHECKS = {
 }
 
 
-def verify_runtime(stdout: str, *, media_tools: bool) -> None:
+def verify_runtime(stdout: str, *, media_tools: bool, expected_revision: str | None = None) -> None:
     required = REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS if media_tools else REQUIRED_NATIVE_CHECKS
     lines = stdout.splitlines()
     for marker in sorted(required):
         if lines.count(marker) != 1:
             raise ValueError(f"Expected exactly one runtime result: {marker}")
+    if expected_revision is not None:
+        revisions = [line for line in lines if line.startswith("NATIVE_BUILD ")]
+        if revisions != [f"NATIVE_BUILD {expected_revision}"]:
+            raise ValueError("The launched native app did not report the expected source revision")
 
 
 def verify_captures(output: Path, *, media_tools: bool = False) -> None:
@@ -88,6 +93,9 @@ def main(executable: str, *, media_tools: bool = False) -> None:
         raise ValueError("Expected a fresh absolute capture directory")
     prepare_library_fixture(Path(os.environ["MEDIAGRABBER_SMOKE_STATE"]))
     env = {key: value for key, value in os.environ.items() if not key.startswith("MEDIAGRABBER_DEV_")}
+    expected_revision = env.get("GITHUB_SHA")
+    if expected_revision is not None and re.fullmatch(r"[0-9a-f]{40}", expected_revision) is None:
+        raise ValueError("Expected a full lowercase source revision from hosted CI")
     if media_tools:
         verify_media_tools(Path(executable).parent, Path(env["MEDIAGRABBER_SMOKE_STATE"]))
     result = subprocess.run([executable, "--native-window-smoke"], env=env, timeout=90 if media_tools else 60,
@@ -96,10 +104,10 @@ def main(executable: str, *, media_tools: bool = False) -> None:
     for line in result.stdout.splitlines():
         if line in REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS or line.startswith(
             ("NATIVE_WINDOW ", "NATIVE_LAYOUT ", "NATIVE_APPEARANCE ")
-        ):
+        ) or (expected_revision is not None and line == f"NATIVE_BUILD {expected_revision}"):
             print(line)
     result.check_returncode()
-    verify_runtime(result.stdout, media_tools=media_tools)
+    verify_runtime(result.stdout, media_tools=media_tools, expected_revision=expected_revision)
     verify_captures(output, media_tools=media_tools)
 
 
