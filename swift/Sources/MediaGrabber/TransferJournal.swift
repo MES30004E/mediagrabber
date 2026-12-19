@@ -83,6 +83,9 @@ actor TransferJournal {
     private var owned: [UUID: Record] = [:]
     private var leases: [UUID: [Lease]] = [:]
     private var checkingFiles = false
+    private var batchReceipts: [UUID: BatchReceipt] = [:]
+    private var batchReceiptLease: Lease?
+    private static let receiptLeaseID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 
     private final class Lease {
         let descriptor: Int32
@@ -93,6 +96,58 @@ actor TransferJournal {
     init(directory: URL, sharedArchive: SharedArchiveReader? = nil) {
         self.directory = directory
         self.sharedArchive = sharedArchive
+    }
+
+    private var latestBatchURL: URL { directory.appendingPathComponent("LatestBatchReceipt-v1.json") }
+
+    func beginBatchReceipt(selectedCount: Int, result: ReviewedTransfer.BatchResult = .init()) throws -> UUID {
+        try Task.checkCancellation()
+        // One receipt owner per journal directory. This lock does not
+        // supersede the existing per-item cross-process locks.
+        guard batchReceipts.isEmpty,
+              let lease = try claimLease(id: Self.receiptLeaseID, identity: nil, create: true) else { throw Failure.verifying }
+        let receipt = BatchReceipt(id: UUID(), started: Date(), selectedCount: selectedCount, result: result)
+        guard receipt.valid else { throw Failure.invalidRecord }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        try JSONEncoder().encode(receipt).write(to: latestBatchURL, options: .atomic)
+        batchReceipts[receipt.id] = receipt
+        batchReceiptLease = lease
+        return receipt.id
+    }
+
+    func updateBatchReceipt(_ id: UUID, result: ReviewedTransfer.BatchResult,
+                            state: BatchReceipt.State = .running) throws {
+        guard var receipt = batchReceipts[id] else { throw Failure.invalidTransition }
+        defer {
+            if state != .running {
+                batchReceipts.removeValue(forKey: id)
+                batchReceiptLease = nil
+            }
+        }
+        receipt.result = result
+        receipt.state = state
+        guard receipt.valid, state != .finished || result.accountedFor == receipt.selectedCount else {
+            throw Failure.invalidRecord
+        }
+        try JSONEncoder().encode(receipt).write(to: latestBatchURL, options: .atomic)
+        if state == .running { batchReceipts[id] = receipt }
+    }
+
+    func latestBatchReceipt() throws -> BatchReceipt? {
+        let data: Data
+        do { data = try boundedRecord(at: latestBatchURL) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return nil }
+        var receipt = try JSONDecoder().decode(BatchReceipt.self, from: data)
+        guard receipt.valid else { throw Failure.invalidRecord }
+        if receipt.state == .running && batchReceipts[receipt.id] == nil,
+           let lease = try claimLease(id: Self.receiptLeaseID, identity: nil, create: false) {
+            defer { withExtendedLifetime(lease) {} }
+            receipt = try JSONDecoder().decode(BatchReceipt.self, from: boundedRecord(at: latestBatchURL))
+            guard receipt.valid else { throw Failure.invalidRecord }
+            if receipt.state == .running { receipt.state = .interrupted }
+        }
+        return receipt
     }
 
     static func reviewedMediaIdentity(_ key: String?) -> String? {
@@ -493,7 +548,10 @@ actor TransferJournal {
 
     private func boundedRecord(at path: URL) throws -> Data {
         let fd = open(path.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-        guard fd >= 0 else { throw Failure.invalidRecord }
+        guard fd >= 0 else {
+            if errno == ENOENT { throw CocoaError(.fileReadNoSuchFile) }
+            throw Failure.invalidRecord
+        }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? file.close() }
         var info = stat()

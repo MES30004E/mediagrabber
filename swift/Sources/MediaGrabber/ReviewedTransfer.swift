@@ -10,7 +10,7 @@ enum ReviewedTransfer {
         let sources: [UUID]
         let review: ArchiveBatchReview
     }
-    struct BatchResult: Equatable, Sendable {
+    struct BatchResult: Codable, Equatable, Sendable {
         var completed = 0
         var warnings = 0
         var existing = 0
@@ -54,13 +54,16 @@ enum ReviewedTransfer {
             throw BackendError.malformedFrame
         }
         var result = BatchResult()
+        if Task.isCancelled { throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: true) }
+        result.existing = confirmed.review.existing
+        result.held = confirmed.review.unavailable + confirmed.review.uncertain + confirmed.review.active
+        result.repeated = confirmed.review.repeated
+        let receipt = try await journal.beginBatchReceipt(selectedCount: rows.count, result: result)
         for (index, row) in rows.enumerated() {
             do {
                 try Task.checkCancellation()
                 switch confirmed.review.decisions[index] {
-                case .existing: result.existing += 1; continue
-                case .held: result.held += 1; continue
-                case .repeated: result.repeated += 1; continue
+                case .existing, .held, .repeated: continue
                 case .ready: break
                 }
                 let stop = TransferStop(owner: owner)
@@ -73,10 +76,17 @@ enum ReviewedTransfer {
                 if held.reason == .existing { result.existing += 1 }
                 else { result.held += 1 }
             } catch {
+                try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted)
                 throw BatchInterrupted(result: result, selectedCount: rows.count,
                     cancelled: Task.isCancelled || error is CancellationError || (error as? BackendError) == .cancelled)
             }
+            do { try await journal.updateBatchReceipt(receipt, result: result) }
+            catch {
+                try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted)
+                throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: false)
+            }
         }
+        try await journal.updateBatchReceipt(receipt, result: result, state: .finished)
         return result
     }
 

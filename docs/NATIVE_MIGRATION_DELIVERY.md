@@ -723,8 +723,11 @@ Transfer still uses the worker's cooperative cancellation path.
 The confirmed plan is bound to the exact preview request and ordered source
 selection. Dispatch cannot promote a held or skipped item from that plan;
 fresh checks can only hold additional items that were eligible at confirmation.
-This is not a restartable or durable queue. Native durable playlist dispatch
-and live storage/scale qualification remain open.
+History keeps a small atomic receipt of the latest batch's counts. If its
+process exits before settlement, reopening shows the last saved counts as
+interrupted. The receipt stores no source URLs or reusable worker identifiers
+and never retries anything automatically. This is not a restartable queue;
+native durable playlist dispatch and live storage/scale qualification remain open.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

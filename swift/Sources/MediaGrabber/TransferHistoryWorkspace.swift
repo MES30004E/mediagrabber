@@ -8,6 +8,7 @@ struct TransferHistoryWorkspace: View {
     @State private var sharedEntries: [UUID: SharedArchiveReader.HistoryEntry] = [:]
     @State private var sharedHistoryLimited = false
     @State private var sharedHistoryUnavailable = false
+    @State private var latestBatch: BatchReceipt?
     @State private var unreadableCount = 0
     @State private var query = ""
     @State private var status = Status.loading
@@ -60,6 +61,9 @@ struct TransferHistoryWorkspace: View {
             case .failed:
                 Text("Transfer records couldn’t be read. No records or downloaded files were changed.")
             case .ready:
+                if let latestBatch {
+                    Text("Last batch (\(latestBatch.state.rawValue)): \(latestBatch.summary)").foregroundColor(.secondary)
+                }
                 if sharedHistoryUnavailable {
                     Text("The shared archive couldn’t be read. Native transfer attempts are still shown.")
                         .foregroundColor(.secondary)
@@ -243,6 +247,8 @@ struct TransferHistoryWorkspace: View {
             let snapshot = try await journal?.historySnapshot()
             try Task.checkCancellation()
             let native = snapshot?.records ?? []
+            if let journal { latestBatch = try? await journal.latestBatchReceipt() }
+            else { latestBatch = nil }
             let shared: SharedArchiveReader.RecentHistory
             do {
                 shared = try await journal?.recentSharedHistory() ?? .init()

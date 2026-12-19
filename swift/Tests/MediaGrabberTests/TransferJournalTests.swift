@@ -3,6 +3,28 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testLatestBatchReceiptKeepsCountsAndProjectsAnAbandonedOwnerAsInterrupted() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = root.appendingPathComponent("journal")
+        defer { try? FileManager.default.removeItem(at: root) }
+        var owner: TransferJournal? = TransferJournal(directory: directory)
+        let observer = TransferJournal(directory: directory)
+        let empty = try await observer.latestBatchReceipt()
+        XCTAssertNil(empty)
+        let id = try await owner!.beginBatchReceipt(selectedCount: 3, result: .init(held: 1))
+        try await owner!.updateBatchReceipt(id, result: .init(completed: 1, held: 1))
+        let active = try await observer.latestBatchReceipt()
+        XCTAssertEqual(active?.state, .running)
+        do {
+            _ = try await observer.beginBatchReceipt(selectedCount: 3)
+            XCTFail("A live batch owner must retain its receipt")
+        } catch TransferJournal.Failure.verifying {}
+        owner = nil
+        let recovered = try await observer.latestBatchReceipt()
+        XCTAssertEqual(recovered?.state, .interrupted)
+        XCTAssertEqual(recovered?.result, .init(completed: 1, held: 1))
+        XCTAssertEqual(recovered?.selectedCount, 3)
+    }
     func testReviewedTitleIsBoundedAndNormalizesControlCharacters() {
         XCTAssertEqual(TransferJournal.titleForHistory("  Example\n\ttrack\u{0000} "), "Example track")
         XCTAssertNil(TransferJournal.titleForHistory("\n\t"))
