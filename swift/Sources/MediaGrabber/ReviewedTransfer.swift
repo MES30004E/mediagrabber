@@ -5,6 +5,10 @@ import MorganBackendClient
 /// This does not grant durable queue admission or overwrite permission.
 enum ReviewedTransfer {
     struct Held: Error { let reason: TransferJournal.Admission }
+    private enum Submission: Sendable {
+        case accepted(JobIdentity)
+        case completed(DownloadCompleted, job: UUID, attempt: UUID)
+    }
 
     static func one(
         selection: PreviewState, sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
@@ -36,11 +40,11 @@ enum ReviewedTransfer {
                                     destination: destination,
                                     stop: stop, timeoutNanoseconds: timeoutNanoseconds, progress: progress)
             await stop?.finish()
-            try destination.validateOutputs(result.finalFiles)
-            let evidence = identity == nil ? nil : destination.captureEvidence(for: result.finalFiles)
-            try destination.validateOutputs(result.finalFiles)
-            try await journal.complete(record, files: result.finalFiles, fileEvidence: evidence)
-            return result
+            try destination.validateOutputs(result.output.finalFiles)
+            let evidence = identity == nil ? nil : destination.captureEvidence(for: result.output.finalFiles)
+            try destination.validateOutputs(result.output.finalFiles)
+            try await journal.complete(record, files: result.output.finalFiles, fileEvidence: evidence, archiveAttempt: result.attempt)
+            return result.output
         } catch {
             await stop?.finish()
             // A timeout, malformed terminal reply, or cancelled Swift task
@@ -63,19 +67,23 @@ enum ReviewedTransfer {
         stop: TransferStop?,
         timeoutNanoseconds: UInt64,
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void
-    ) async throws -> DownloadCompleted {
+    ) async throws -> (output: DownloadCompleted, attempt: UUID) {
         var options = DownloadOptions(downloadDir: destination.directory.path)
         options.destinationDevice = destination.workerDevice
         options.destinationInode = destination.workerInode
         let transferOptions = options
         let request = UUID()
-        return try await withThrowingTaskGroup(of: DownloadCompleted?.self) { group in
+        return try await withThrowingTaskGroup(of: Submission.self) { group in
             group.addTask {
                 let reply = try await owner.send(.enqueue(EnqueuePayload(
                     analysisRequestID: preview.requestID, sourceIDs: [sourceID], options: transferOptions
                 )), requestID: request)
                 if let error = reply.operationError { throw error }
-                return nil
+                guard case .response(let response) = reply.payload,
+                      case .some(.jobs(let accepted)) = response.result,
+                      accepted.jobs.count == 1, let job = accepted.jobs.first,
+                      job.sourceID == sourceID else { throw BackendError.malformedFrame }
+                return .accepted(job)
             }
             group.addTask {
                 var latest: TransferProgressSnapshot?
@@ -92,7 +100,9 @@ enum ReviewedTransfer {
                             lastPublished = now
                             await progress(next)
                         }
-                    case .downloadCompleted(let value): return value
+                    case .downloadCompleted(let value):
+                        guard let job = message.jobID, let attempt = message.attemptID else { throw BackendError.malformedFrame }
+                        return .completed(value, job: job, attempt: attempt)
                     case .jobCancelled: throw BackendError.cancelled
                     case .failure:
                         if message.eventType == .downloadFailed {
@@ -107,13 +117,17 @@ enum ReviewedTransfer {
                 try await Task.sleep(nanoseconds: timeoutNanoseconds)
                 throw BackendError.timeout
             }
-            var acknowledged = false
-            var finished: DownloadCompleted?
+            var acknowledged: JobIdentity?
+            var finished: (DownloadCompleted, UUID, UUID)?
             for try await result in group {
-                if let result { finished = result } else { acknowledged = true }
-                if acknowledged, let finished {
+                switch result {
+                case .accepted(let job): acknowledged = job
+                case .completed(let output, let job, let attempt): finished = (output, job, attempt)
+                }
+                if let acknowledged, let (output, job, attempt) = finished {
+                    guard acknowledged.jobID == job, acknowledged.attemptID == attempt else { throw BackendError.correlationFailure }
                     group.cancelAll()
-                    return finished
+                    return (output, attempt)
                 }
             }
             throw BackendError.malformedFrame

@@ -269,8 +269,17 @@ struct TransferHistoryWorkspace: View {
         let ids = Set(native.map(\.id))
         let outputs = Set(native.filter { $0.state == .completed }.flatMap(\.files))
         var combined = native
+        var archivePositions: [UUID: Int] = [:]
+        for (index, record) in native.enumerated() {
+            if let attempt = record.archiveAttempt { archivePositions[attempt] = index }
+        }
         var sharedEntries: [UUID: SharedArchiveReader.HistoryEntry] = [:]
-        for entry in shared where !ids.contains(entry.id) && !outputs.contains(entry.path) {
+        for entry in shared {
+            if let index = archivePositions[entry.id], native[index].matchesShared(entry) {
+                combined[index].relink = entry.candidate.relink.map { .init(volumeID: $0.volume, file: $0.file) }
+                continue
+            }
+            guard !ids.contains(entry.id) && !outputs.contains(entry.path) else { continue }
             guard sharedEntries[entry.id] == nil else { continue }
             sharedEntries[entry.id] = entry
             let effective = entry.candidate.relink?.path ?? entry.path

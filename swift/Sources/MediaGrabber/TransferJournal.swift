@@ -22,6 +22,12 @@ actor TransferJournal {
         var relink: Relink? = nil
         var usesLease: Bool? = nil
         var reviewedTitle: String? = nil
+        var archiveAttempt: UUID? = nil
+
+        func matchesShared(_ entry: SharedArchiveReader.HistoryEntry) -> Bool {
+            guard archiveAttempt == entry.id, canRelink, let original = entry.candidate.original else { return false }
+            return volumeID == original.volume && fileEvidence?.first == original.file
+        }
 
         var canRelink: Bool {
             state == .completed && files.count == 1 && fileEvidence?.map(\.path) == files
@@ -107,7 +113,18 @@ actor TransferJournal {
         guard !locations.isEmpty || archive != nil else { return .new }
         guard !checkingFiles else { return .verificationBusy }
         let decision = try await runExplicitProbe {
-            let native: Admission = locations.isEmpty ? .new : Self.classify(locations, force: force, volumeAt: volumeAt)
+            // Linked records are classified by the archive, except if the
+            // archive row was never published or lacks matching evidence.
+            var local: [Record] = []
+            do {
+                for record in locations.prefix(4) {
+                    if let archive, let attempt = record.archiveAttempt,
+                       let entry = try archive.historyEntry(attempt), record.matchesShared(entry) { continue }
+                    local.append(record)
+                }
+            } catch { return .needsVerification }
+            let native: Admission = local.isEmpty && locations.count <= 4 ? .new :
+                Self.classify(local, force: force, volumeAt: volumeAt, truncated: locations.count > 4)
             guard let archive else { return native }
             guard !Task.isCancelled else { return .needsVerification }
             // Avoid a second filesystem probe when a local-journal copy is
@@ -142,12 +159,12 @@ actor TransferJournal {
     }
 
     private static func classify(
-        _ locations: [Record], force: Bool, volumeAt: @escaping @Sendable (URL) -> UUID?
+        _ locations: [Record], force: Bool, volumeAt: @escaping @Sendable (URL) -> UUID?, truncated: Bool = false
     ) -> Admission {
         var sawUnavailable = false
         // Cap volume and hash probes per review; this journal is not the
         // indexed batch archive and does not yet admit playlists.
-        var sawUnverified = locations.count > 4
+        var sawUnverified = truncated || locations.count > 4
         for record in locations.prefix(4) {
             if Task.isCancelled { return .needsVerification }
             switch Self.checkFiles(of: record, volumeAt: volumeAt).status {
@@ -178,10 +195,22 @@ actor TransferJournal {
         guard record.canRelink, let original = record.fileEvidence?.first else {
             throw Failure.relinkNotVerified
         }
-        let verified = try await runExplicitProbe {
-            TransferDestination.verifyRelink(selected, expected: original, volumeAt: volumeAt)
+        let archive = sharedArchive
+        let expectedRecord = record
+        let verified = try await runExplicitProbe { () -> (UUID, TransferDestination.FileEvidence)? in
+            if let archive, let attempt = expectedRecord.archiveAttempt,
+               let entry = try archive.historyEntry(attempt), expectedRecord.matchesShared(entry) {
+                // SQLite is authoritative for the shared case. Do not create
+                // a second independently writable relink in the journal.
+                try archive.relink(entry, to: selected, volumeAt: volumeAt)
+                return nil
+            }
+            guard let value = TransferDestination.verifyRelink(selected, expected: original, volumeAt: volumeAt) else {
+                throw Failure.relinkNotVerified
+            }
+            return value
         }
-        guard let (volume, evidence) = verified else { throw Failure.relinkNotVerified }
+        guard let (volume, evidence) = verified else { return }
         guard try readRecord(id) == record else { throw Failure.invalidTransition }
         record.relink = .init(volumeID: volume, file: evidence)
         try JSONEncoder().encode(record).write(to: url(id), options: .atomic)
@@ -230,7 +259,16 @@ actor TransferJournal {
         guard !checkingFiles else { throw Failure.verifying }
         let record = try readRecord(id)
         guard record.state == .completed else { throw Failure.invalidTransition }
-        let checked = try await runExplicitProbe { Self.checkFiles(of: record, volumeAt: volumeAt) }
+        let archive = sharedArchive
+        let checked = try await runExplicitProbe {
+            if let archive, let attempt = record.archiveAttempt,
+               let entry = try archive.historyEntry(attempt), record.matchesShared(entry) {
+                let checked = entry.check(volumeAt: volumeAt)
+                guard try archive.historyEntry(attempt) == entry else { throw Failure.invalidTransition }
+                return checked
+            }
+            return Self.checkFiles(of: record, volumeAt: volumeAt)
+        }
         guard try readRecord(id) == record else { throw Failure.invalidTransition }
         return checked
     }
@@ -346,7 +384,8 @@ actor TransferJournal {
         leases.removeValue(forKey: id)
     }
 
-    func complete(_ id: UUID, files: [String], fileEvidence: [TransferDestination.FileEvidence]?) throws {
+    func complete(_ id: UUID, files: [String], fileEvidence: [TransferDestination.FileEvidence]?,
+                  archiveAttempt: UUID? = nil) throws {
         guard var record = owned[id], record.state == .pending, !files.isEmpty else {
             throw Failure.invalidTransition
         }
@@ -356,6 +395,7 @@ actor TransferJournal {
         record.state = .completed
         record.files = files
         record.fileEvidence = fileEvidence
+        record.archiveAttempt = archiveAttempt
         try JSONEncoder().encode(record).write(to: url(id), options: .atomic)
         owned.removeValue(forKey: id)
         leases.removeValue(forKey: id)

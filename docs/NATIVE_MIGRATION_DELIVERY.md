@@ -699,8 +699,11 @@ Native History also projects completed legacy job metadata from the older
 fallback schema, without querying payloads, URLs or file contents. A projected
 legacy row is explicitly unverified and cannot suppress downloads or grant
 Library import/relink authority. Shared and legacy projections have a combined
-500-row display limit; propagating native-only journal relinks to shared
-counterparts and older-history paging remain open.
+500-row display limit. New native records retain the correlated worker attempt
+ID. When original evidence agrees, native History uses that shared relink for
+display, verification and edits rather than storing a second mutable copy.
+Older native records lack this link and continue using the local journal.
+Older-history paging remains open.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

@@ -144,6 +144,28 @@ final class SharedArchiveReaderTests: XCTestCase {
         XCTAssertEqual(missing, .missing)
         let unrelated = try await journal.admission(for: "v1:youtube:BBCDEFGHIJK", force: false, volumeAt: volumes)
         XCTAssertEqual(unrelated, .new)
+
+        let destination = try TransferDestination.reserve(in: root, volumeAt: { _ in originalVolume })
+        let nativeFile = destination.directory.appendingPathComponent("native.wav")
+        try data.write(to: nativeFile)
+        let nativeID = try await journal.begin(destination: destination, mediaIdentity: key)
+        let nativeEvidence = try XCTUnwrap(destination.captureEvidence(for: [nativeFile.path]))
+        let attemptID = try XCTUnwrap(UUID(uuidString: attempt))
+        try await journal.complete(nativeID, files: [nativeFile.path], fileEvidence: nativeEvidence, archiveAttempt: attemptID)
+        try sql(db, "UPDATE archive_candidates_v1 SET path = \(quote(nativeFile.path)); DELETE FROM archive_relinks_v1;")
+        try FileManager.default.moveItem(at: nativeFile, to: moved)
+        try await journal.relink(nativeID, to: moved, volumeAt: volumes)
+        let native = try await journal.recover()
+        XCTAssertNil(native.first?.relink, "The journal must not create a second location authority")
+        XCTAssertEqual(try archive.historyEntry(attemptID)?.candidate.relink?.path, moved.path)
+        let files = try await journal.checkedCompletedFiles(nativeID, volumeAt: volumes)
+        XCTAssertEqual(files.verifiedURLs, [moved])
+        let shared = try archive.recentHistory().entries
+        let merged = await MainActor.run { TransferHistoryWorkspace.merge(native, with: shared) }
+        XCTAssertEqual(merged.records.map(\.id), [nativeID])
+        XCTAssertEqual(merged.records.first?.outputLabel, moved.lastPathComponent)
+        let linkedAdmission = try await journal.admission(for: key, force: false, volumeAt: volumes)
+        XCTAssertEqual(linkedAdmission, .existing)
     }
 
     func testLegacyMissingDatabaseIsNotCreatedAndCandidatesWithoutEvidenceAreHeld() throws {
