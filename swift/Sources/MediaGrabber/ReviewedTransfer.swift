@@ -6,6 +6,9 @@ import MorganBackendClient
 enum ReviewedTransfer {
     struct Held: Error { let reason: TransferJournal.Admission }
     enum PreparationFailure: Error { case mediaToolsUnavailable }
+    private struct SettledFailure: Error, Sendable {
+        let error: BackendError
+    }
     struct ConfirmedBatch: Sendable {
         let request: UUID
         let sources: [UUID]
@@ -17,10 +20,13 @@ enum ReviewedTransfer {
         var existing = 0
         var held = 0
         var repeated = 0
+        // Preserve decoding of older receipts that only stored the original counts.
+        var failed: Int? = nil
 
-        var accountedFor: Int { completed + existing + held + repeated }
+        var accountedFor: Int { completed + existing + held + repeated + (failed ?? 0) }
         var summary: String {
-            "\(completed) downloaded (\(warnings) with warnings), \(existing) existing, \(held) held, \(repeated) repeated"
+            "\(completed) downloaded (\(warnings) with warnings), \(existing) existing, \(held) held, \(repeated) repeated" +
+            ((failed ?? 0) == 0 ? "" : ", \(failed ?? 0) failed")
         }
     }
     struct BatchInterrupted: Error, Sendable {
@@ -38,6 +44,7 @@ enum ReviewedTransfer {
     private enum Submission: Sendable {
         case accepted(JobIdentity)
         case completed(DownloadCompleted, job: UUID, attempt: UUID)
+        case failed(BackendError, job: UUID, attempt: UUID)
     }
 
     /// A scoped sequence, not a durable queue. Each item uses the same
@@ -76,11 +83,11 @@ enum ReviewedTransfer {
             do {
                 try Task.checkCancellation()
                 let stop = TransferStop(owner: owner)
-                let nextDownload = result.completed + 1
+                let nextDownload = result.completed + (result.failed ?? 0) + 1
                 let currentTotal = eligibleCount
                 let output = try await transfer(row.item, preview: preview, owner: owner, parent: parent,
                     journal: journal, force: false, preferences: overrides[row.id] ?? preferences,
-                    stop: stop, timeoutNanoseconds: 300_000_000_000,
+                    stop: stop, timeoutNanoseconds: 300_000_000_000, continueOnSettledFailure: true,
                     started: { _ in itemStarted(nextDownload, currentTotal, stop) }, progress: progress)
                 result.completed += 1
                 if !output.warnings.isEmpty { result.warnings += 1 }
@@ -88,6 +95,8 @@ enum ReviewedTransfer {
                 eligibleCount -= 1
                 if held.reason == .existing { result.existing += 1 }
                 else { result.held += 1 }
+            } catch is SettledFailure {
+                result.failed = (result.failed ?? 0) + 1
             } catch {
                 let cancelled = Task.isCancelled || error is CancellationError || (error as? BackendError) == .cancelled
                 let needsAuthentication = (error as? BackendError) == .authenticationRequired
@@ -131,6 +140,7 @@ enum ReviewedTransfer {
         _ item: MorganBackendClient.MediaItem, preview: ReviewedPreview, owner: BackendClient,
         parent: URL, journal: TransferJournal, force: Bool, preferences: TransferPreferences,
         stop: TransferStop?, timeoutNanoseconds: UInt64,
+        continueOnSettledFailure: Bool = false,
         started: @escaping @MainActor @Sendable (TransferJournal.Admission) -> Void,
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void
     ) async throws -> DownloadCompleted {
@@ -161,19 +171,27 @@ enum ReviewedTransfer {
             try destination.validateOutputs(result.output.finalFiles)
             try await journal.complete(record, files: result.output.finalFiles, fileEvidence: evidence, archiveAttempt: result.attempt)
             return result.output
+        } catch let failure as SettledFailure where continueOnSettledFailure &&
+            !Task.isCancelled && failure.error == .operationFailed("download.failed") {
+            await stop?.finish()
+            await journal.stopTracking(record)
+            throw failure
         } catch {
+            let reported: Error
+            if let terminal = error as? SettledFailure { reported = terminal.error }
+            else { reported = error }
             await stop?.finish()
             // A timeout, malformed terminal reply, or cancelled Swift task
             // does not prove the subprocess has stopped writing. Keep the
             // identity and attempt leases until the owning worker has exited.
-            if !Task.isCancelled, (error as? BackendError) == .cancelled {
+            if !Task.isCancelled, (reported as? BackendError) == .cancelled {
                 do { try await owner.shutdown() }
                 catch { await owner.abortAndWaitForExit() }
             } else {
                 await owner.abortAndWaitForExit()
             }
             await journal.stopTracking(record)
-            throw error
+            throw reported
         }
     }
 
@@ -222,7 +240,9 @@ enum ReviewedTransfer {
                     case .jobCancelled: throw BackendError.cancelled
                     case .failure:
                         if message.eventType == .downloadFailed {
-                            throw message.operationError ?? BackendError.malformedFrame
+                            guard let error = message.operationError, let job = message.jobID,
+                                  let attempt = message.attemptID else { throw BackendError.malformedFrame }
+                            return .failed(error, job: job, attempt: attempt)
                         }
                     default: break
                     }
@@ -234,16 +254,23 @@ enum ReviewedTransfer {
                 throw BackendError.timeout
             }
             var acknowledged: JobIdentity?
-            var finished: (DownloadCompleted, UUID, UUID)?
+            var finished: Submission?
             for try await result in group {
                 switch result {
                 case .accepted(let job): acknowledged = job
-                case .completed(let output, let job, let attempt): finished = (output, job, attempt)
+                case .completed, .failed: finished = result
                 }
-                if let acknowledged, let (output, job, attempt) = finished {
-                    guard acknowledged.jobID == job, acknowledged.attemptID == attempt else { throw BackendError.correlationFailure }
+                if let acknowledged, let finished {
                     group.cancelAll()
-                    return (output, attempt)
+                    switch finished {
+                    case .completed(let output, let job, let attempt):
+                        guard acknowledged.jobID == job, acknowledged.attemptID == attempt else { throw BackendError.correlationFailure }
+                        return (output, attempt)
+                    case .failed(let error, let job, let attempt):
+                        guard acknowledged.jobID == job, acknowledged.attemptID == attempt else { throw BackendError.correlationFailure }
+                        throw SettledFailure(error: error)
+                    case .accepted: throw BackendError.malformedFrame
+                    }
                 }
             }
             throw BackendError.malformedFrame

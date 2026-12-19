@@ -55,7 +55,7 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(socks.port, 1080)
     }
     func testReviewedBatchDeduplicatesAndCompletesTwoSequentialWorkerRequests() async throws {
-        try await checkReviewedBatch(failSecond: false)
+        try await checkReviewedBatch()
     }
 
     func testNativeFormatPreferencesKeepDefaultsAndIgnoreVideoQualityForAudio() {
@@ -93,8 +93,8 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(TransferPreferences.restore(Data("{bad".utf8)), .init())
     }
 
-    func testReviewedBatchFailureRetainsCompletedCountAndPartialHistory() async throws {
-        try await checkReviewedBatch(failSecond: true)
+    func testReviewedBatchContinuesAfterCorrelatedFailureAndKeepsFailedAttempt() async throws {
+        try await checkReviewedBatch(failFirst: true)
     }
 
     func testCancellingBatchBeforeFirstWorkerRequestDoesNotStartLaterItems() async throws {
@@ -129,10 +129,10 @@ final class PreviewTests: XCTestCase {
     }
 
     func testReviewedBatchDoesNotStartAnItemHeldAtConfirmation() async throws {
-        try await checkReviewedBatch(failSecond: false, holdSecond: true)
+        try await checkReviewedBatch(holdSecond: true)
     }
 
-    private func checkReviewedBatch(failSecond: Bool, holdSecond: Bool = false) async throws {
+    private func checkReviewedBatch(failFirst: Bool = false, holdSecond: Bool = false) async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -144,7 +144,7 @@ final class PreviewTests: XCTestCase {
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONPATH"] = root.appendingPathComponent("src").path
         environment["MEDIAGRABBER_FIXTURE_BATCH"] = "1"
-        environment["MEDIAGRABBER_FIXTURE_BATCH_FAILURE"] = failSecond ? "1" : "0"
+        environment["MEDIAGRABBER_FIXTURE_BATCH_FAILURE"] = failFirst ? "1" : "0"
         environment["MEDIAGRABBER_FIXTURE_ROUTE"] = "socks5h://127.0.0.1:1080"
         environment["MEDIAGRABBER_FIXTURE_BROWSER"] = "Firefox"
         environment["MEDIAGRABBER_FIXTURE_FORMAT"] = "mkv720"
@@ -156,8 +156,7 @@ final class PreviewTests: XCTestCase {
                  authentication: .init(allowBrowserSession: true, browser: .firefox))
         let firstStart = expectation(description: "First eligible transfer starts")
         let secondStart = holdSecond ? nil : expectation(description: "Second eligible transfer starts")
-        do {
-            let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
+        let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
                 XCTAssertEqual(preview.state.selected.count, 3)
                 let rows = preview.state.tableRows
                 let override = try XCTUnwrap(rows.last?.id)
@@ -176,20 +175,17 @@ final class PreviewTests: XCTestCase {
                         else if index == 2, let secondStart { secondStart.fulfill() }
                         else { XCTFail("Skipped or held item was counted as a transfer") }
                     })
-            }
-            XCTAssertFalse(failSecond)
-            XCTAssertEqual(result, .init(completed: holdSecond ? 1 : 2, held: holdSecond ? 1 : 0, repeated: 1))
-        } catch let failure as ReviewedTransfer.BatchInterrupted {
-            XCTAssertTrue(failSecond)
-            XCTAssertFalse(failure.cancelled)
-            XCTAssertEqual(failure.result, .init(completed: 1, repeated: 1))
-            XCTAssertEqual(failure.selectedCount - failure.result.accountedFor, 1)
         }
+        XCTAssertEqual(result, .init(completed: (holdSecond || failFirst) ? 1 : 2,
+                                     held: holdSecond ? 1 : 0, repeated: 1, failed: failFirst ? 1 : nil))
+        let receipt = try await journal.latestBatchReceipt()
+        XCTAssertEqual(receipt?.state, .finished)
+        XCTAssertEqual(receipt?.result, result)
         await fulfillment(of: [firstStart] + (secondStart.map { [$0] } ?? []), timeout: 1)
         let records = try await journal.recover()
         XCTAssertEqual(records.count, holdSecond ? 1 : 2)
-        XCTAssertEqual(records.filter { $0.state == .completed && $0.archiveAttempt != nil }.count, (failSecond || holdSecond) ? 1 : 2)
-        XCTAssertEqual(records.filter { $0.state == .interrupted }.count, failSecond ? 1 : 0)
+        XCTAssertEqual(records.filter { $0.state == .completed && $0.archiveAttempt != nil }.count, (failFirst || holdSecond) ? 1 : 2)
+        XCTAssertEqual(records.filter { $0.state == .interrupted }.count, failFirst ? 1 : 0)
         XCTAssertEqual(Set(records.map(\.directory)).count, records.count)
     }
 

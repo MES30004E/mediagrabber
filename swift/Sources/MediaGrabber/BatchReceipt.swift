@@ -28,7 +28,7 @@ struct BatchReceipt: Codable, Sendable {
 
     var valid: Bool {
         (2...PreviewState.maximumPreviewRows).contains(selectedCount) &&
-        [result.completed, result.warnings, result.existing, result.held, result.repeated].allSatisfy {
+        [result.completed, result.warnings, result.existing, result.held, result.repeated, result.failed ?? 0].allSatisfy {
             (0...selectedCount).contains($0)
         } && result.warnings <= result.completed && result.accountedFor <= selectedCount &&
         (interruption == nil || state == .interrupted) &&
