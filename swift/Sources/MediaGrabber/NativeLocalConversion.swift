@@ -3,7 +3,31 @@ import Foundation
 import MorganBackendClient
 
 enum NativeLocalConversion {
-    enum Failure: Error { case unsupportedWorker, failed }
+    enum Failure: Error { case unsupportedWorker, incompatiblePreset, failed }
+
+    enum Preset: String, CaseIterable, Identifiable, Sendable {
+        case quickTime = "quicktime"
+        case smallFile = "small-file"
+        case remux
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .quickTime: return "QuickTime Compatible"
+            case .smallFile: return "Smaller File (HEVC)"
+            case .remux: return "Copy Streams (Remux)"
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .quickTime: return "Makes an H.264 MP4 for broad playback support."
+            case .smallFile: return "Uses HEVC for better compression. Older devices may not play it."
+            case .remux: return "Repackages MP4-compatible streams without re-encoding. Incompatible streams require another preset."
+            }
+        }
+    }
 
     /// Serialize the cancellation handler and normal cleanup. Only the read
     /// end is inherited by the worker; closing the writer asks it to stop.
@@ -30,7 +54,7 @@ enum NativeLocalConversion {
     }
 
     static func convert(_ source: URL, in parent: URL, worker: WorkerConfiguration,
-                        progress: AsyncStream<Int>.Continuation? = nil) async throws -> URL {
+                        preset: Preset = .quickTime, progress: AsyncStream<Int>.Continuation? = nil) async throws -> URL {
         defer { progress?.finish() }
         guard worker.arguments.isEmpty else { throw Failure.unsupportedWorker }
         try Task.checkCancellation()
@@ -42,6 +66,7 @@ enum NativeLocalConversion {
         process.executableURL = worker.executable
         process.arguments = ["--convert-local", source.path, destination.directory.path,
                              String(destination.workerDevice), String(destination.workerInode)]
+        if preset != .quickTime { process.arguments?.append(preset.rawValue) }
         var environment = worker.environment ?? [:]
         environment["MEDIAGRABBER_LOCAL_CONVERSION"] = "1"
         process.environment = environment
@@ -93,6 +118,7 @@ enum NativeLocalConversion {
             drained.notify(queue: .global(qos: .utility)) { continuation.resume() }
         }
         if status == 2 { throw CancellationError() }
+        if status == 3 { throw Failure.incompatiblePreset }
         guard status == 0 else { throw Failure.failed }
         try destination.validateOutputs([output.path])
         return output

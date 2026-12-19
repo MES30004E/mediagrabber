@@ -13,7 +13,8 @@ struct ConversionWorkspace: View {
     @State private var conversion: Task<Void, Never>?
     @State private var stopping = false
     @State private var percent: Int?
-    @State private var message = "Choose a local video to make a QuickTime-compatible MP4 copy."
+    @State private var preset: NativeLocalConversion.Preset = .quickTime
+    @State private var message = "Choose a local video to make an MP4 copy."
     @State private var output: URL?
 
     var body: some View {
@@ -24,6 +25,13 @@ struct ConversionWorkspace: View {
                 Button("Choose Video…") { choosingSource = true }.disabled(converting)
                 if let source { Text(source.lastPathComponent).lineLimit(1) }
             }
+            Picker("Preset", selection: $preset) {
+                ForEach(NativeLocalConversion.Preset.allCases) { preset in
+                    Text(preset.title).tag(preset)
+                }
+            }
+            .disabled(converting)
+            Text(preset.detail).foregroundColor(.secondary)
             HStack {
                 Button("Choose Output Folder…") { choosingDestination = true }.disabled(converting)
                 if let destination { Text(destination.path).lineLimit(1).truncationMode(.middle) }
@@ -76,6 +84,7 @@ struct ConversionWorkspace: View {
         converting = true
         stopping = false
         percent = nil
+        let selectedPreset = preset
         output = nil
         conversion = Task { @MainActor in
             let sourceAccess = source.startAccessingSecurityScopedResource()
@@ -93,12 +102,15 @@ struct ConversionWorkspace: View {
             }
             defer { observer.cancel() }
             do {
-                output = try await NativeLocalConversion.convert(source, in: destination, worker: worker, progress: progress)
+                output = try await NativeLocalConversion.convert(source, in: destination, worker: worker,
+                                                                 preset: selectedPreset, progress: progress)
                 message = "Conversion complete. The original was kept."
             } catch is CancellationError {
                 message = "Conversion stopped. The original was kept."
+            } catch NativeLocalConversion.Failure.incompatiblePreset {
+                message = "This preset cannot be used with the source or the available codecs. Try QuickTime Compatible. The original was kept."
             } catch {
-                message = "Conversion couldn’t finish. Check the source, destination, and bundled media tools. The original was kept."
+                message = "Conversion couldn’t finish. Check the source, preset, destination, and bundled media tools. The original was kept."
             }
         }
     }

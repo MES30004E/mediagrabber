@@ -8,10 +8,19 @@ from uuid import uuid4
 
 from ..local_converter import ConversionCancelled, convert_local_video
 
+NATIVE_PRESETS = {
+    "quicktime": "macOS / QuickTime",
+    "small-file": "Small File",
+    "remux": "Original / Remux",
+}
+
 
 def convert_in_reserved_folder(source_path: str, destination_path: str, device: int, inode: int,
                                *, cancelled: Event | None = None,
-                               progress: Callable[[dict[str, object]], None] | None = None) -> None:
+                               progress: Callable[[dict[str, object]], None] | None = None,
+                               preset: str = "quicktime") -> None:
+    if preset not in NATIVE_PRESETS:
+        raise ValueError("Unknown native conversion preset")
     source = Path(source_path)
     destination = Path(destination_path)
     if not all(path.is_absolute() and '..' not in path.parts for path in (source, destination)):
@@ -32,7 +41,7 @@ def convert_in_reserved_folder(source_path: str, destination_path: str, device: 
     pending = destination / f'.native-conversion-{uuid4().hex}.mp4'
     output = destination / 'Converted.mp4'
     try:
-        convert_local_video(str(source), str(pending), 'macOS / QuickTime', cancelled=cancelled, progress=progress)
+        convert_local_video(str(source), str(pending), NATIVE_PRESETS[preset], cancelled=cancelled, progress=progress)
         check_destination()
         entry = pending.lstat()
         if not stat.S_ISREG(entry.st_mode) or entry.st_size <= 0:

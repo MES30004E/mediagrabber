@@ -7,11 +7,41 @@ from threading import Event
 import pytest
 
 from morgan_media_downloader import local_converter
+from morgan_media_downloader.backend import local_conversion
+from morgan_media_downloader.media_verification import inspect_media
 from morgan_media_downloader.local_converter import analyse_local_video, convert_local_video, default_conversion_output
 
 
 ROOT = Path(__file__).resolve().parents[1]
 FFMPEG = ROOT / "resources" / "bin" / "ffmpeg"
+
+
+@pytest.mark.parametrize(("preset", "input_codec", "expected_codec"), [
+    ("quicktime", "mpeg4", "h264"),
+    ("small-file", "mpeg4", "hevc"),
+    ("remux", "libx264", "h264"),
+    ("remux", "mpeg4", None),
+])
+def test_native_presets_with_real_media(tmp_path, preset, input_codec, expected_codec):
+    source = tmp_path / "original.mkv"
+    dest = tmp_path / "reserved"
+    dest.mkdir()
+    identity = dest.stat()
+    subprocess.run([str(FFMPEG), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=96x64:rate=10",
+                    "-t", "0.5", "-c:v", input_codec, str(source)], check=True, timeout=10)
+    original = source.read_bytes()
+    if expected_codec is None:
+        with pytest.raises(local_converter.InvalidConversionPlan):
+            local_conversion.convert_in_reserved_folder(str(source), str(dest), identity.st_dev, identity.st_ino,
+                                                        preset=preset)
+        assert list(dest.iterdir()) == []
+    else:
+        local_conversion.convert_in_reserved_folder(str(source), str(dest), identity.st_dev, identity.st_ino,
+                                                    preset=preset)
+        result = dest / "Converted.mp4"
+        assert list(dest.iterdir()) == [result]
+        assert [s["codec"] for s in inspect_media(str(result))["streams"] if s["type"] == "video"] == [expected_codec]
+    assert source.read_bytes() == original
 
 
 def test_local_h264_opus_converts_only_audio_and_preserves_input(tmp_path):

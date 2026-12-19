@@ -20,6 +20,10 @@ from .paths import find_binary
 class ConversionCancelled(Exception):
     """The owner requested a stop before publishing the converted file."""
 
+
+class InvalidConversionPlan(ValueError):
+    """The chosen codecs and container cannot represent the source."""
+
 CONTAINERS = ("MP4", "MOV", "M4V", "MKV", "WebM")
 VIDEO_CODECS = ("Auto", "Copy", "H.264 / AVC", "HEVC / H.265", "VP9", "AV1")
 AUDIO_CODECS = ("Auto", "Copy", "AAC", "MP3", "Opus", "FLAC")
@@ -362,7 +366,7 @@ def convert_local_video(path: str, output_path: str, profile: str | ConversionOp
     if not executable: raise FileNotFoundError("Bundled ffmpeg is unavailable")
     plan = build_conversion_plan(details, options, detect_ffmpeg_encoders(executable))
     check_cancelled()
-    if not plan.valid: raise ValueError("Invalid container/codec combination: " + " ".join(plan.errors))
+    if not plan.valid: raise InvalidConversionPlan("Invalid container/codec combination: " + " ".join(plan.errors))
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
     except OSError as error:

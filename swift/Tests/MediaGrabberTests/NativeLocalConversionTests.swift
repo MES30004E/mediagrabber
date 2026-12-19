@@ -15,6 +15,7 @@ final class NativeLocalConversionTests: XCTestCase {
         let ready = root.appendingPathComponent("ready")
         try """
         #!/bin/bash
+        [[ "$6" == "small-file" ]] || exit 1
         printf '\\005\\005\\002\\036\\144'
         printf ready > "${2%/*}/ready"
         IFS= read -r -t 10 request
@@ -34,7 +35,9 @@ final class NativeLocalConversionTests: XCTestCase {
             return values
         }
         defer { observer.cancel() }
-        let job = Task { try await NativeLocalConversion.convert(source, in: root, worker: worker, progress: progress) }
+        let job = Task {
+            try await NativeLocalConversion.convert(source, in: root, worker: worker, preset: .smallFile, progress: progress)
+        }
         defer { job.cancel() }
         for _ in 0..<250 {
             if FileManager.default.fileExists(atPath: ready.path) { break }
