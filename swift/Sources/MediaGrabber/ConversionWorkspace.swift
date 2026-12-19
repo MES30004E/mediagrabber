@@ -5,7 +5,7 @@ import MorganBackendClient
 
 struct ConversionWorkspace: View {
     let worker: WorkerConfiguration?
-    let library: LibraryStore
+    @ObservedObject var library: LibraryStore
     @Binding var requestedSource: URL?
     let isVisible: Bool
     @State private var source: URL?
@@ -127,7 +127,7 @@ struct ConversionWorkspace: View {
                 HStack {
                     Button("Show Converted File") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
                     Button(outputAdded ? "Added to Library" : "Add to Library") { addToLibrary(output) }
-                        .disabled(outputAdded)
+                        .disabled(outputAdded || library.importing)
                 }
             }
         }

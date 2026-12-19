@@ -165,7 +165,7 @@ struct TransferHistoryWorkspace: View {
                                 importing = true
                                 fileWork = Task { await importVerifiedMedia(for: selected.id) }
                             }
-                            .disabled(journal == nil || checking || relinking || importing || selected?.state != .completed ||
+                            .disabled(journal == nil || checking || relinking || importing || library.importing || selected?.state != .completed ||
                                       selectedShared?.legacy == true)
                             Button("Locate Existing File…") {
                                 guard let selected else { return }
