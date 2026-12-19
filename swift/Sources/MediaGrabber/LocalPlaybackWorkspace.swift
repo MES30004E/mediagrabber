@@ -29,6 +29,16 @@ enum LocalPlayback {
         return !root.isEmpty && target.count > root.count && target.starts(with: root)
     }
 
+    enum DriveEvent: Equatable { case unrelated, disconnected, reconnected }
+
+    static func driveEvent(for file: URL, observedVolume: URL?, eventVolume: URL, mounted: Bool) -> DriveEvent {
+        guard let observedVolume else {
+            return contains(file, on: eventVolume) ? (mounted ? .reconnected : .disconnected) : .unrelated
+        }
+        guard observedVolume.standardizedFileURL == eventVolume.standardizedFileURL else { return .unrelated }
+        return mounted ? .reconnected : .disconnected
+    }
+
     static func durationLabel(_ seconds: Double) -> String? {
         guard seconds.isFinite, seconds > 0, seconds < 1_000_000_000 else { return nil }
         let duration = Int(seconds.rounded(.down))
@@ -309,9 +319,16 @@ struct LocalPlaybackWorkspace: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)
             .receive(on: RunLoop.main)) { note in
             guard let selection = selected, let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
-                  mountedVolume?.standardizedFileURL == volume.standardizedFileURL ||
-                    LocalPlayback.contains(selection, on: volume) else { return }
+                  LocalPlayback.driveEvent(for: selection, observedVolume: mountedVolume,
+                                           eventVolume: volume, mounted: false) == .disconnected else { return }
             showFailure(unavailable: true)
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)
+            .receive(on: RunLoop.main)) { note in
+            guard unavailable, let selection = selected, let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
+                  LocalPlayback.driveEvent(for: selection, observedVolume: mountedVolume,
+                                           eventVolume: volume, mounted: true) == .reconnected else { return }
+            status = "Storage appeared at this location. Choose Check Again to verify the file before playing."
         }
         .onAppear {
             #if DEBUG

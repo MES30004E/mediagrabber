@@ -947,6 +947,9 @@ and rejected selections without starting playback or scanning for missing files.
 Its catalog reload, sort, and atomic write run off the UI thread, still
 using the cross-process lock. An import already saving can finish if the user
 switches workspaces, but it won’t start playback in the closed view.
+Library playback stops on a matching unmount. If storage appears at the saved
+location, Library prompts for an explicit Check Again; a mount notification
+alone does not verify the file or resume playback.
 Download shows how many selected items are outside the search, offers a
 one-click way to keep only visible selections, and includes the hidden count
 in batch confirmation before any eligible item starts.

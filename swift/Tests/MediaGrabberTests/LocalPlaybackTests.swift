@@ -3,6 +3,16 @@ import XCTest
 @testable import MediaGrabber
 
 final class LocalPlaybackTests: XCTestCase {
+    func testDriveNotificationsMatchTheRecordedMountOrTheExactPathBoundary() {
+        let file = URL(fileURLWithPath: "/Volumes/Media/clip.mp4")
+        let mount = URL(fileURLWithPath: "/Volumes/Media")
+        let similar = URL(fileURLWithPath: "/Volumes/Media Backup")
+        XCTAssertEqual(LocalPlayback.driveEvent(for: file, observedVolume: nil, eventVolume: mount, mounted: true), .reconnected)
+        XCTAssertEqual(LocalPlayback.driveEvent(for: file, observedVolume: mount, eventVolume: similar, mounted: true), .unrelated)
+        XCTAssertEqual(LocalPlayback.driveEvent(for: file, observedVolume: nil, eventVolume: similar, mounted: false), .unrelated)
+        XCTAssertEqual(LocalPlayback.driveEvent(for: file, observedVolume: mount, eventVolume: mount, mounted: false), .disconnected)
+    }
+
     func testDurationLabelUsesOnlyFiniteMediaDuration() {
         XCTAssertNil(LocalPlayback.durationLabel(.nan))
         XCTAssertNil(LocalPlayback.durationLabel(.infinity))
