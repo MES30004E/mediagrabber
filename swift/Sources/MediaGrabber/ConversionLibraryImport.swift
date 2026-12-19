@@ -8,10 +8,9 @@ enum ConversionLibraryImport {
     static func run(_ output: URL, to library: LibraryStore) -> Result {
         guard LocalMediaCatalog.kind(of: output) == .video,
               (try? LocalPlayback.checkReadableFile(at: output)) != nil else { return .unavailable }
-        if library.catalog.entries.contains(where: { $0.url.standardizedFileURL == output.standardizedFileURL }) {
-            return .alreadyListed
-        }
-        if !library.add([output]).isEmpty { return .added }
-        return .saveFailed
+        // Use the result under the catalog lock, rather than the window’s
+        // cached snapshot: another instance may already have added the copy.
+        guard let result = library.addReporting([output]), !result.accepted.isEmpty else { return .saveFailed }
+        return result.added > 0 ? .added : .alreadyListed
     }
 }
