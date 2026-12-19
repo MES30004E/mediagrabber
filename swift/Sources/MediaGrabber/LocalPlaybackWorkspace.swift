@@ -99,6 +99,8 @@ struct LocalPlaybackWorkspace: View {
     @State private var choosingReplacement = false
     @State private var confirmingReplacement = false
     @State private var replacement: Replacement?
+    @State private var removingReference = false
+    @State private var removalTarget: URL?
 
     private struct Replacement {
         let previous: URL
@@ -113,6 +115,25 @@ struct LocalPlaybackWorkspace: View {
                 Button("Add Media…") { showingImporter = true }
                 Button("Open Selected") { if let marked { open(marked) } }
                     .disabled(!results.contains { $0.id == marked })
+                Menu("Library Actions") {
+                    Button("Remove from Library…") {
+                        removalTarget = marked
+                        removingReference = marked != nil
+                    }
+                    .disabled(!results.contains { $0.id == marked })
+                }
+                .fixedSize()
+                .confirmationDialog("Remove this Library entry?", isPresented: $removingReference,
+                                    titleVisibility: .visible, presenting: removalTarget) { target in
+                    Button("Remove from Library", role: .destructive) {
+                        guard library.removeReference(target) else { return }
+                        if selected == target { clear() }
+                        if marked == target { marked = nil }
+                    }
+                    Button("Cancel", role: .cancel) { removalTarget = nil }
+                } message: { target in
+                    Text("This removes the Library reference to \(target.lastPathComponent). The file and download History will stay unchanged.")
+                }
                 if let selected {
                     if !unavailable {
                         Button("Show in Finder") {

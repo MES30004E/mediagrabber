@@ -3,6 +3,26 @@ import XCTest
 @testable import MediaGrabber
 
 final class LibraryStoreTests: XCTestCase {
+    @MainActor
+    func testRemoveReferencePreservesFileAndConcurrentLibraryAdditions() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = LibraryFile(url: root.appendingPathComponent("catalog.json"))
+        let removed = root.appendingPathComponent("original.wav")
+        let retained = root.appendingPathComponent("other.wav")
+        let bytes = Data([1, 2, 3])
+        try bytes.write(to: removed)
+        let first = LibraryStore(file: file)
+        XCTAssertEqual(first.add([removed]), [removed])
+        let second = LibraryStore(file: file)
+        XCTAssertEqual(second.add([retained]), [retained])
+        XCTAssertTrue(first.removeReference(removed))
+        XCTAssertEqual(try Data(contentsOf: removed), bytes)
+        XCTAssertEqual(try file.load().entries.map(\.id), [retained])
+        XCTAssertFalse(second.removeReference(removed))
+        XCTAssertEqual(try file.load().entries.map(\.id), [retained])
+    }
     private func fixture() throws -> LibraryFile {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

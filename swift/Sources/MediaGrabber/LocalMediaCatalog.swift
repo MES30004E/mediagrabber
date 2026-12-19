@@ -61,6 +61,15 @@ struct LocalMediaCatalog {
         return true
     }
 
+    mutating func removeReference(_ url: URL) -> Bool {
+        let key = url.standardizedFileURL
+        guard let current = known[key], let index = entries.firstIndex(where: { $0.url == current }) else { return false }
+        entries.remove(at: index)
+        known.removeValue(forKey: key)
+        sortTitles()
+        return true
+    }
+
     private mutating func sortTitles() {
         byTitle = entries.sorted {
             let comparison = $0.title.localizedStandardCompare($1.title)

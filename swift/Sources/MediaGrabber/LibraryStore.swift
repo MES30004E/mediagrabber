@@ -129,6 +129,26 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// Remove only the catalog reference; never touch the referenced file.
+    @discardableResult
+    func removeReference(_ url: URL) -> Bool {
+        guard writable else { return false }
+        do {
+            let removed = try update { next in
+                let removed = next.removeReference(url)
+                return (removed, removed)
+            }
+            message = removed ? nil : "The Library entry is no longer listed."
+            return removed
+        } catch LibraryFile.InvalidCatalog.busy {
+            message = "The Library is being saved by another MediaGrabber instance. Try again."
+            return false
+        } catch {
+            message = "The Library entry couldn’t be removed. The previous list is unchanged."
+            return false
+        }
+    }
+
     private func update<Result>(_ apply: (inout LocalMediaCatalog) -> (Result, Bool)) throws -> Result {
         if let file {
             let (latest, result) = try file.update(apply)
