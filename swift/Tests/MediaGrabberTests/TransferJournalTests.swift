@@ -3,6 +3,43 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testAdmissionRechecksContentAndVolumeBeforeSkippingOrAllowingDownload() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let volume = UUID()
+        let available: @Sendable (URL) -> UUID? = { _ in volume }
+        let destination = try TransferDestination.reserve(in: root, volumeAt: available)
+        let file = destination.directory.appendingPathComponent("movie.mp4")
+        try Data([1, 2, 3]).write(to: file)
+        let path = root.appendingPathComponent("journal")
+        let journal = TransferJournal(directory: path)
+        let key = "v1:youtube:abcdefghijk"
+        let fresh = try await journal.admission(for: key, force: false, volumeAt: available)
+        XCTAssertEqual(fresh, .new)
+        let id = try await journal.begin(destination: destination, mediaIdentity: key)
+        let active = try await journal.admission(for: key, force: true, volumeAt: available)
+        XCTAssertEqual(active, .active)
+        let evidence = try XCTUnwrap(destination.captureEvidence(for: [file.path]))
+        try await journal.complete(id, files: [file.path], fileEvidence: evidence)
+        let reopened = TransferJournal(directory: path)
+        let existing = try await reopened.admission(for: key, force: false, volumeAt: available)
+        let forced = try await reopened.admission(for: key, force: true, volumeAt: available)
+        XCTAssertEqual(existing, .existing)
+        XCTAssertEqual(forced, .forced)
+        try Data([1, 2, 4]).write(to: file)
+        let changed = try await reopened.admission(for: key, force: false, volumeAt: available)
+        XCTAssertEqual(changed, .needsVerification)
+        try FileManager.default.removeItem(at: file)
+        let missing = try await reopened.admission(for: key, force: false, volumeAt: available)
+        let disconnected = try await reopened.admission(for: key, force: true, volumeAt: { _ in nil })
+        XCTAssertEqual(missing, .missing)
+        XCTAssertEqual(disconnected, .storageUnavailable)
+        try FileManager.default.removeItem(at: destination.directory)
+        let missingFolder = try await reopened.admission(for: key, force: false, volumeAt: available)
+        XCTAssertEqual(missingFolder, .missing)
+    }
+
     func testCompletionEvidencePersistsAndOldRecordsDecodeWithoutIt() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

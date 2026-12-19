@@ -72,6 +72,28 @@ final class TransferDestinationTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: inside), Data("abc".utf8))
     }
 
+    func testArchiveDoesNotTreatPartialLossOrSymlinkAsMissing() throws {
+        let root = try parent()
+        let volume = UUID()
+        let available: @Sendable (URL) -> UUID? = { _ in volume }
+        let attempt = try TransferDestination.reserve(in: root, volumeAt: available)
+        let video = attempt.directory.appendingPathComponent("video.mp4")
+        let subtitle = attempt.directory.appendingPathComponent("subtitle.vtt")
+        try Data([1]).write(to: video)
+        try Data([2]).write(to: subtitle)
+        let files = [video.path, subtitle.path]
+        let evidence = try XCTUnwrap(attempt.captureEvidence(for: files))
+        func check() -> TransferDestination.ArchiveEvidence {
+            TransferDestination.recheckArchive(directory: attempt.directory.path, volumeID: volume,
+                files: files, evidence: evidence, volumeAt: available)
+        }
+        XCTAssertEqual(check(), .verified)
+        try FileManager.default.removeItem(at: subtitle)
+        XCTAssertEqual(check(), .unverified)
+        try FileManager.default.createSymbolicLink(at: subtitle, withDestinationURL: video)
+        XCTAssertEqual(check(), .unverified)
+    }
+
     func testRenamedParentDoesNotLetReplacementDirectoryInheritReservation() throws {
         let root = try parent()
         let selected = root.appendingPathComponent("selected")

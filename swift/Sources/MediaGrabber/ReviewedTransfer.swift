@@ -16,9 +16,7 @@ enum ReviewedTransfer {
               selection.selected == [sourceID],
               let item = preview.state.rows.first(where: { $0.sourceID == sourceID }) else { throw BackendError.malformedFrame }
         try destination.validateEmpty()
-        let identity = item.mediaIdentity.flatMap {
-            $0.range(of: #"\Av1:youtube:[A-Za-z0-9_-]{11}\z"#, options: .regularExpression) != nil ? $0 : nil
-        }
+        let identity = TransferJournal.reviewedMediaIdentity(item.mediaIdentity)
         let record = try await journal.begin(destination: destination, mediaIdentity: identity)
         do {
             try Task.checkCancellation()

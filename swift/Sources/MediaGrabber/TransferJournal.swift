@@ -39,10 +39,43 @@ actor TransferJournal {
     }
 
     enum Failure: Error { case invalidTransition, invalidRecord }
+    enum Admission: Equatable { case new, missing, existing, storageUnavailable, needsVerification, active, forced }
     private let directory: URL
     private var owned: [UUID: Record] = [:]
 
     init(directory: URL) { self.directory = directory }
+
+    static func reviewedMediaIdentity(_ key: String?) -> String? {
+        key.flatMap { $0.range(of: #"\Av1:youtube:[A-Za-z0-9_-]{11}\z"#, options: .regularExpression) != nil ? $0 : nil }
+    }
+
+    func admission(
+        for mediaIdentity: String?, force: Bool,
+        volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
+    ) throws -> Admission {
+        try Task.checkCancellation()
+        guard let key = Self.reviewedMediaIdentity(mediaIdentity) else { return .new }
+        if owned.values.contains(where: { $0.mediaIdentity == key }) { return .active }
+        let locations = try recover().filter { $0.mediaIdentity == key && $0.state == .completed }
+        guard !locations.isEmpty else { return .new }
+        var sawUnavailable = false
+        // Cap volume and hash probes per review; this journal is not the
+        // indexed batch archive and does not yet admit playlists.
+        var sawUnverified = locations.count > 4
+        for record in locations.prefix(4) {
+            try Task.checkCancellation()
+            guard let volumeID = record.volumeID else { sawUnverified = true; continue }
+            switch TransferDestination.recheckArchive(directory: record.directory,
+                volumeID: volumeID, files: record.files, evidence: record.fileEvidence, volumeAt: volumeAt) {
+            case .verified: return force ? .forced : .existing
+            case .unavailable: sawUnavailable = true
+            case .unverified: sawUnverified = true
+            case .missing: break
+            }
+        }
+        if sawUnavailable { return .storageUnavailable }
+        return sawUnverified ? .needsVerification : .missing
+    }
 
     func reserveDestination(in parent: URL) throws -> TransferDestination {
         try Task.checkCancellation()
@@ -50,6 +83,9 @@ actor TransferJournal {
     }
 
     func begin(destination: TransferDestination, mediaIdentity: String? = nil) throws -> UUID {
+        guard mediaIdentity == nil || !owned.values.contains(where: { $0.mediaIdentity == mediaIdentity }) else {
+            throw Failure.invalidTransition
+        }
         let id = UUID()
         let record = Record(id: id, directory: destination.directory.path, started: Date(), volumeID: destination.volumeID,
                             mediaIdentity: mediaIdentity, state: .pending, files: [])

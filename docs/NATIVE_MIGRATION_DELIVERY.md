@@ -423,6 +423,13 @@ identity and timestamps across the read. It attempts only batches of up to
 16 files and 64 MiB, checking a cooperative two-second deadline between reads.
 Larger, changing or otherwise uncheckable output can still finish normally
 after destination validation, but never acquires duplicate-skip authority.
-Existing journal files remain readable. The next admission milestone must
-recheck volume and file evidence; a prior completion or digest is not proof
-that the file is still there.
+Existing journal files remain readable.
+
+The opt-in single-item native review now checks up to four matching completed
+locations before reserving a destination. A verified surviving file skips
+by default and offers an explicit Force Re-download. A checked missing file
+allows a new attempt; unavailable storage or uncertain evidence holds the
+transfer. Force never bypasses an active attempt or a storage hold. This is
+not a replacement for the indexed batch archive: shared fallback history,
+large files without fingerprints, relinking and playlist admission still
+need work. No production transfer gate has been opened.

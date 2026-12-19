@@ -20,6 +20,7 @@ struct TransferDestination: Sendable {
     private let volumeAt: @Sendable (URL) -> UUID?
 
     enum Failure: Error { case invalidParent, storageUnavailable, reservationFailed, replaced, notEmpty, outsideReservation }
+    enum ArchiveEvidence: Equatable { case verified, missing, unavailable, unverified }
 
     static func writableLocalVolume(_ path: URL) -> UUID? {
         // Fresh URL instance avoids reusing resource metadata cached by the picker.
@@ -28,6 +29,71 @@ struct TransferDestination: Sendable {
               info.volumeIsLocal == true, info.volumeIsReadOnly == false,
               let identifier = info.volumeUUIDString else { return nil }
         return UUID(uuidString: identifier)
+    }
+
+    static func readableLocalVolume(_ path: URL) -> UUID? {
+        let fresh = URL(fileURLWithPath: path.path)
+        guard let info = try? fresh.resourceValues(forKeys: [.volumeUUIDStringKey, .volumeIsLocalKey]),
+              info.volumeIsLocal == true, let identifier = info.volumeUUIDString else { return nil }
+        return UUID(uuidString: identifier)
+    }
+
+    /// Check a historical location without granting reservation or cleanup rights.
+    static func recheckArchive(
+        directory path: String, volumeID: UUID, files: [String], evidence: [FileEvidence]?,
+        volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
+    ) -> ArchiveEvidence {
+        guard path.hasPrefix("/"), !path.utf8.contains(0), !files.isEmpty, files.count <= 16,
+              Set(files).count == files.count else { return .unverified }
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+        guard folder.standardizedFileURL.path == path, folder.resolvingSymlinksInPath().path == path,
+              files.allSatisfy({ file in
+                  let name = URL(fileURLWithPath: file).lastPathComponent
+                  return !name.isEmpty && name != "." && name != ".." && !file.utf8.contains(0)
+                      && file == folder.appendingPathComponent(name).path
+              }) else { return .unverified }
+        var info = stat()
+        if lstat(path, &info) != 0 {
+            guard errno == ENOENT else { return .unverified }
+            let parent = folder.deletingLastPathComponent()
+            guard volumeAt(parent) == volumeID else { return .unavailable }
+            // Require the immediate parent to exist. A disappeared mount
+            // cannot be mistaken for a deleted attempt on the system disk.
+            var parentInfo = stat()
+            guard lstat(parent.path, &parentInfo) == 0,
+                  parentInfo.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) else { return .unverified }
+            var latest = stat()
+            let stillMissing = lstat(path, &latest) != 0 && errno == ENOENT
+            guard volumeAt(parent) == volumeID else { return .unavailable }
+            return stillMissing ? .missing : .unverified
+        }
+        guard volumeAt(folder) == volumeID else { return .unavailable }
+        guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) else { return .unverified }
+        let location = Self(directory: folder, volumeID: volumeID, device: info.st_dev, inode: info.st_ino, volumeAt: volumeAt)
+        let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return .unverified }
+        defer { _ = close(fd) }
+        var opened = stat()
+        guard fstat(fd, &opened) == 0, opened.st_dev == info.st_dev, opened.st_ino == info.st_ino else {
+            return .unverified
+        }
+        var missing = 0
+        for file in files {
+            var entry = stat()
+            if fstatat(fd, URL(fileURLWithPath: file).lastPathComponent, &entry, AT_SYMLINK_NOFOLLOW) != 0 {
+                guard errno == ENOENT else { return .unverified }
+                missing += 1
+            } else if entry.st_mode & mode_t(S_IFMT) != mode_t(S_IFREG) || entry.st_dev != info.st_dev {
+                return .unverified
+            }
+        }
+        guard volumeAt(folder) == volumeID else { return .unavailable }
+        guard (try? location.validateIdentity()) != nil else { return .unverified }
+        if missing == files.count { return .missing }
+        guard missing == 0, let evidence, evidence.map(\.path) == files else { return .unverified }
+        let observed = location.captureEvidence(for: files)
+        guard volumeAt(folder) == volumeID else { return .unavailable }
+        return (try? location.validateIdentity()) != nil && observed == evidence ? .verified : .unverified
     }
 
     static func reserve(

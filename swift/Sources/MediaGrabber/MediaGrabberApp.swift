@@ -145,6 +145,7 @@ private struct PreviewWorkspace: View {
     @State private var pickingFolder = false
     @State private var confirming = false
     @State private var proposed: TransferIntent?
+    @State private var forceCandidate: TransferIntent?
     @State private var transferring = false
     @State private var transferProgress: TransferProgressSnapshot?
     @State private var stopControl: TransferStop?
@@ -155,6 +156,7 @@ private struct PreviewWorkspace: View {
         let source: UUID
         let name: String
         let parent: URL
+        var force = false
     }
 
     var body: some View {
@@ -205,7 +207,7 @@ private struct PreviewWorkspace: View {
                             .foregroundColor(.secondary)
                     }
                     Table(preview.rows.map(PreviewRow.init), selection: Binding(
-                        get: { preview.selected }, set: { preview.select($0) }
+                        get: { preview.selected }, set: { preview.select($0); forceCandidate = nil }
                     )) {
                         TableColumn("Title", value: \.item.title)
                         TableColumn("Uploader", value: \.item.uploader)
@@ -216,8 +218,10 @@ private struct PreviewWorkspace: View {
                     }
                     .disabled(transferring)
                     HStack {
-                        Button(preview.requiresMatchReview ? "Select Non-Matches" : "Select All") { preview.selectAll() }
-                        Button("Select None") { preview.select([]) }
+                        Button(preview.requiresMatchReview ? "Select Non-Matches" : "Select All") {
+                            preview.selectAll(); forceCandidate = nil
+                        }
+                        Button("Select None") { preview.select([]); forceCandidate = nil }
                         Spacer()
                         Text("\(preview.selected.count) selected")
                     }
@@ -225,6 +229,15 @@ private struct PreviewWorkspace: View {
                     if review != nil {
                         Button("Choose Download Folder…") { pickingFolder = true }
                             .disabled(preview.selected.count != 1 || transferring)
+                        if let candidate = forceCandidate, preview.selected == [candidate.source] {
+                            Button("Force Re-download…") {
+                                var intent = candidate
+                                intent.force = true
+                                proposed = intent
+                                confirming = true
+                            }
+                            .disabled(transferring)
+                        }
                     }
                 } else {
                     Spacer()
@@ -246,12 +259,10 @@ private struct PreviewWorkspace: View {
         }
         .confirmationDialog("Download this reviewed item?", isPresented: $confirming, titleVisibility: .visible,
                             presenting: proposed) { intent in
-            Button("Download One Item") {
+            Button(intent.force ? "Force Re-download" : "Download One Item") {
                 guard let review, preview.selected == [intent.source] else { return }
                 transferring = true
                 review.yield(intent)
-                review.finish()
-                self.review = nil
             }
             Button("Cancel", role: .cancel) { proposed = nil }
         } message: { intent in
@@ -272,6 +283,7 @@ private struct PreviewWorkspace: View {
                 review?.finish()
                 review = nil
                 proposed = nil
+                forceCandidate = nil
                 confirming = false
                 transferring = false
                 transferProgress = nil
@@ -289,7 +301,35 @@ private struct PreviewWorkspace: View {
                         let choices = AsyncStream<TransferIntent>(bufferingPolicy: .bufferingNewest(1)) { review = $0 }
                         for await intent in choices {
                             try Task.checkCancellation()
-                            status = "Downloading…"
+                            guard preview.selected == [intent.source],
+                                  let item = value.state.rows.first(where: { $0.sourceID == intent.source }) else {
+                                transferring = false
+                                continue
+                            }
+                            status = "Checking download history…"
+                            forceCandidate = nil
+                            let admission = try await journal.admission(for: item.mediaIdentity, force: intent.force)
+                            try Task.checkCancellation()
+                            switch admission {
+                            case .existing:
+                                status = "Skipped: the previously downloaded file is verified."
+                                forceCandidate = intent
+                            case .storageUnavailable:
+                                status = "Storage unavailable. Reconnect the original drive and try again."
+                            case .needsVerification:
+                                status = "The previous file couldn’t be verified. No new download was started."
+                            case .active:
+                                status = "This item already has an active transfer."
+                            case .new, .missing, .forced:
+                                break
+                            }
+                            if admission != .new && admission != .missing && admission != .forced {
+                                transferring = false
+                                continue
+                            }
+                            review?.finish()
+                            review = nil
+                            status = admission == .missing ? "Previously downloaded — file missing. Downloading again…" : "Downloading…"
                             let scoped = intent.parent.startAccessingSecurityScopedResource()
                             defer { if scoped { intent.parent.stopAccessingSecurityScopedResource() } }
                             let destination = try await journal.reserveDestination(in: intent.parent)
