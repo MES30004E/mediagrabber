@@ -294,3 +294,23 @@ Filesystems without hardlinks fail that protected publication and retain the
 original. Legacy Qt defaults and in-place remux of the job's own MP4 are
 unchanged. This is narrower than complete filesystem ownership: subtitle
 processing, resume and persistent-volume dispatch checks still need coverage.
+
+[Hosted run 50505623642](https://github.com/MES30004E/mediagrabber/actions/runs/50505623642)
+on exact `35c0727` passed the Swift build and all 46 tests, including explicit
+Spotify match selection, the reviewed synthetic transfer through the real worker
+and all five destination reservation/output checks. The signed preview bundle
+passed frozen worker hello/ping/shutdown and four own-window captures in Light
+and Dark (900×650 and runner-clamped 1180×684). All 62 backend tests, 288 Cocoa
+fallback regressions and nine protocol fixtures passed. The prior fallback
+package run 50503677843 passed on `7ff2f52` with two verified queue cycles each
+at 100, 800, 1000 and 5000 items, plus replacement and archive verification.
+Neither run qualifies production native download admission, live extraction
+or visual review.
+
+The reviewed-transfer slice now writes a separate process-owned attempt
+journal before enqueue and commits completion only after checking the reported
+files. A fresh owner reports unclosed attempts as interrupted without replay
+or cleanup. The fixture checks completion survives reopening; a separate
+recovery test checks partial files remain untouched. This is not yet a native
+queue store: cross-process arbitration, archive integration, and a user-facing
+recovery view remain open. Hosted Swift verification is pending.

@@ -12,6 +12,7 @@ final class PreviewTests: XCTestCase {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: output) }
         let destination = try TransferDestination.reserve(in: output)
+        let journal = TransferJournal(directory: output.appendingPathComponent("journal"))
         let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONPATH"] = root.appendingPathComponent("src").path
@@ -23,13 +24,17 @@ final class PreviewTests: XCTestCase {
         let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
             let source = try XCTUnwrap(preview.state.selected.first)
             return try await ReviewedTransfer.one(sourceID: source, preview: preview, owner: owner,
-                                                  destination: destination,
+                                                  destination: destination, journal: journal,
                                                   timeoutNanoseconds: 10_000_000_000)
         }
         let expected = destination.directory.appendingPathComponent("reviewed-fixture.mp4")
         XCTAssertEqual(result.status, "Completed")
         XCTAssertEqual(result.finalFiles, [expected.path])
         XCTAssertEqual(try Data(contentsOf: expected), Data("synthetic transfer".utf8))
+        let reopened = TransferJournal(directory: output.appendingPathComponent("journal"))
+        let recovered = try await reopened.recover()
+        XCTAssertEqual(recovered.map(\.state), [.completed])
+        XCTAssertEqual(recovered.first?.files, [expected.path])
     }
 
     func testInputPreservesExtractorAliasesAndOrdinarySearch() {
