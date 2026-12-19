@@ -134,3 +134,10 @@ connecting this API to automatic admission or Library.
 Local full Python suite before the candidate-table change: 1,187 passed,
 five existing Qt deprecation warnings. Candidate-table regressions run
 separately; hosted results must be tied to the exact published commit.
+
+The read-only probe accepts a volume-identity adapter and checks one absolute
+path. It distinguishes confirmed absence from a volume mismatch, permission
+failure, symlink, empty output and replacement during read. A verified unchanged
+stat tuple can reuse its saved SHA-256 instead of re-reading the whole file.
+This is not a GUI-callable service yet: the persistent volume adapter, evidence
+writeback and owned timeout-bounded helper still need implementation.
