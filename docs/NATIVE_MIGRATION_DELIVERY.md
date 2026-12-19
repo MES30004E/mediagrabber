@@ -815,8 +815,10 @@ also exercises the native Swift conversion service inside the preview app,
 checks that AVKit can play and seek in the resulting MP4, verifies selection
 of its two alternate audio streams and embedded subtitle, checks the
 selection state displayed by the track menus, adds it to Library
-by reference, and captures the Convert workspace at both sizes and
-appearances. In regular use, Add to Library is explicit and never moves or
+by reference, and captures the Convert workspace at compact, standard,
+and large sizes in both appearances. The compact 720×520 request has
+its own AppKit geometry bounds; larger screenshots cannot stand in for it.
+In regular use, Add to Library is explicit and never moves or
 copies the output. Library Actions can also prepare a selected local video
 in Convert without starting a job or changing that video's reference.
 The file pickers include known fallback containers such as MKV and WebM even

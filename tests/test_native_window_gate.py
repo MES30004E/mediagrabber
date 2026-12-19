@@ -96,13 +96,13 @@ def test_smoke_refuses_symlink_or_nonempty_state_without_changing_it(tmp_path):
 
 @pytest.mark.parametrize(("problem", "message"), [
     (None, None),
-    ("missing", "exactly 12"),
+    ("missing", "exactly 18"),
     ("same appearance", "Light and Dark captures are identical"),
     ("same workspace", "workspace captures are not distinct"),
     ("small", "capture too small"),
     ("corrupt", "missing or invalid PNG"),
 ])
-def test_native_gate_requires_twelve_distinct_sized_captures(tmp_path, monkeypatch, problem, message):
+def test_native_gate_requires_distinct_captures_at_all_requested_sizes(tmp_path, monkeypatch, problem, message):
     state = tmp_path / "state"
     state.mkdir()
     output = tmp_path / "captures"
@@ -128,7 +128,8 @@ def test_native_gate_requires_twelve_distinct_sized_captures(tmp_path, monkeypat
             database.close()
         for screen in ("download", "library", "history"):
             for theme in ("light", "dark"):
-                for width, height in ((900, 650), (1180, 820)):
+                for size in check_native_window.SIZES:
+                    width, height = map(int, size.split("x"))
                     appearance = "light" if problem == "same appearance" else theme
                     workspace = "download" if problem == "same workspace" else screen
                     marker = f"{workspace}:{appearance}".encode()

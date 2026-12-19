@@ -14,7 +14,7 @@ import wave
 from PIL import Image
 
 
-def check_capture(path: Path) -> tuple[int, int, bytes]:
+def check_capture(path: Path, *, compact: bool = False) -> tuple[int, int, bytes]:
     try:
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 24_000_000:
             raise ValueError("Expected a bounded regular image")
@@ -31,7 +31,8 @@ def check_capture(path: Path) -> tuple[int, int, bytes]:
             pixels = visible.convert("RGB")
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as error:
         raise ValueError(f"{path.name}: missing or invalid PNG") from error
-    if width < 850 or height < 550:
+    min_width, min_height = (690, 480) if compact else (850, 550)
+    if width < min_width or height < min_height:
         raise ValueError(f"{path.name}: capture too small ({width}×{height})")
     if all(high - low < 12 for low, high in pixels.getextrema()):
         raise ValueError(f"{path.name}: capture appears blank")
@@ -40,7 +41,7 @@ def check_capture(path: Path) -> tuple[int, int, bytes]:
 
 SCREENS = ("download", "library", "history")
 THEMES = ("light", "dark")
-SIZES = ("900x650", "1180x820")
+SIZES = ("720x520", "900x650", "1180x820")
 REQUIRED_NATIVE_CHECKS = {
     "NATIVE_WORKER hello/ping/shutdown passed",
     "NATIVE_LIBRARY synthetic PCM playback and seek passed (muted)",
@@ -75,7 +76,7 @@ def verify_captures(output: Path, *, media_tools: bool = False) -> None:
         raise ValueError(f"Expected exactly {len(expected)} native window captures")
     rendered = {}
     for name in sorted(expected):
-        width, height, fingerprint = check_capture(output / name)
+        width, height, fingerprint = check_capture(output / name, compact=name.endswith("-720x520.png"))
         rendered[name] = (width, height, fingerprint)
         print(f"Verified {name}: {width}×{height} pixels")
     for size in SIZES:

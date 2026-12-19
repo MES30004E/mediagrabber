@@ -124,11 +124,11 @@ enum NativeWindowSmoke {
                         }
                         guard libraryPlayerReady else { throw Failure.library }
                     }
-                    for (width, height) in [(900, 650), (1180, 820)] {
+                    for (width, height) in [(720, 520), (900, 650), (1180, 820)] {
                         window.setContentSize(NSSize(width: width, height: height))
                         let view = try await settledContent(of: window, matching: appearanceName)
                         let filename = "\(screen.rawValue)-\(label)-\(width)x\(height).png"
-                        try capture(view, to: destination, filename: filename)
+                        try capture(view, to: destination, filename: filename, compact: width == 720)
                     }
                 }
             }
@@ -204,13 +204,17 @@ enum NativeWindowSmoke {
         return (pendingID, output)
     }
 
-    private static func capture(_ view: NSView, to destination: URL, filename: String) throws {
+    private static func capture(_ view: NSView, to destination: URL, filename: String, compact: Bool) throws {
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
         let bounds = view.bounds
         let actual = "\(Int(bounds.width))x\(Int(bounds.height))"
         print("NATIVE_LAYOUT \(filename) actual=\(actual) appearance=\(view.effectiveAppearance.name.rawValue)")
-        guard bounds.width >= 850, bounds.height >= 550 else { throw Failure.geometry }
+        if compact {
+            guard (690...770).contains(bounds.width), (480...570).contains(bounds.height) else { throw Failure.geometry }
+        } else {
+            guard bounds.width >= 850, bounds.height >= 550 else { throw Failure.geometry }
+        }
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: bounds) else { throw Failure.image }
         view.cacheDisplay(in: bounds, to: bitmap)
         guard let png = bitmap.representation(using: .png, properties: [:]) else { throw Failure.image }

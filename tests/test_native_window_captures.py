@@ -26,7 +26,7 @@ def test_native_capture_check_requires_distinct_workspaces_and_appearances(tmp_p
     with pytest.raises(ValueError, match="native workspace captures are not distinct"):
         verify_captures(tmp_path, media_tools=media_tools)
     duplicate.unlink()
-    with pytest.raises(ValueError, match=f"exactly {len(screens) * 4}"):
+    with pytest.raises(ValueError, match=f"exactly {len(screens) * len(SIZES) * len(THEMES)}"):
         verify_captures(tmp_path, media_tools=media_tools)
 
 
@@ -38,3 +38,13 @@ def test_capture_check_rejects_blank_and_header_only_screens(tmp_path):
     capture.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" + struct.pack(">II", 900, 650) + b"\0" * 4096)
     with pytest.raises(ValueError, match="missing or invalid PNG"):
         check_capture(capture)
+
+
+def test_compact_capture_uses_its_own_size_budget(tmp_path):
+    path = tmp_path / "compact.png"
+    image = Image.new("RGB", (720, 520), "white")
+    ImageDraw.Draw(image).rectangle((0, 0, 90, 90), fill="black")
+    image.save(path)
+    assert check_capture(path, compact=True)[:2] == (720, 520)
+    with pytest.raises(ValueError, match="capture too small"):
+        check_capture(path)
