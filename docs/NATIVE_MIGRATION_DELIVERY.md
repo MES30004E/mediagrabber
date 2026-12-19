@@ -200,3 +200,16 @@ and failed writes are not published as successful imports. Hosted debug smoke
 uses an in-memory library and does not touch the user catalog. This file is
 not the download archive: archive integration, cross-process ownership, and
 bookmark-backed access for a future sandboxed build still need qualification.
+
+### Disposable native preview bundle
+
+The native branch's hosted window gate now stages `MediaGrabber.app` in a
+fresh runner directory, with native bundle display metadata and a byte-for-byte
+copy of the original `AppIcon.icns`. It checks the icon, ad-hoc signs and
+verifies the disposable bundle, then launches its own executable for the
+window check. The preview identifier is distinct from the installed fallback
+and is not a production identity decision. No local codesign, install,
+distribution or artifact upload is involved. The bundle does not yet ship the
+Python worker or media tools; it is not a standalone download application.
+Four local staging tests and five window-verifier tests passed. The bundled
+native launch still needs hosted execution.
