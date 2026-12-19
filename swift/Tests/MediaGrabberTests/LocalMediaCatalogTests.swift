@@ -24,4 +24,17 @@ final class LocalMediaCatalogTests: XCTestCase {
         XCTAssertEqual(catalog.matching("", kind: .all, order: .recent).map(\.id), [audio, second, first])
         XCTAssertTrue(catalog.matching("absent", kind: .all, order: .title).isEmpty)
     }
+
+    func testTitleOrderAndFilteringUpdateAfterRelinkWithoutChangingRecentOrder() {
+        var catalog = LocalMediaCatalog()
+        let first = URL(fileURLWithPath: "/fixture/clip 10.mp4")
+        let second = URL(fileURLWithPath: "/fixture/clip 2.mp4")
+        let moved = URL(fileURLWithPath: "/fixture/clip 1.mp4")
+        catalog.add([first, second])
+        XCTAssertEqual(catalog.matching("", kind: .video, order: .title).map(\.id), [second, first])
+        XCTAssertTrue(catalog.replaceReference(first, with: moved))
+        XCTAssertEqual(catalog.matching("", kind: .video, order: .title).map(\.id), [moved, second])
+        XCTAssertEqual(catalog.matching("", kind: .video, order: .recent).map(\.id), [second, moved])
+        XCTAssertEqual(catalog.matching("clip 1", kind: .video, order: .title).map(\.id), [moved])
+    }
 }

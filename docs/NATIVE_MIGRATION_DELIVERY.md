@@ -469,6 +469,11 @@ the catalog can change, and a failed save keeps the prior entry. Imported
 entries do not carry archive fingerprints, so the confirmation explicitly
 disclaims identity verification. This Library action does not change
 download History, duplicate admission, or any media file.
+Library title ordering is now computed when references change and reused
+while searching, filtering or selecting. Relinking updates the title order
+without changing the item's position in the recently added view. This
+removes repeated sorting from view redraws; large-Library interaction timing
+is still unqualified.
 
 The fallback window, About menu, diagnostics, bundle display metadata and
 Chrome Companion interface now use MediaGrabber branding. The current

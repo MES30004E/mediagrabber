@@ -16,6 +16,7 @@ struct LocalMediaCatalog {
 
     private(set) var entries: [Entry] = []
     private var known: [URL: URL] = [:]
+    private var byTitle: [Entry] = []
 
     private static func entry(for url: URL) -> Entry? {
         guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost" else { return nil }
@@ -27,6 +28,7 @@ struct LocalMediaCatalog {
 
     @discardableResult
     mutating func add(_ urls: [URL]) -> [URL] {
+        let previousCount = entries.count
         var accepted: [URL] = []
         for url in urls {
             guard let entry = Self.entry(for: url) else { continue }
@@ -37,6 +39,7 @@ struct LocalMediaCatalog {
             }
             if let existing = known[key] { accepted.append(existing) }
         }
+        if entries.count != previousCount { sortTitles() }
         return accepted
     }
 
@@ -51,22 +54,26 @@ struct LocalMediaCatalog {
         entries[index] = entry
         known.removeValue(forKey: oldKey)
         known[newKey] = new
+        sortTitles()
         return true
+    }
+
+    private mutating func sortTitles() {
+        byTitle = entries.sorted {
+            let comparison = $0.title.localizedStandardCompare($1.title)
+            if comparison == .orderedSame { return $0.url.absoluteString < $1.url.absoluteString }
+            return comparison == .orderedAscending
+        }
     }
 
     func matching(_ query: String, kind: Kind, order: Order) -> [Entry] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = entries.filter {
+        let matches: (Entry) -> Bool = {
             (kind == .all || $0.kind == kind) && (term.isEmpty || $0.title.localizedStandardContains(term))
         }
         switch order {
-        case .recent: return Array(matches.reversed())
-        case .title:
-            return matches.sorted {
-                let comparison = $0.title.localizedStandardCompare($1.title)
-                if comparison == .orderedSame { return $0.url.absoluteString < $1.url.absoluteString }
-                return comparison == .orderedAscending
-            }
+        case .recent: return entries.reversed().filter(matches)
+        case .title: return byTitle.filter(matches)
         }
     }
 }
