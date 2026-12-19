@@ -3,6 +3,24 @@ import XCTest
 @testable import MediaGrabber
 
 final class LocalPlaybackTests: XCTestCase {
+    func testUnmountPathMatchDoesNotConfuseSiblingVolumes() {
+        let volume = URL(fileURLWithPath: "/Volumes/Media", isDirectory: true)
+        XCTAssertTrue(LocalPlayback.contains(URL(fileURLWithPath: "/Volumes/Media/folder/song.wav"), on: volume))
+        XCTAssertFalse(LocalPlayback.contains(URL(fileURLWithPath: "/Volumes/Media Backup/song.wav"), on: volume))
+        XCTAssertFalse(LocalPlayback.contains(URL(fileURLWithPath: "/Volumes/Media/../Other/song.wav"), on: volume))
+    }
+
+    func testReadabilityIsRecheckedAfterSelectedFileDisappears() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([1]).write(to: file, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try LocalPlayback.checkReadableFile(at: file)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertThrowsError(try LocalPlayback.checkReadableFile(at: file)) {
+            XCTAssertTrue(LocalPlayback.isUnavailable($0))
+        }
+    }
+
     func testMissingFileOffersLocationRecoveryButUnsupportedCodecDoesNot() async throws {
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("wav")

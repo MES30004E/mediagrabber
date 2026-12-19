@@ -13,14 +13,25 @@ enum LocalPlayback {
         return [.fileNoSuchFile, .fileReadNoSuchFile, .fileReadNoPermission].contains(cocoa.code)
     }
 
-    static func asset(at url: URL) async throws -> AVURLAsset {
+    static func checkReadableFile(at url: URL) throws {
         guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost" else {
             throw Failure.notLocal
         }
-        // A saved URL may cache resource attributes. Check the current path
-        // while retaining the original URL for the security-scoped asset.
         let info = try URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isRegularFileKey, .isReadableKey])
         guard info.isRegularFile == true, info.isReadable == true else { throw Failure.unavailable }
+    }
+
+    static func contains(_ file: URL, on volume: URL) -> Bool {
+        guard file.isFileURL, volume.isFileURL else { return false }
+        let root = volume.standardizedFileURL.pathComponents
+        let target = file.standardizedFileURL.pathComponents
+        return !root.isEmpty && target.count > root.count && target.starts(with: root)
+    }
+
+    static func asset(at url: URL) async throws -> AVURLAsset {
+        // A saved URL may cache resource attributes. Check the current path
+        // while retaining the original URL for the security-scoped asset.
+        try checkReadableFile(at: url)
         let asset = AVURLAsset(url: url)
         guard try await asset.load(.isPlayable) else { throw Failure.unsupported }
         try Task.checkCancellation()
@@ -74,6 +85,7 @@ struct LocalPlaybackWorkspace: View {
     @State private var marked: URL?
     @State private var player = AVPlayer()
     @State private var selected: URL?
+    @State private var mountedVolume: URL?
     @State private var status = "Choose a local audio or video file."
     @State private var work: Task<Void, Never>?
     @State private var readiness: NSKeyValueObservation?
@@ -101,8 +113,10 @@ struct LocalPlaybackWorkspace: View {
                 Button("Open Selected") { if let marked { open(marked) } }
                     .disabled(!results.contains { $0.id == marked })
                 if let selected {
-                    Button("Show in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([selected])
+                    if !unavailable {
+                        Button("Show in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([selected])
+                        }
                     }
                     Button("Close Media", action: clear)
                 }
@@ -197,6 +211,13 @@ struct LocalPlaybackWorkspace: View {
         } message: { target in
             Text("MediaGrabber will check whether \(target.candidate.lastPathComponent) can play, but can’t prove it’s the original file. No media files will be moved or copied.")
         }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)
+            .receive(on: RunLoop.main)) { note in
+            guard let selection = selected, let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
+                  mountedVolume?.standardizedFileURL == volume.standardizedFileURL ||
+                    LocalPlayback.contains(selection, on: volume) else { return }
+            showFailure(unavailable: true)
+        }
         .onDisappear(perform: clear)
     }
 
@@ -209,6 +230,7 @@ struct LocalPlaybackWorkspace: View {
             do {
                 let asset = try await LocalPlayback.asset(at: url)
                 try Task.checkCancellation()
+                mountedVolume = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.volumeURLKey]).volume
                 let item = AVPlayerItem(asset: asset)
                 player.replaceCurrentItem(with: item)
                 hasPlayerItem = true
@@ -217,7 +239,8 @@ struct LocalPlaybackWorkspace: View {
                         guard player.currentItem === observed else { return }
                         switch observed.status {
                         case .readyToPlay: status = ""
-                        case .failed: showFailure()
+                        case .failed:
+                            showFailure(unavailable: fileUnavailable(url, playerError: observed.error))
                         default: status = "Preparing playback…"
                         }
                     }
@@ -254,8 +277,25 @@ struct LocalPlaybackWorkspace: View {
         }
     }
 
+    private func fileUnavailable(_ url: URL, playerError: Error?) -> Bool {
+        do {
+            try LocalPlayback.checkReadableFile(at: url)
+            return playerError.map(LocalPlayback.isUnavailable) ?? false
+        } catch {
+            return LocalPlayback.isUnavailable(error)
+        }
+    }
+
     private func showFailure(unavailable: Bool = false) {
+        work?.cancel()
+        work = nil
+        readiness = nil
         player.pause()
+        player.replaceCurrentItem(with: nil)
+        hasPlayerItem = false
+        tracks = nil
+        scopedURL?.stopAccessingSecurityScopedResource()
+        scopedURL = nil
         failed = true
         self.unavailable = unavailable
         status = unavailable ? "This file is unavailable. Reconnect its drive or locate the file." :
@@ -273,6 +313,7 @@ struct LocalPlaybackWorkspace: View {
         scopedURL = nil
         hasPlayerItem = false
         selected = nil
+        mountedVolume = nil
         failed = false
         unavailable = false
         replacement = nil

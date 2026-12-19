@@ -547,3 +547,9 @@ History can now display readable records when another record is damaged or
 unreadable. It reports the count and leaves the affected records untouched.
 Duplicate admission still requires a complete journal snapshot, so an
 unreadable record cannot silently authorize a new download.
+
+Library playback now handles drive unmounts and rechecks the current file
+when the player reports a failure. It clears the failed player item and
+releases scoped access, retaining the catalog entry and offering Locate File
+for unavailable media. It does not delete media or claim the file is gone.
+Actual physical drive removal and reconnection still need manual validation.
