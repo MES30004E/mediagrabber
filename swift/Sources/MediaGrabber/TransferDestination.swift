@@ -5,16 +5,31 @@ import Foundation
 /// creates missing parents, reuses an existing child, or grants cleanup rights.
 struct TransferDestination {
     let directory: URL
+    let volumeID: UUID
     private let device: dev_t
     private let inode: ino_t
+    private let volumeAt: @Sendable (URL) -> UUID?
 
-    enum Failure: Error { case invalidParent, reservationFailed, replaced, notEmpty, outsideReservation }
+    enum Failure: Error { case invalidParent, storageUnavailable, reservationFailed, replaced, notEmpty, outsideReservation }
 
-    static func reserve(in parent: URL, attempt: UUID = UUID()) throws -> Self {
+    static func writableLocalVolume(_ path: URL) -> UUID? {
+        // Fresh URL instance avoids reusing resource metadata cached by the picker.
+        let fresh = URL(fileURLWithPath: path.path)
+        guard let info = try? fresh.resourceValues(forKeys: [.volumeUUIDStringKey, .volumeIsLocalKey, .volumeIsReadOnlyKey]),
+              info.volumeIsLocal == true, info.volumeIsReadOnly == false,
+              let identifier = info.volumeUUIDString else { return nil }
+        return UUID(uuidString: identifier)
+    }
+
+    static func reserve(
+        in parent: URL, attempt: UUID = UUID(),
+        volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.writableLocalVolume($0) }
+    ) throws -> Self {
         guard parent.isFileURL, parent.host == nil || parent.host == "" || parent.host == "localhost" else {
             throw Failure.invalidParent
         }
         let root = parent.resolvingSymlinksInPath()
+        guard let volume = volumeAt(root) else { throw Failure.storageUnavailable }
         let parentFD = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard parentFD >= 0 else { throw Failure.invalidParent }
         defer { _ = close(parentFD) }
@@ -26,7 +41,7 @@ struct TransferDestination {
               info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) else {
             throw Failure.replaced
         }
-        let result = Self(directory: child, device: info.st_dev, inode: info.st_ino)
+        let result = Self(directory: child, volumeID: volume, device: info.st_dev, inode: info.st_ino, volumeAt: volumeAt)
         try result.validateIdentity()
         return result
     }
@@ -46,13 +61,15 @@ struct TransferDestination {
             var info = stat()
             guard path.hasPrefix("/"), !output.pathComponents.contains(".."),
                   output.deletingLastPathComponent().resolvingSymlinksInPath().path == directory.path,
-                  lstat(path, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG), info.st_size > 0 else {
+                  lstat(path, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+                  info.st_dev == device, info.st_size > 0 else {
                 throw Failure.outsideReservation
             }
         }
     }
 
     private func validateIdentity() throws {
+        guard volumeAt(directory) == volumeID else { throw Failure.storageUnavailable }
         var info = stat()
         guard lstat(directory.path, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR),
               info.st_dev == device, info.st_ino == inode else { throw Failure.replaced }

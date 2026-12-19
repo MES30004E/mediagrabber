@@ -320,3 +320,11 @@ journal: readable states, output names, search, refresh and explicit empty/error
 states. It does not scan outputs, replay attempts, delete records, or import
 fallback history. The existing synthetic transfer path remains the only
 producer covered so far; user-facing native download admission is still off.
+
+Native attempt reservation now requires a writable local volume with a
+persistent Foundation volume UUID. It checks that identity again before dispatch
+and output acceptance, and keeps the UUID with the attempt journal. Unknown or
+replaced storage is held even if a directory is still reachable at the same
+path. Tests simulate absent and changed identities without mounting devices.
+Physical external-drive behavior, cross-process ownership and worker-side
+dispatch checks still need qualification.

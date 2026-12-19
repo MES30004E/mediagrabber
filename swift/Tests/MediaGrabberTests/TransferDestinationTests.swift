@@ -67,4 +67,35 @@ final class TransferDestinationTests: XCTestCase {
         XCTAssertThrowsError(try attempt.validateEmpty())
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: original.path).count, 1)
     }
+
+    func testUnknownVolumeDoesNotCreateAttemptDirectory() throws {
+        let root = try parent()
+        XCTAssertThrowsError(try TransferDestination.reserve(in: root, volumeAt: { _ in nil })) {
+            guard case TransferDestination.Failure.storageUnavailable = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+
+    func testVolumeMismatchHoldsEvenWhenAttemptInodeDidNotChange() throws {
+        final class Volume: @unchecked Sendable {
+            private let lock = NSLock()
+            private var id = UUID()
+            func current() -> UUID {
+                lock.lock(); defer { lock.unlock() }
+                return id
+            }
+            func replace() {
+                lock.lock(); defer { lock.unlock() }
+                id = UUID()
+            }
+        }
+        let volume = Volume()
+        let root = try parent()
+        let attempt = try TransferDestination.reserve(in: root, volumeAt: { _ in volume.current() })
+        try attempt.validateEmpty()
+        volume.replace()
+        XCTAssertThrowsError(try attempt.validateEmpty()) {
+            guard case TransferDestination.Failure.storageUnavailable = $0 else { return XCTFail("\($0)") }
+        }
+    }
 }

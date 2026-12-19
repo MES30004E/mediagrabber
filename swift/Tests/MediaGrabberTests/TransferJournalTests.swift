@@ -33,6 +33,7 @@ final class TransferJournalTests: XCTestCase {
         let recovered = try await reopened.recover()
         XCTAssertEqual(recovered.map(\.id), [id])
         XCTAssertEqual(recovered.map(\.state), [.interrupted])
+        XCTAssertEqual(recovered.first?.volumeID, destination.volumeID)
         XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
         XCTAssertTrue(recovered.allSatisfy { $0.files.isEmpty })
         await journal.stopTracking(id)
