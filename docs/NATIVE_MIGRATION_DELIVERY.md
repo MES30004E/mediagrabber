@@ -237,3 +237,21 @@ missing-file code without suppressing corrupt or inaccessible catalog errors.
 The original round-trip regression is unchanged; a missing-parent test ensures
 first launch does not create an empty file or directory. The bundle launch step
 did not run on the failing commit.
+
+The fix passed hosted macOS on exact `7ff2f52` in
+[run 50503677843](https://github.com/MES30004E/mediagrabber/actions/runs/50503677843).
+The Swift build and all 39 tests passed, including all five Library persistence
+tests. The staged signed native bundle retained the original icon and started
+its frozen worker for hello/ping/shutdown. All four own-window captures passed:
+Light and Dark at 900×650 and at runner-clamped 1180×684. Backend 61, Cocoa
+fallback 288 and all nine protocol fixtures passed. Linux passed 1,210 Python
+and 10 JavaScript tests. This does not qualify
+frozen download extraction, human visual review, playback controls, or
+release distribution. Fallback packaging was still running at verification.
+
+Native Download review now displays Spotify match scores as estimates and
+leaves candidates unselected, including unscored Spotify rows. Mixed batches
+still preselect ordinary media, and bulk selection never silently adds a
+candidate. The new Swift regression covers a mixed batch and explicit
+selection. This changes preview behavior only; native queue admission is not
+yet connected.

@@ -130,15 +130,22 @@ private struct PreviewWorkspace: View {
                 }
                 Text(service == nil ? "The analysis worker is not configured." : status)
                 if preview.stage == .ready && !preview.rows.isEmpty {
+                    if preview.requiresMatchReview {
+                        Text("Select the matches you want to keep. Match scores are estimates.")
+                            .foregroundColor(.secondary)
+                    }
                     Table(preview.rows.map(PreviewRow.init), selection: Binding(
                         get: { preview.selected }, set: { preview.select($0) }
                     )) {
                         TableColumn("Title", value: \.item.title)
                         TableColumn("Uploader", value: \.item.uploader)
                         TableColumn("Source", value: \.item.source)
+                        TableColumn("Match") { row in
+                            Text(row.matchLabel)
+                        }
                     }
                     HStack {
-                        Button("Select All") { preview.selectAll() }
+                        Button(preview.requiresMatchReview ? "Select Non-Matches" : "Select All") { preview.selectAll() }
                         Button("Select None") { preview.select([]) }
                         Spacer()
                         Text("\(preview.selected.count) selected")
@@ -181,4 +188,9 @@ private struct PreviewWorkspace: View {
 private struct PreviewRow: Identifiable {
     let item: MediaItem
     var id: UUID { item.sourceID }
+    var matchLabel: String {
+        guard PreviewState.isMatchCandidate(item) else { return "—" }
+        guard let confidence = item.confidence, confidence.isFinite else { return "Unscored" }
+        return (min(100, max(0, confidence)) / 100).formatted(.percent.precision(.fractionLength(0)))
+    }
 }

@@ -7,6 +7,7 @@ struct PreviewState {
     private(set) var requestID: UUID?
     private(set) var rows: [MediaItem] = []
     private(set) var selected: Set<UUID> = []
+    private(set) var requiresMatchReview = false
     private var pending: [MediaItem] = []
     private var seen: Set<UUID> = []
 
@@ -30,7 +31,8 @@ struct PreviewState {
         case .analysisCompleted(let value):
             guard value.count == pending.count else { finish(.failed); return }
             rows = pending
-            selected = seen
+            requiresMatchReview = rows.contains(where: Self.isMatchCandidate)
+            selected = Set(rows.lazy.filter { !Self.isMatchCandidate($0) }.map(\.sourceID))
             finish(.ready)
         case .analysisCancelled: finish(.cancelled)
         case .failure:
@@ -45,13 +47,21 @@ struct PreviewState {
     }
 
     mutating func selectAll() {
-        if stage == .ready { selected = seen }
+        guard stage == .ready else { return }
+        selected.formUnion(rows.lazy.filter { !Self.isMatchCandidate($0) }.map(\.sourceID))
+    }
+
+    static func isMatchCandidate(_ item: MediaItem) -> Bool {
+        if item.confidence != nil { return true }
+        // Explicit metadata-source check also covers candidates with no score.
+        guard let host = URLComponents(string: item.originalDisplayURL)?.host?.lowercased() else { return false }
+        return host == "spotify.com" || host.hasSuffix(".spotify.com")
     }
 
     mutating func finish(_ result: Stage) {
         stage = result
         requestID = nil
         pending = []
-        if result != .ready { seen = []; selected = []; rows = [] }
+        if result != .ready { seen = []; selected = []; rows = []; requiresMatchReview = false }
     }
 }

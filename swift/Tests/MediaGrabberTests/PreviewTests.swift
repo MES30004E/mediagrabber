@@ -30,6 +30,41 @@ final class PreviewTests: XCTestCase {
         XCTAssertTrue(preview.selected.isEmpty)
     }
 
+    func testSpotifyCandidatesRequireExplicitSelectionEvenInMixedBatches() throws {
+        var preview = PreviewState()
+        let request = UUID(), plain = UUID(), scored = UUID(), unscored = UUID()
+        preview.begin(request)
+        try preview.accept(item(request, source: plain, origin: "https://example.test/one"))
+        try preview.accept(item(request, source: scored, origin: "https://open.spotify.com/track/one", confidence: 97))
+        try preview.accept(item(request, source: unscored, origin: "https://open.spotify.com/track/two"))
+        try preview.accept(completion(request, count: 3))
+        XCTAssertTrue(preview.requiresMatchReview)
+        XCTAssertEqual(preview.selected, [plain])
+        preview.select([])
+        preview.selectAll()
+        XCTAssertEqual(preview.selected, [plain])
+        preview.select([unscored])
+        preview.selectAll()
+        XCTAssertEqual(preview.selected, [plain, unscored])
+    }
+
+    private func item(_ id: UUID, source: UUID, origin: String, confidence: Double? = nil) throws -> BackendMessage {
+        let fields: [String: Any] = [
+            "source_id": source.uuidString, "title": "Synthetic match", "uploader": "",
+            "display_url": "https://youtube.test/watch", "original_display_url": origin,
+            "source": "Youtube", "collection_title": "", "collection_type": "",
+            "confidence": confidence.map { $0 as Any } ?? NSNull(),
+            "available_subtitles": [], "automatic_captions": []
+        ]
+        return try BackendMessage.decode(JSONSerialization.data(withJSONObject: [
+            "protocol_version": ProtocolContract.version, "kind": "event", "type": "analysis.item",
+            "request_id": id.uuidString, "session_id": UUID().uuidString,
+            "job_id": NSNull(), "source_id": source.uuidString,
+            "timestamp": "2026-01-01T00:00:00Z", "sequence": 2,
+            "payload": ["item": fields]
+        ]))
+    }
+
     private func completion(_ id: UUID, count: Int) throws -> BackendMessage {
         try BackendMessage.decode(JSONSerialization.data(withJSONObject: [
             "protocol_version": ProtocolContract.version, "kind": "event", "type": "analysis.completed",
