@@ -1,8 +1,10 @@
 """Narrow local conversion entry point for the native console worker."""
 from pathlib import Path
 from dataclasses import replace
+import ctypes
 import os
 import stat
+import sys
 from threading import Event
 from typing import Callable
 from uuid import uuid4
@@ -15,6 +17,20 @@ NATIVE_PRESETS = {
     "remux": "Original / Remux",
 }
 NATIVE_RESOLUTIONS = {"original": "Keep Original", "1080p": "1080p", "720p": "720p"}
+
+
+def _publish_exclusively(directory: int, pending: str, output: str) -> None:
+    if sys.platform == "darwin":
+        # Darwin <sys/stdio.h>: RENAME_EXCL. Use names relative to the
+        # verified directory rather than following its original path again.
+        rename_exclusive = ctypes.CDLL(None, use_errno=True).renameatx_np
+        rename_exclusive.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+        rename_exclusive.restype = ctypes.c_int
+        if rename_exclusive(directory, os.fsencode(pending), directory, os.fsencode(output), 0x00000004) != 0:
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code))
+    else:
+        os.link(pending, output, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
 
 
 def validate_output_name(name: str) -> None:
@@ -47,28 +63,31 @@ def convert_in_reserved_folder(source_path: str, destination_path: str, device: 
     if not stat.S_ISREG(source.lstat().st_mode):
         raise ValueError('Expected a regular input file')
 
-    def check_destination():
-        entry = destination.lstat()
+    def check_destination(entry):
         if not stat.S_ISDIR(entry.st_mode) or (entry.st_dev, entry.st_ino) != (device, inode):
             raise ValueError('The reserved output folder changed')
 
-    check_destination()
-    if any(destination.iterdir()):
-        raise ValueError('Expected an empty reserved output folder')
-    # Publish with a no-overwrite link after the existing engine finishes and
-    # verifies a privately staged output. This never replaces a racing file.
-    pending = destination / f'.native-conversion-{uuid4().hex}.mp4'
-    output = destination / output_name
+    check_destination(destination.lstat())
+    directory = os.open(destination, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
-        convert_local_video(str(source), str(pending), options, cancelled=cancelled, progress=progress)
-        check_destination()
-        entry = pending.lstat()
-        if not stat.S_ISREG(entry.st_mode) or entry.st_size <= 0:
-            raise ValueError('Expected a verified conversion output')
-        if cancelled is not None and cancelled.is_set():
-            raise ConversionCancelled()
-        os.link(pending, output, follow_symlinks=False)
+        check_destination(os.fstat(directory))
+        if os.listdir(directory):
+            raise ValueError('Expected an empty reserved output folder')
+        pending = destination / f'.native-conversion-{uuid4().hex}.mp4'
+        try:
+            convert_local_video(str(source), str(pending), options, cancelled=cancelled, progress=progress)
+            check_destination(destination.lstat())
+            entry = os.stat(pending.name, dir_fd=directory, follow_symlinks=False)
+            if not stat.S_ISREG(entry.st_mode) or entry.st_size <= 0:
+                raise ValueError('Expected a verified conversion output')
+            if cancelled is not None and cancelled.is_set():
+                raise ConversionCancelled()
+            _publish_exclusively(directory, pending.name, output_name)
+        finally:
+            # The descriptor still addresses the owned folder if its path changes.
+            try:
+                os.unlink(pending.name, dir_fd=directory)
+            except FileNotFoundError:
+                pass
     finally:
-        # Don't touch anything at a replacement path.
-        check_destination()
-        pending.unlink(missing_ok=True)
+        os.close(directory)

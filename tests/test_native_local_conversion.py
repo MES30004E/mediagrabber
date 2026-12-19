@@ -57,6 +57,29 @@ def test_native_conversion_rejects_wrong_reservation_before_engine(tmp_path, mon
         local_conversion.convert_in_reserved_folder(str(source), str(tmp_path), 0, 0)
 
 
+def test_native_conversion_does_not_publish_or_clean_up_at_replaced_path(tmp_path, monkeypatch):
+    source = tmp_path / "original.mov"
+    source.write_bytes(b"original")
+    destination = tmp_path / "reserved"
+    destination.mkdir()
+    renamed = tmp_path / "moved"
+    identity = destination.stat()
+
+    def convert(path, output, profile, *, cancelled=None, progress=None):
+        pending = Path(output)
+        pending.write_bytes(b"verified output")
+        destination.rename(renamed)
+        destination.mkdir()
+        (destination / pending.name).write_bytes(b"unrelated")
+
+    monkeypatch.setattr(local_conversion, "convert_local_video", convert)
+    with pytest.raises(ValueError, match="reserved output folder changed"):
+        local_conversion.convert_in_reserved_folder(str(source), str(destination), identity.st_dev, identity.st_ino)
+    assert list(renamed.iterdir()) == []
+    assert [p.read_bytes() for p in destination.iterdir()] == [b"unrelated"]
+    assert source.read_bytes() == b"original"
+
+
 def test_native_conversion_does_not_publish_when_cancelled_after_verification(tmp_path, monkeypatch):
     source = tmp_path / 'original.mov'
     source.write_bytes(b'original')
