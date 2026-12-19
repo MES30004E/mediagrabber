@@ -115,3 +115,11 @@ and existing saved jobs still decode without guessing an ID. This deliberately
 does not change the Swift protocol, queue admission, filenames or cleanup.
 The archive still needs final-extraction identity reconciliation and durable
 artifact/volume verification before any automatic skip or relink is enabled.
+
+`archive_policy.py` now classifies batches from supplied filesystem evidence:
+verified copies skip by default; all-definitely-missing copies are eligible;
+unavailable or uncertain copies hold; explicit Force never duplicates an
+active job. Unknown identities are not collapsed. A 5,000-row regression
+checks stable row order and one lookup per distinct inactive identity.
+These are decision rules, not evidence that the filesystem was checked.
+No UI or dispatcher consumes them yet.
