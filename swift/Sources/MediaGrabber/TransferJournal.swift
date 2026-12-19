@@ -3,8 +3,12 @@ import Foundation
 /// Process-owned recovery records, separate from the fallback DB. They describe
 /// observed outcomes, never authorize replay or deletion.
 actor TransferJournal {
-    struct Record: Codable, Equatable, Identifiable {
-        enum State: String, Codable { case pending, completed, interrupted }
+    struct Record: Codable, Equatable, Identifiable, Sendable {
+        enum State: String, Codable, Sendable { case pending, completed, interrupted }
+        struct Relink: Codable, Equatable, Sendable {
+            let volumeID: UUID
+            let file: TransferDestination.FileEvidence
+        }
         let id: UUID
         let directory: String
         let started: Date
@@ -13,6 +17,11 @@ actor TransferJournal {
         var state: State
         var files: [String]
         var fileEvidence: [TransferDestination.FileEvidence]? = nil
+        var relink: Relink? = nil
+
+        var canRelink: Bool {
+            state == .completed && files.count == 1 && fileEvidence?.map(\.path) == files
+        }
 
         var statusLabel: String {
             switch state {
@@ -23,6 +32,7 @@ actor TransferJournal {
         }
 
         var outputLabel: String {
+            if let relink { return URL(fileURLWithPath: relink.file.path).lastPathComponent }
             if let first = files.first { return URL(fileURLWithPath: first).lastPathComponent }
             return URL(fileURLWithPath: directory).lastPathComponent
         }
@@ -33,12 +43,13 @@ actor TransferJournal {
             return records.filter {
                 $0.statusLabel.localizedStandardContains(term) ||
                 $0.directory.localizedStandardContains(term) ||
-                $0.files.contains { $0.localizedStandardContains(term) }
+                $0.files.contains { $0.localizedStandardContains(term) } ||
+                $0.relink?.file.path.localizedStandardContains(term) == true
             }
         }
     }
 
-    enum Failure: Error { case invalidTransition, invalidRecord }
+    enum Failure: Error { case invalidTransition, invalidRecord, relinkNotVerified }
     enum Admission: Equatable { case new, missing, existing, storageUnavailable, needsVerification, active, forced }
     private let directory: URL
     private var owned: [UUID: Record] = [:]
@@ -64,6 +75,17 @@ actor TransferJournal {
         var sawUnverified = locations.count > 4
         for record in locations.prefix(4) {
             try Task.checkCancellation()
+            if let relink = record.relink, record.canRelink, let original = record.fileEvidence?.first,
+               original.size == relink.file.size, original.sha256 == relink.file.sha256 {
+                let folder = URL(fileURLWithPath: relink.file.path).deletingLastPathComponent().path
+                switch TransferDestination.recheckArchive(directory: folder, volumeID: relink.volumeID,
+                    files: [relink.file.path], evidence: [relink.file], volumeAt: volumeAt) {
+                case .verified: return force ? .forced : .existing
+                case .unavailable: sawUnavailable = true
+                case .unverified: sawUnverified = true
+                case .missing: break
+                }
+            }
             guard let volumeID = record.volumeID else { sawUnverified = true; continue }
             switch TransferDestination.recheckArchive(directory: record.directory,
                 volumeID: volumeID, files: record.files, evidence: record.fileEvidence, volumeAt: volumeAt) {
@@ -75,6 +97,20 @@ actor TransferJournal {
         }
         if sawUnavailable { return .storageUnavailable }
         return sawUnverified ? .needsVerification : .missing
+    }
+
+    func relink(
+        _ id: UUID, to selected: URL,
+        volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
+    ) throws {
+        try Task.checkCancellation()
+        guard var record = try recover().first(where: { $0.id == id }),
+              record.canRelink, let original = record.fileEvidence?.first,
+              let (volume, evidence) = TransferDestination.verifyRelink(selected, expected: original, volumeAt: volumeAt)
+        else { throw Failure.relinkNotVerified }
+        try Task.checkCancellation()
+        record.relink = .init(volumeID: volume, file: evidence)
+        try JSONEncoder().encode(record).write(to: url(id), options: .atomic)
     }
 
     func reserveDestination(in parent: URL) throws -> TransferDestination {

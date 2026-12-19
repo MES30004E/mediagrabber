@@ -3,6 +3,54 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testRelinkPreservesOriginalHistoryAndVerifiesSelectedBytesWithoutCopying() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let originalVolume = UUID(), movedVolume = UUID()
+        let movedFolder = root.appendingPathComponent("selected", isDirectory: true)
+        try FileManager.default.createDirectory(at: movedFolder, withIntermediateDirectories: false)
+        let movedPath = movedFolder.path
+        let available: @Sendable (URL) -> UUID? = { $0.path == movedPath ? movedVolume : originalVolume }
+        let destination = try TransferDestination.reserve(in: root, volumeAt: available)
+        let original = destination.directory.appendingPathComponent("original.mp4")
+        let moved = movedFolder.appendingPathComponent("renamed.mp4")
+        let wrong = movedFolder.appendingPathComponent("wrong.mp4")
+        let bytes = Data([1, 2, 3])
+        let wrongBytes = Data([1, 2, 4])
+        try bytes.write(to: original)
+        try wrongBytes.write(to: wrong)
+        let path = root.appendingPathComponent("journal")
+        let journal = TransferJournal(directory: path)
+        let key = "v1:youtube:abcdefghijk"
+        let id = try await journal.begin(destination: destination, mediaIdentity: key)
+        let evidence = try XCTUnwrap(destination.captureEvidence(for: [original.path]))
+        try await journal.complete(id, files: [original.path], fileEvidence: evidence)
+        try FileManager.default.moveItem(at: original, to: moved)
+        try await journal.relink(id, to: moved, volumeAt: available)
+        do {
+            try await journal.relink(id, to: wrong, volumeAt: available)
+            XCTFail("different bytes must not replace a verified link")
+        } catch TransferJournal.Failure.relinkNotVerified {}
+        let reopened = TransferJournal(directory: path)
+        let records = try await reopened.recover()
+        XCTAssertEqual(records.count, 1)
+        XCTAssertEqual(records.first?.files, [original.path])
+        XCTAssertEqual(records.first?.volumeID, originalVolume)
+        XCTAssertEqual(records.first?.relink?.volumeID, movedVolume)
+        XCTAssertEqual(records.first?.relink?.file.path, moved.path)
+        XCTAssertEqual(records.first?.outputLabel, "renamed.mp4")
+        XCTAssertEqual(try Data(contentsOf: moved), bytes)
+        XCTAssertEqual(try Data(contentsOf: wrong), wrongBytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
+        let existing = try await reopened.admission(for: key, force: false, volumeAt: available)
+        let offline = try await reopened.admission(for: key, force: false, volumeAt: {
+            $0.path == movedPath ? nil : originalVolume
+        })
+        XCTAssertEqual(existing, .existing)
+        XCTAssertEqual(offline, .storageUnavailable)
+    }
+
     func testAdmissionRechecksContentAndVolumeBeforeSkippingOrAllowingDownload() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

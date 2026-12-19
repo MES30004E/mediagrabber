@@ -38,6 +38,23 @@ struct TransferDestination: Sendable {
         return UUID(uuidString: identifier)
     }
 
+    /// Verify only the explicitly selected file. Never follow a leaf symlink,
+    /// copy the file or acquire authority to clean up its directory.
+    static func verifyRelink(
+        _ selected: URL, expected: FileEvidence,
+        volumeAt: @escaping @Sendable (URL) -> UUID?
+    ) -> (UUID, FileEvidence)? {
+        guard selected.isFileURL, selected.host == nil || selected.host == "" || selected.host == "localhost",
+              !selected.path.utf8.contains(0) else { return nil }
+        let folder = selected.deletingLastPathComponent().resolvingSymlinksInPath()
+        let candidate = folder.appendingPathComponent(selected.lastPathComponent)
+        let evidence = FileEvidence(path: candidate.path, size: expected.size, sha256: expected.sha256)
+        guard let volume = volumeAt(folder),
+              recheckArchive(directory: folder.path, volumeID: volume, files: [candidate.path],
+                             evidence: [evidence], volumeAt: volumeAt) == .verified else { return nil }
+        return (volume, evidence)
+    }
+
     /// Check a historical location without granting reservation or cleanup rights.
     static func recheckArchive(
         directory path: String, volumeID: UUID, files: [String], evidence: [FileEvidence]?,

@@ -431,5 +431,12 @@ by default and offers an explicit Force Re-download. A checked missing file
 allows a new attempt; unavailable storage or uncertain evidence holds the
 transfer. Force never bypasses an active attempt or a storage hold. This is
 not a replacement for the indexed batch archive: shared fallback history,
-large files without fingerprints, relinking and playlist admission still
-need work. No production transfer gate has been opened.
+large files without fingerprints and playlist admission still need work.
+No production transfer gate has been opened.
+
+Completed single-file attempts with recorded digests now offer **Locate
+Existing File…** in History. The selected file's bytes and volume are checked
+without writing to it, and the journal keeps the original attempt path and
+adds the verified location. Duplicate admission rechecks both locations on
+subsequent use. Failed verification keeps the previous link. Multi-file
+attempts and records without a digest cannot yet be relinked.
