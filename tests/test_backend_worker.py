@@ -152,9 +152,11 @@ def test_subprocess_fixture_uses_real_analysis_and_suppresses_library_noise():
         if proc.poll() is None: proc.kill(); proc.communicate()
 
 
-@pytest.mark.parametrize("interrupt", [False, True], ids=["complete", "cooperative-cancel"])
-def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path, monkeypatch, interrupt):
+@pytest.mark.parametrize("outcome", ["complete", "cooperative-cancel", "failure", "auth"])
+def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path, monkeypatch, outcome):
+    interrupt = outcome == "cooperative-cancel"
     monkeypatch.setenv("MEDIAGRABBER_FIXTURE_INTERRUPT", "1" if interrupt else "0")
+    monkeypatch.setenv("MEDIAGRABBER_FIXTURE_BATCH_FAILURE", {"failure": "1", "auth": "auth"}.get(outcome, "0"))
     archive = tmp_path / 'state' / 'downloads.sqlite3'
     monkeypatch.setenv('MEDIAGRABBER_SHARED_ARCHIVE', str(archive))
     proc = launch([str(ROOT / 'tests/backend_transfer_fixture.py')])
@@ -203,7 +205,24 @@ def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path, monkey
             assert proc.communicate(timeout=10) == ('', '')
             assert proc.returncode == 0
             return
+        if outcome == "auth":
+            auth = read(proc)
+            assert auth['type'] == 'auth.failed'
         finished = read(proc)
+        if outcome in {"failure", "auth"}:
+            accepted_job, = reply['payload']['result']['jobs']
+            assert finished['type'] == 'download.failed'
+            assert finished['request_id'] == job['request_id']
+            assert finished['source_id'] == item['source_id']
+            assert finished['job_id'] == accepted_job['job_id']
+            assert finished['attempt_id'] == accepted_job['attempt_id']
+            assert finished['payload']['error']['code'] == ('auth.failed' if outcome == 'auth' else 'download.failed')
+            assert 'private fixture text' not in json.dumps(finished)
+            assert not (tmp_path / 'reviewed-fixture.mp4').exists()
+            write(proc, command('session.shutdown', {}, session)); read(proc)
+            assert proc.communicate(timeout=10) == ('', '')
+            assert proc.returncode == 0
+            return
         assert finished['type'] == 'download.completed'
         assert finished['request_id'] == job['request_id']
         path = tmp_path / 'reviewed-fixture.mp4'
