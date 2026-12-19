@@ -25,6 +25,26 @@ def check_capture(path: Path) -> tuple[int, int]:
 SCREENS = ("download", "library", "history")
 THEMES = ("light", "dark")
 SIZES = ("900x650", "1180x820")
+REQUIRED_NATIVE_CHECKS = {
+    "NATIVE_WORKER hello/ping/shutdown passed",
+    "NATIVE_LIBRARY synthetic PCM playback and seek passed (muted)",
+    "NATIVE_HISTORY synthetic completed and interrupted records recovered",
+    "NATIVE_HISTORY synthetic legacy download shown without granting file trust",
+    "NATIVE_LIBRARY verified History output imported without copying",
+}
+REQUIRED_CONVERSION_CHECKS = {
+    "NATIVE_CONVERSION playable MP4 verified",
+    "NATIVE_CONVERSION alternate audio and caption selection verified",
+    "NATIVE_CONVERSION Library reference verified",
+}
+
+
+def verify_runtime(stdout: str, *, media_tools: bool) -> None:
+    required = REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS if media_tools else REQUIRED_NATIVE_CHECKS
+    lines = stdout.splitlines()
+    for marker in sorted(required):
+        if lines.count(marker) != 1:
+            raise ValueError(f"Expected exactly one runtime result: {marker}")
 
 
 def verify_captures(output: Path, *, media_tools: bool = False) -> None:
@@ -52,7 +72,16 @@ def main(executable: str, *, media_tools: bool = False) -> None:
     env = {key: value for key, value in os.environ.items() if not key.startswith("MEDIAGRABBER_DEV_")}
     if media_tools:
         verify_media_tools(Path(executable).parent, Path(env["MEDIAGRABBER_SMOKE_STATE"]))
-    subprocess.run([executable, "--native-window-smoke"], env=env, check=True, timeout=60)
+    result = subprocess.run([executable, "--native-window-smoke"], env=env, timeout=90 if media_tools else 60,
+                            stdout=subprocess.PIPE, text=True)
+    # Retain only the app's known diagnostic strata, never arbitrary stdout.
+    for line in result.stdout.splitlines():
+        if line in REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS or line.startswith(
+            ("NATIVE_WINDOW ", "NATIVE_LAYOUT ", "NATIVE_APPEARANCE ")
+        ):
+            print(line)
+    result.check_returncode()
+    verify_runtime(result.stdout, media_tools=media_tools)
     verify_captures(output, media_tools=media_tools)
 
 

@@ -75,11 +75,13 @@ enum NativeWindowSmoke {
                     guard try Data(contentsOf: source) == original else { throw Failure.conversion }
                     let asset = try await LocalPlayback.asset(at: output)
                     try await LocalPlayback.verifyMutedPlayback(asset, seekTarget: 0.2)
+                    print("NATIVE_CONVERSION playable MP4 verified")
                     try await verifyTrackSelection(asset)
+                    print("NATIVE_CONVERSION alternate audio and caption selection verified")
                     guard ConversionLibraryImport.run(output, to: library) == .added,
                           library.catalog.entries.contains(where: { $0.url == output }) else { throw Failure.library }
                     screens.append(.convert)
-                    print("NATIVE_CONVERSION Swift service published a playable MP4 with alternate audio and captions and added a Library reference")
+                    print("NATIVE_CONVERSION Library reference verified")
                 } catch {
                     throw Failure.conversion
                 }
@@ -105,6 +107,7 @@ enum NativeWindowSmoke {
             NSApplication.shared.terminate(nil)
         } catch {
             // Do not serialize raw filesystem errors or environment paths.
+            fflush(stdout)
             fputs("MediaGrabber native window smoke failed: \((error as? Failure)?.rawValue ?? "output")\n", stderr)
             exit(EXIT_FAILURE)
         }

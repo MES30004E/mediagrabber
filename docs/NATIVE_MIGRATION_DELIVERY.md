@@ -819,6 +819,8 @@ by reference, and captures the Convert workspace at both sizes and
 appearances. In regular use, Add to Library is explicit and never moves or
 copies the output. Library Actions can also prepare a selected local video
 in Convert without starting a job or changing that video's reference.
+The hosted gate independently requires each expected runtime result once,
+as well as the capture matrix; screenshots alone cannot qualify playback.
 This does not replace
 manual interaction or qualify the converter for release.
 History keeps a small atomic receipt of the latest batch's counts. If its

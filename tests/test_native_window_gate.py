@@ -105,10 +105,10 @@ def test_native_gate_requires_twelve_distinct_sized_captures(tmp_path, monkeypat
     monkeypatch.setenv("MEDIAGRABBER_SMOKE_OUTPUT", str(output))
     monkeypatch.setenv("MEDIAGRABBER_DEV_PYTHON", "/must-not-be-used")
 
-    def launch(args, *, env, check, timeout):
+    def launch(args, *, env, stdout, text, timeout):
         assert args == ["/fixture/MediaGrabber", "--native-window-smoke"]
         assert "MEDIAGRABBER_DEV_PYTHON" not in env
-        assert check and timeout == 60
+        assert stdout == check_native_window.subprocess.PIPE and text and timeout == 60
         with wave.open(str(state / "Synthetic Library Fixture.wav"), "rb") as fixture:
             assert (fixture.getnchannels(), fixture.getsampwidth(), fixture.getframerate(), fixture.getnframes()) == (1, 2, 8000, 8000)
         database = sqlite3.connect(state / "downloads.sqlite3")
@@ -136,6 +136,7 @@ def test_native_gate_requires_twelve_distinct_sized_captures(tmp_path, monkeypat
                             path.write_bytes(b"not an image")
                             continue
                     path.write_bytes(fake_png(width, height, marker))
+        return check_native_window.subprocess.CompletedProcess(args, 0, "\n".join(check_native_window.REQUIRED_NATIVE_CHECKS))
 
     monkeypatch.setattr(check_native_window.subprocess, "run", launch)
     if problem is None:
@@ -143,3 +144,14 @@ def test_native_gate_requires_twelve_distinct_sized_captures(tmp_path, monkeypat
     else:
         with pytest.raises(ValueError, match=message):
             check_native_window.main("/fixture/MediaGrabber")
+
+
+def test_media_capture_gate_also_requires_every_runtime_check_exactly_once():
+    plain = "\n".join(check_native_window.REQUIRED_NATIVE_CHECKS)
+    conversion = "\n".join(check_native_window.REQUIRED_CONVERSION_CHECKS)
+    check_native_window.verify_runtime(plain, media_tools=False)
+    check_native_window.verify_runtime(plain + "\n" + conversion, media_tools=True)
+    with pytest.raises(ValueError, match="runtime result: NATIVE_CONVERSION"):
+        check_native_window.verify_runtime(plain, media_tools=True)
+    with pytest.raises(ValueError, match="exactly one runtime result: NATIVE_CONVERSION"):
+        check_native_window.verify_runtime(plain + "\n" + conversion + "\n" + conversion, media_tools=True)
