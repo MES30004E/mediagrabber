@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import argparse
+import json
 from contextlib import closing
 import sqlite3
 from pathlib import Path
@@ -79,6 +80,14 @@ def verify_media_tools(binaries: Path, state: Path) -> None:
     if output.exists() or output.is_symlink():
         raise ValueError("Expected a fresh media probe path")
     env = {"PATH": "/usr/bin:/bin", "HOME": str(state)}
+    worker = binaries / "MediaGrabberWorker"
+    if worker.is_symlink() or not worker.is_file():
+        raise ValueError("Expected a direct worker inside the native bundle")
+    report = subprocess.run([str(worker), "--check-bundled-media-tools"], cwd=state,
+                            env=dict(env, MEDIAGRABBER_BUNDLE_PROBE="1"),
+                            check=True, timeout=30, capture_output=True, text=True)
+    if json.loads(report.stdout) != {"ffmpeg": True, "ffprobe": True}:
+        raise ValueError("The frozen worker did not resolve both adjacent media tools")
     subprocess.run([str(tools[0]), "-nostdin", "-v", "error", "-n", "-i",
                     str(state / "Synthetic Library Fixture.wav"), "-c:a", "aac", str(output)],
                    cwd=state, env=env, check=True, timeout=30)

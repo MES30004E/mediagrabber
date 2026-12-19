@@ -2,6 +2,7 @@ from pathlib import Path
 import sqlite3
 import struct
 import sys
+from types import SimpleNamespace
 import wave
 
 import pytest
@@ -12,6 +13,27 @@ import check_native_window
 
 def fake_png(width, height, marker):
     return b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" + struct.pack(">II", width, height) + marker * 4096
+
+
+def test_media_probe_requires_worker_to_resolve_both_bundled_tools(tmp_path, monkeypatch):
+    bundle = tmp_path / "MacOS"
+    bundle.mkdir()
+    for name in ("MediaGrabberWorker", "ffmpeg", "ffprobe"):
+        (bundle / name).touch()
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append(Path(command[0]).name)
+        assert kwargs["env"]["PATH"] == "/usr/bin:/bin"
+        if command[0].endswith("MediaGrabberWorker"):
+            assert command[1:] == ["--check-bundled-media-tools"]
+            assert kwargs["env"]["MEDIAGRABBER_BUNDLE_PROBE"] == "1"
+            return SimpleNamespace(stdout='{"ffmpeg":true,"ffprobe":true}')
+        return SimpleNamespace(stdout="aac\n")
+
+    monkeypatch.setattr(check_native_window.subprocess, "run", run)
+    check_native_window.verify_media_tools(bundle, tmp_path)
+    assert calls == ["MediaGrabberWorker", "ffmpeg", "ffprobe"]
 
 
 def test_smoke_refuses_symlink_or_nonempty_state_without_changing_it(tmp_path):

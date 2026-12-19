@@ -16,6 +16,25 @@ from test_backend_protocol import command
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_packaging_probe_uses_worker_resolver_and_reports_no_paths(tmp_path, monkeypatch, capsys):
+    import backend_worker_launcher as launcher
+
+    # Frozen lookup starts from a private extraction root, not the checkout's
+    # resources/bin, which can contain developer staging tools.
+    monkeypatch.setattr(launcher.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(launcher.sys, "_MEIPASS", str(tmp_path / "extracted"), raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(launcher.sys, "executable", str(tmp_path / "MediaGrabberWorker"))
+    for name in ("ffmpeg", "ffprobe"):
+        tool = tmp_path / name
+        tool.touch(mode=0o700)
+    assert launcher.report_media_tools() == 0
+    assert json.loads(capsys.readouterr().out) == {"ffmpeg": True, "ffprobe": True}
+    (tmp_path / "ffprobe").unlink()
+    assert launcher.report_media_tools() == 1
+    assert json.loads(capsys.readouterr().out) == {"ffmpeg": True, "ffprobe": False}
+
+
 def decoded(output):
     messages = [json.loads(line) for line in output.getvalue().splitlines()]
     assert [m['sequence'] for m in messages] == list(range(1, len(messages) + 1))
