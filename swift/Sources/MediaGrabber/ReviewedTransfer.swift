@@ -89,19 +89,21 @@ enum ReviewedTransfer {
                 if held.reason == .existing { result.existing += 1 }
                 else { result.held += 1 }
             } catch {
-                try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted)
+                let cancelled = Task.isCancelled || error is CancellationError || (error as? BackendError) == .cancelled
+                let needsAuthentication = (error as? BackendError) == .authenticationRequired
+                let interruption: BatchReceipt.Interruption = cancelled ? .stopped : (needsAuthentication ? .authentication : .transfer)
+                try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted, interruption: interruption)
                 throw BatchInterrupted(result: result, selectedCount: rows.count,
-                    cancelled: Task.isCancelled || error is CancellationError || (error as? BackendError) == .cancelled,
-                    needsAuthentication: (error as? BackendError) == .authenticationRequired)
+                    cancelled: cancelled, needsAuthentication: needsAuthentication)
             }
             do { try await journal.updateBatchReceipt(receipt, result: result) }
             catch {
-                try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted)
+                try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted, interruption: .recording)
                 throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: false)
             }
         }
         if Task.isCancelled {
-            try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted)
+            try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted, interruption: .stopped)
             throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: true)
         }
         try await journal.updateBatchReceipt(receipt, result: result, state: .finished)

@@ -117,7 +117,7 @@ actor TransferJournal {
     }
 
     func updateBatchReceipt(_ id: UUID, result: ReviewedTransfer.BatchResult,
-                            state: BatchReceipt.State = .running) throws {
+                            state: BatchReceipt.State = .running, interruption: BatchReceipt.Interruption? = nil) throws {
         guard var receipt = batchReceipts[id] else { throw Failure.invalidTransition }
         defer {
             if state != .running {
@@ -127,7 +127,8 @@ actor TransferJournal {
         }
         receipt.result = result
         receipt.state = state
-        guard receipt.valid, state != .finished || result.accountedFor == receipt.selectedCount else {
+        receipt.interruption = interruption
+        guard receipt.valid else {
             throw Failure.invalidRecord
         }
         try JSONEncoder().encode(receipt).write(to: latestBatchURL, options: .atomic)
@@ -145,7 +146,10 @@ actor TransferJournal {
             defer { withExtendedLifetime(lease) {} }
             receipt = try JSONDecoder().decode(BatchReceipt.self, from: boundedRecord(at: latestBatchURL))
             guard receipt.valid else { throw Failure.invalidRecord }
-            if receipt.state == .running { receipt.state = .interrupted }
+            if receipt.state == .running {
+                receipt.state = .interrupted
+                receipt.interruption = .appClosed
+            }
         }
         return receipt
     }

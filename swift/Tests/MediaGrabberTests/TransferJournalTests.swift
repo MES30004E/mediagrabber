@@ -22,8 +22,30 @@ final class TransferJournalTests: XCTestCase {
         owner = nil
         let recovered = try await observer.latestBatchReceipt()
         XCTAssertEqual(recovered?.state, .interrupted)
+        XCTAssertEqual(recovered?.interruption, .appClosed)
         XCTAssertEqual(recovered?.result, .init(completed: 1, held: 1))
         XCTAssertEqual(recovered?.selectedCount, 3)
+    }
+
+    func testInterruptedReceiptPersistsSafeReasonAndLoadsPreviousSchema() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = TransferJournal(directory: root)
+        let id = try await journal.beginBatchReceipt(selectedCount: 2)
+        try await journal.updateBatchReceipt(id, result: .init(completed: 1), state: .interrupted, interruption: .authentication)
+        let latest = try await TransferJournal(directory: root).latestBatchReceipt()
+        let receipt = try XCTUnwrap(latest)
+        XCTAssertEqual(receipt.interruption, .authentication)
+        XCTAssertTrue(receipt.summary.contains("Sign-in is required"))
+        XCTAssertTrue(receipt.summary.contains("won’t resume automatically"))
+
+        let data = try JSONEncoder().encode(receipt)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "interruption")
+        let previous = try JSONDecoder().decode(BatchReceipt.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertTrue(previous.valid)
+        XCTAssertNil(previous.interruption)
+        XCTAssertEqual(previous.result, receipt.result)
     }
     func testReviewedTitleIsBoundedAndNormalizesControlCharacters() {
         XCTAssertEqual(TransferJournal.titleForHistory("  Example\n\ttrack\u{0000} "), "Example track")

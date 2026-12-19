@@ -839,7 +839,10 @@ manual interaction or qualify the converter for release.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers
-and never retries anything automatically. This is not a restartable queue;
+and never retries anything automatically. It can distinguish a manual stop,
+sign-in requirement, transfer or recording failure, and app exit without a
+final result. Older receipts still load without a recorded reason.
+This is not a restartable queue;
 native durable playlist dispatch and live storage/scale qualification remain open.
 After checking a selected batch, the Download table shows the archive
 classification beside each reviewed item, including verified existing,
