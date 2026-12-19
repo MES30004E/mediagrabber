@@ -45,6 +45,7 @@ final class WorkerTransport: @unchecked Sendable {
     private let lock = NSLock()
     private var closed = false
     private var inputClosed = false
+    private var launched = false // Set on the owning actor during launch.
     private let writeTimeout: TimeInterval
     private let receive: @Sendable (Data?, BackendError?, @escaping @Sendable () -> Void) -> Void
     private let exited: @Sendable (Int32) -> Void
@@ -67,6 +68,7 @@ final class WorkerTransport: @unchecked Sendable {
         guard fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) != -1 else { throw BackendError.transportFailure }
         process.terminationHandler = { [weak self] process in self?.exited(process.terminationStatus) }
         do { try process.run() } catch { throw BackendError.transportFailure }
+        launched = true
         // Parent must not retain duplicate child ends: otherwise EOF is concealed.
         input.fileHandleForReading.closeFile()
         output.fileHandleForWriting.closeFile()
@@ -158,6 +160,18 @@ final class WorkerTransport: @unchecked Sendable {
             // instance is signalled, and no stale PID is persisted or reused.
             DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [self] in
                 if process.isRunning { _ = kill(process.processIdentifier, SIGKILL) }
+            }
+        }
+    }
+
+    /// Wait independently of pipe EOF: a worker's child may still hold an
+    /// inherited pipe. Never block the Swift cooperative executor to reap it.
+    func waitForProcessExit() async {
+        guard launched else { return }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .utility).async { [self] in
+                process.waitUntilExit()
+                done.resume()
             }
         }
     }

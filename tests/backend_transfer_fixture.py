@@ -1,6 +1,8 @@
 """Test-only engine boundary for reviewed native transfer integration."""
 import os
 from pathlib import Path
+import signal
+import time
 
 from morgan_media_downloader.backend import service
 from morgan_media_downloader.backend.worker import main
@@ -23,6 +25,11 @@ def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnosti
     job.status = JobStatus.DOWNLOADING
     job.total_bytes = 20
     job.progress = 50
+    if marker := os.environ.get("MEDIAGRABBER_FIXTURE_STUBBORN_PID"):
+        Path(marker).write_text(str(os.getpid()), encoding="ascii")
+        progress(job)
+        time.sleep(15)
+        raise RuntimeError("Fixture worker outlived its abort deadline")
     if os.environ.get("MEDIAGRABBER_FIXTURE_INTERRUPT") == "1":
         partial = Path(job.options.download_dir) / "reviewed-fixture.mp4.part"
         with partial.open("xb") as handle:
@@ -45,4 +52,6 @@ def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnosti
 service.bundled_runtime = lambda: RuntimeSnapshot("fixture", "Fixture", object)
 service.analyse_with_authentication = analyse
 service.download_job = download
+if os.environ.get("MEDIAGRABBER_FIXTURE_STUBBORN_PID"):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
 raise SystemExit(main())

@@ -248,6 +248,14 @@ public actor BackendClient {
     }
     /// Explicit fallback after failure or a cancelled owner. Does not claim graceful operation cancellation.
     public func abort() { fail(.cancelled) }
+
+    /// A transfer owner must not surrender its lease while its worker can
+    /// still write. Unlike abort(), this waits for confirmed process exit.
+    public func abortAndWaitForExit() async {
+        let worker = transport
+        abort()
+        await worker?.waitForProcessExit()
+    }
     private func fail(_ error: BackendError) {
         if case .failed = state { return }
         if state == .stopped { return }

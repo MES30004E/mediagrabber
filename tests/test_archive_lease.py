@@ -53,3 +53,27 @@ def test_archive_lease_rejects_symlink_targets(tmp_path, target):
     with pytest.raises(OSError):
         claim_archive_identity(db, KEY)
     assert not db.exists()
+
+
+def test_archive_lease_is_released_when_the_owning_process_dies(tmp_path):
+    db = tmp_path / "downloads.sqlite3"
+    script = (
+        "from pathlib import Path; import sys; "
+        "from morgan_media_downloader.archive_lease import claim_archive_identity; "
+        "lease = claim_archive_identity(Path(sys.argv[1]), sys.argv[2]); "
+        "assert lease is not None; print('owned', flush=True); sys.stdin.read()"
+    )
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
+    with subprocess.Popen([sys.executable, "-c", script, str(db), KEY], env=env,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        import select
+        try:
+            assert select.select([proc.stdout], [], [], 5)[0]
+            assert proc.stdout.readline() == b"owned\n"
+            assert claim_archive_identity(db, KEY) is None
+        finally:
+            proc.kill()
+            proc.wait(timeout=5)
+    lease = claim_archive_identity(db, KEY)
+    assert lease is not None
+    lease.close()

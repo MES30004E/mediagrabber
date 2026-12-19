@@ -43,6 +43,15 @@ enum ReviewedTransfer {
             return result
         } catch {
             await stop?.finish()
+            // A timeout, malformed terminal reply, or cancelled Swift task
+            // does not prove the subprocess has stopped writing. Keep the
+            // identity and attempt leases until the owning worker has exited.
+            if !Task.isCancelled, (error as? BackendError) == .cancelled {
+                do { try await owner.shutdown() }
+                catch { await owner.abortAndWaitForExit() }
+            } else {
+                await owner.abortAndWaitForExit()
+            }
             await journal.stopTracking(record)
             throw error
         }

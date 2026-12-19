@@ -679,9 +679,13 @@ Native reviewed admission and fallback dispatch now use the same nonblocking
 per-identity lease next to the archive database. The fallback holds it through
 owned worker settlement and rechecks file evidence before invoking the engine;
 Force does not displace an active owner. Lock files contain no payload and stay
-in place so competing processes do not lock different inodes. Recovery from
-an abrupt app/worker exit, cross-app contention in packaged builds, unified
-History and shared relink updates still require verification or implementation.
+in place so competing processes do not lock different inodes. On native
+transfer failure, cancellation, or timeout, the journal retains ownership until
+the worker process exits; an ignored termination signal escalates through the
+existing kill timer. A hosted regression fixture ignores SIGTERM and checks
+process exit before the caller leaves its transfer scope. Abrupt parent death
+and independently running subprocesses, packaged cross-app contention, unified
+History and shared relink updates are not qualified by this check.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

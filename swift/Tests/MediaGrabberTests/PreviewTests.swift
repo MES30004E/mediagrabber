@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import MorganBackendClient
 import XCTest
@@ -103,6 +104,54 @@ final class PreviewTests: XCTestCase {
         let folder = try XCTUnwrap(recovered.first?.directory)
         let partial = URL(fileURLWithPath: folder).appendingPathComponent("reviewed-fixture.mp4.part")
         XCTAssertEqual(try Data(contentsOf: partial), Data("synthetic partial".utf8))
+    }
+
+    func testTimedOutTransferReapsStubbornWorkerBeforeReleasingLease() async throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: output) }
+        let pidFile = output.appendingPathComponent("worker.pid")
+        let journal = TransferJournal(directory: output.appendingPathComponent("journal"),
+            sharedArchive: SharedArchiveReader(database: output.appendingPathComponent("downloads.sqlite3")))
+        let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
+        var environment = ProcessInfo.processInfo.environment
+        environment["PYTHONPATH"] = root.appendingPathComponent("src").path
+        environment["MEDIAGRABBER_FIXTURE_STUBBORN_PID"] = pidFile.path
+        let service = PreviewService(configuration: WorkerConfiguration(
+            executable: URL(fileURLWithPath: python),
+            arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
+            workingDirectory: root, environment: environment
+        ))
+        do {
+            _ = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
+                let source = try XCTUnwrap(preview.state.selected.first)
+                do {
+                    return try await ReviewedTransfer.one(selection: preview.state, sourceID: source, preview: preview,
+                        owner: owner, parent: output, journal: journal, timeoutNanoseconds: 3_000_000_000)
+                } catch BackendError.timeout {
+                    // Assert inside the scope, before PreviewService can run its own cleanup.
+                    let pid = try XCTUnwrap(Int32(String(contentsOf: pidFile, encoding: .ascii)))
+                    XCTAssertGreaterThan(pid, 0)
+                    if pid > 0 {
+                        let running = kill(pid, 0)
+                        let status = errno
+                        XCTAssertEqual(running, -1)
+                        XCTAssertEqual(status, ESRCH)
+                    }
+                    let history = try await journal.recover()
+                    XCTAssertEqual(history.map(\.state), [.interrupted])
+                    let leaseName = "v1:youtube:AbCdEF123_-".utf8.map { String(format: "%02x", $0) }.joined()
+                    let lease = try FileHandle(forUpdating: output.appendingPathComponent(".archive-leases-v1/\(leaseName)"))
+                    defer { try? lease.close() }
+                    XCTAssertEqual(flock(lease.fileDescriptor, LOCK_EX | LOCK_NB), 0)
+                    throw BackendError.timeout
+                }
+            }
+            XCTFail("The stuck transfer must not complete")
+        } catch BackendError.timeout {}
     }
 
     func testInputPreservesExtractorAliasesAndOrdinarySearch() {
