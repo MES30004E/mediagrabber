@@ -856,6 +856,10 @@ distinct identity at most once and preserves the original order and eligibility.
 The shared archive fixture also exercises the full-size indexed lookup. These
 are not a timed real-drive or 5,000-download qualification: file verification
 remains separately bounded and uncertain rows are held.
+Transfer progress counts only eligible downloads; repeated, existing and held
+selections still appear in the final summary and receipt, but they do not make
+the in-progress count skip numbers. An item held by the last-minute archive
+recheck reduces the remaining total.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

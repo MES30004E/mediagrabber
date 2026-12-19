@@ -154,6 +154,8 @@ final class PreviewTests: XCTestCase {
             workingDirectory: root, environment: environment
         )).using(try XCTUnwrap(NativeConnection(mode: .socks, host: "127.0.0.1", port: "1080").configuration),
                  authentication: .init(allowBrowserSession: true, browser: .firefox))
+        let firstStart = expectation(description: "First eligible transfer starts")
+        let secondStart = holdSecond ? nil : expectation(description: "Second eligible transfer starts")
         do {
             let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
                 XCTAssertEqual(preview.state.selected.count, 3)
@@ -167,7 +169,13 @@ final class PreviewTests: XCTestCase {
                     confirmed: .init(request: preview.requestID, sources: rows.map(\.id), review: review),
                     preferences: .init(quality: .compact, output: .mkv, subtitles: .sidecar,
                                        subtitleSource: .automatic, subtitleLanguage: "zh-Hant"),
-                    overrides: [override: .init(output: .mp3)])
+                    overrides: [override: .init(output: .mp3)],
+                    itemStarted: { index, total, _ in
+                        XCTAssertEqual(total, holdSecond ? 1 : 2)
+                        if index == 1 { firstStart.fulfill() }
+                        else if index == 2, let secondStart { secondStart.fulfill() }
+                        else { XCTFail("Skipped or held item was counted as a transfer") }
+                    })
             }
             XCTAssertFalse(failSecond)
             XCTAssertEqual(result, .init(completed: holdSecond ? 1 : 2, held: holdSecond ? 1 : 0, repeated: 1))
@@ -177,6 +185,7 @@ final class PreviewTests: XCTestCase {
             XCTAssertEqual(failure.result, .init(completed: 1, repeated: 1))
             XCTAssertEqual(failure.selectedCount - failure.result.accountedFor, 1)
         }
+        await fulfillment(of: [firstStart] + (secondStart.map { [$0] } ?? []), timeout: 1)
         let records = try await journal.recover()
         XCTAssertEqual(records.count, holdSecond ? 1 : 2)
         XCTAssertEqual(records.filter { $0.state == .completed && $0.archiveAttempt != nil }.count, (failSecond || holdSecond) ? 1 : 2)

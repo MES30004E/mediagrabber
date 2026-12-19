@@ -68,21 +68,24 @@ enum ReviewedTransfer {
         result.held = confirmed.review.unavailable + confirmed.review.uncertain + confirmed.review.active
         result.repeated = confirmed.review.repeated
         let receipt = try await journal.beginBatchReceipt(selectedCount: rows.count, result: result)
-        for (index, row) in rows.enumerated() {
+        let eligible = zip(rows, confirmed.review.decisions).compactMap { row, decision in
+            decision == .ready ? row : nil
+        }
+        var eligibleCount = eligible.count
+        for row in eligible {
             do {
                 try Task.checkCancellation()
-                switch confirmed.review.decisions[index] {
-                case .existing, .held, .repeated: continue
-                case .ready: break
-                }
                 let stop = TransferStop(owner: owner)
+                let nextDownload = result.completed + 1
+                let currentTotal = eligibleCount
                 let output = try await transfer(row.item, preview: preview, owner: owner, parent: parent,
                     journal: journal, force: false, preferences: overrides[row.id] ?? preferences,
                     stop: stop, timeoutNanoseconds: 300_000_000_000,
-                    started: { _ in itemStarted(index + 1, rows.count, stop) }, progress: progress)
+                    started: { _ in itemStarted(nextDownload, currentTotal, stop) }, progress: progress)
                 result.completed += 1
                 if !output.warnings.isEmpty { result.warnings += 1 }
             } catch let held as Held {
+                eligibleCount -= 1
                 if held.reason == .existing { result.existing += 1 }
                 else { result.held += 1 }
             } catch {
@@ -96,6 +99,10 @@ enum ReviewedTransfer {
                 try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted)
                 throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: false)
             }
+        }
+        if Task.isCancelled {
+            try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted)
+            throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: true)
         }
         try await journal.updateBatchReceipt(receipt, result: result, state: .finished)
         return result
