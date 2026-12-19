@@ -43,6 +43,12 @@ enum NativeWindowSmoke {
             }
             guard let journal else { throw Failure.history }
             let (completed, output) = try await seedHistory(journal, beside: fixture)
+            let shared = try await journal.recentSharedHistory()
+            guard shared.entries.count == 1, let earlier = shared.entries.first,
+                  earlier.title == "Synthetic earlier download", earlier.legacy, earlier.candidate.original == nil else {
+                throw Failure.history
+            }
+            print("NATIVE_HISTORY synthetic legacy download shown without granting file trust")
             let imported = try await HistoryLibraryImport.run(completed, journal: journal, library: library)
             guard imported == .added([output]),
                   library.catalog.entries.contains(where: { $0.url == output }) else { throw Failure.library }

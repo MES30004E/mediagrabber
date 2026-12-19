@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+from contextlib import closing
+import sqlite3
 from pathlib import Path
 import struct
 import subprocess
@@ -57,6 +59,14 @@ def prepare_library_fixture(state: Path) -> None:
     with (state / "Synthetic Library Fixture.wav").open("xb") as file, wave.open(file, "wb") as output:
         output.setparams((1, 2, 8_000, 0, "NONE", "not compressed"))
         output.writeframes(bytes(16_000))
+    # Exercise legacy History inside the signed native app without importing
+    # the fallback application or reading any real user's database.
+    with closing(sqlite3.connect(state / "downloads.sqlite3")) as database, database:
+        database.execute("CREATE TABLE jobs(id TEXT PRIMARY KEY,status TEXT,title TEXT,output_file TEXT,updated_at TEXT)")
+        database.execute("INSERT INTO jobs VALUES(?,?,?,?,?)", (
+            "0a2fb9b7-506c-4c4b-ad0f-d198f46ce521", "Completed", "Synthetic earlier download",
+            str(state / "Synthetic Library Fixture.wav"), "2026-12-19T12:00:00+00:00",
+        ))
 
 
 if __name__ == "__main__":

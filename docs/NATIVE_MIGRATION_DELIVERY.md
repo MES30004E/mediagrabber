@@ -750,6 +750,10 @@ Companion onboarding, imported cookies, and real account validation remain open.
 Terminal analysis and transfer errors retain the worker's safe authentication
 category so native review can show recovery instructions instead of a generic
 destination failure. No automatic sign-in or authentication retry is triggered.
+
+The hosted signed-app window smoke also seeds a disposable legacy SQLite
+download and checks that native History reads it as unverified before capturing
+the window. It does not access personal History or an authenticated browser.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

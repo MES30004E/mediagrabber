@@ -18,7 +18,8 @@ struct MediaGrabberApp: App {
         #if DEBUG
         if CommandLine.arguments.contains("--native-window-smoke") {
             return NativeWindowSmoke.fixtureDirectory().map {
-                TransferJournal(directory: $0.appendingPathComponent("SyntheticHistory", isDirectory: true))
+                TransferJournal(directory: $0.appendingPathComponent("SyntheticHistory", isDirectory: true),
+                    sharedArchive: SharedArchiveReader(database: $0.appendingPathComponent("downloads.sqlite3")))
             }
         }
         if let root = experimentalState() {

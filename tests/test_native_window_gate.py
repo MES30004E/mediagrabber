@@ -1,4 +1,5 @@
 from pathlib import Path
+import sqlite3
 import struct
 import sys
 import wave
@@ -51,6 +52,14 @@ def test_native_gate_requires_twelve_distinct_sized_captures(tmp_path, monkeypat
         assert check and timeout == 60
         with wave.open(str(state / "Synthetic Library Fixture.wav"), "rb") as fixture:
             assert (fixture.getnchannels(), fixture.getsampwidth(), fixture.getframerate(), fixture.getnframes()) == (1, 2, 8000, 8000)
+        database = sqlite3.connect(state / "downloads.sqlite3")
+        try:
+            assert database.execute("SELECT status,title,output_file FROM jobs").fetchall() == [
+                ("Completed", "Synthetic earlier download", str(state / "Synthetic Library Fixture.wav")),
+            ]
+            assert database.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall() == [("jobs",)]
+        finally:
+            database.close()
         for screen in ("download", "library", "history"):
             for theme in ("light", "dark"):
                 for width, height in ((900, 650), (1180, 820)):
