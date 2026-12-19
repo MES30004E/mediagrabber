@@ -22,13 +22,18 @@ struct MediaGrabberApp: App {
             }
         }
         if let root = experimentalState() {
-            return TransferJournal(directory: root.appendingPathComponent("TransferJournal-v1", isDirectory: true))
+            return TransferJournal(directory: root.appendingPathComponent("TransferJournal-v1", isDirectory: true),
+                sharedArchive: SharedArchiveReader(database: root.appendingPathComponent("data/downloads.sqlite3")))
         }
         #endif
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
-        return TransferJournal(directory: support.appendingPathComponent("MediaGrabber/TransferJournal-v1", isDirectory: true))
+        let fallbackData = ProcessInfo.processInfo.environment["MORGAN_DATA_DIR"].flatMap { path in
+            path.hasPrefix("/") ? URL(fileURLWithPath: path, isDirectory: true) : nil
+        } ?? support.appendingPathComponent("Morgan Media Downloader", isDirectory: true)
+        return TransferJournal(directory: support.appendingPathComponent("MediaGrabber/TransferJournal-v1", isDirectory: true),
+            sharedArchive: SharedArchiveReader(database: fallbackData.appendingPathComponent("downloads.sqlite3")))
     }
 
     private static func experimentalState() -> URL? {

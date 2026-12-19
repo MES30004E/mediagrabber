@@ -1,0 +1,105 @@
+import CryptoKit
+import Foundation
+import MediaGrabberSQLite
+import XCTest
+@testable import MediaGrabber
+
+final class SharedArchiveReaderTests: XCTestCase {
+    private let key = "v1:youtube:abcdefghijk"
+
+    private func sql(_ db: OpaquePointer, _ statement: String) throws {
+        let result = sqlite3_exec(db, statement, nil, nil, nil)
+        guard result == SQLITE_OK else {
+            XCTFail(String(cString: sqlite3_errmsg(db)))
+            throw SharedArchiveReader.Failure.unavailable
+        }
+    }
+
+    private func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "''") + "'" }
+
+    func testNativeAdmissionUsesFallbackRelinkAndHoldsOfflineStorage() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dbPath = root.appendingPathComponent("downloads.sqlite3")
+        let originalDir = root.appendingPathComponent("original")
+        let linkedDir = root.appendingPathComponent("moved")
+        try FileManager.default.createDirectory(at: originalDir, withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(at: linkedDir, withIntermediateDirectories: false)
+        let original = originalDir.appendingPathComponent("old.wav")
+        let moved = linkedDir.appendingPathComponent("new.wav")
+        let originalVolume = UUID(), linkedVolume = UUID()
+        let data = Data([1, 2, 3])
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        try data.write(to: moved)
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(dbPath.path, &handle), SQLITE_OK)
+        let db = try XCTUnwrap(handle)
+        defer { sqlite3_close(db) }
+        try sql(db, """
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE archive_candidates_v1 (attempt_id TEXT PRIMARY KEY NOT NULL,
+                media_identity TEXT NOT NULL, job_id TEXT NOT NULL, path TEXT NOT NULL, completed_at TEXT NOT NULL);
+            CREATE INDEX idx_archive_candidates_v1_media ON archive_candidates_v1(media_identity);
+            CREATE TABLE archive_file_baselines_v1 (attempt_id TEXT PRIMARY KEY NOT NULL, volume_id TEXT NOT NULL,
+                device INTEGER NOT NULL, inode TEXT NOT NULL, size INTEGER NOT NULL, modified_ns INTEGER NOT NULL,
+                changed_ns INTEGER NOT NULL, sha256 TEXT NOT NULL);
+            CREATE TABLE archive_relinks_v1 (attempt_id TEXT PRIMARY KEY NOT NULL, path TEXT NOT NULL, volume_id TEXT NOT NULL,
+                device INTEGER NOT NULL, inode TEXT NOT NULL, size INTEGER NOT NULL, modified_ns INTEGER NOT NULL,
+                changed_ns INTEGER NOT NULL, sha256 TEXT NOT NULL);
+            INSERT INTO archive_candidates_v1 VALUES ('attempt', \(quote(key)), 'job', \(quote(original.path)), 'today');
+            INSERT INTO archive_file_baselines_v1 VALUES ('attempt', '\(originalVolume)', 0, '0', 3, 0, 0, '\(digest)');
+            INSERT INTO archive_relinks_v1 VALUES ('attempt', \(quote(moved.path)), '\(linkedVolume)', 0, '0', 3, 0, 0, '\(digest)');
+            """)
+        let archive = SharedArchiveReader(database: dbPath)
+        let journal = TransferJournal(directory: root.appendingPathComponent("journal"), sharedArchive: archive)
+        let volumes: @Sendable (URL) -> UUID? = { url in
+            url.path == linkedDir.path ? linkedVolume : originalVolume
+        }
+        let defaultAdmission = try await journal.admission(for: key, force: false, volumeAt: volumes)
+        let forced = try await journal.admission(for: key, force: true, volumeAt: volumes)
+        let offline = try await journal.admission(for: key, force: true, volumeAt: { url in
+            url.path == linkedDir.path ? nil : originalVolume
+        })
+        XCTAssertEqual(defaultAdmission, .existing)
+        XCTAssertEqual(forced, .forced)
+        XCTAssertEqual(offline, .storageUnavailable)
+        let blocked = try await journal.prepare(in: root, mediaIdentity: key, force: false, volumeAt: volumes)
+        guard case .held(.existing) = blocked else { return XCTFail("A verified fallback copy must prevent reservation") }
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: root.path).contains {
+            $0.hasPrefix("MediaGrabber-")
+        })
+        try sql(db, "UPDATE archive_relinks_v1 SET sha256 = '\(String(repeating: "0", count: 64))';")
+        XCTAssertNil(try archive.snapshot(key).candidates.first?.relink)
+        try sql(db, "UPDATE archive_relinks_v1 SET sha256 = '\(digest)';")
+        try FileManager.default.removeItem(at: moved)
+        let missing = try await journal.admission(for: key, force: false, volumeAt: volumes)
+        XCTAssertEqual(missing, .missing)
+        let unrelated = try await journal.admission(for: "v1:youtube:BBCDEFGHIJK", force: false, volumeAt: volumes)
+        XCTAssertEqual(unrelated, .new)
+    }
+
+    func testLegacyMissingDatabaseIsNotCreatedAndCandidatesWithoutEvidenceAreHeld() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dbPath = root.appendingPathComponent("downloads.sqlite3")
+        let archive = SharedArchiveReader(database: dbPath)
+        XCTAssertTrue(try archive.snapshot(key).candidates.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dbPath.path))
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(dbPath.path, &handle), SQLITE_OK)
+        let db = try XCTUnwrap(handle)
+        defer { sqlite3_close(db) }
+        try sql(db, "CREATE TABLE jobs (id TEXT);")
+        XCTAssertTrue(try archive.snapshot(key).candidates.isEmpty)
+        try sql(db, "CREATE TABLE archive_candidates_v1 (attempt_id TEXT, media_identity TEXT, path TEXT);")
+        for i in 0..<5 {
+            try sql(db, "INSERT INTO archive_candidates_v1 VALUES ('\(i)', \(quote(key)), '/unused.wav');")
+        }
+        let snapshot = try archive.snapshot(key)
+        XCTAssertTrue(snapshot.truncated)
+        XCTAssertEqual(snapshot.candidates.count, 4)
+        XCTAssertEqual(snapshot.admission(force: true, volumeAt: { _ in nil }), .needsVerification)
+    }
+}

@@ -1,6 +1,8 @@
 # Download archive and safe duplicate prevention
 
-Status: proposed design, awaiting user approval; no archive implementation yet.
+Status: design record; partially implemented. See Q08 and
+[`NATIVE_MIGRATION_DELIVERY.md`](../../NATIVE_MIGRATION_DELIVERY.md) for current
+evidence and open scope. The integration facts below describe the original baseline.
 Prepared 2026-12-07 against `8d799de1ff2567e2f76065e0e832fb3758fede40`.
 Backlog: Q08, with Q01/Q09/Q11 safety and performance dependencies.
 

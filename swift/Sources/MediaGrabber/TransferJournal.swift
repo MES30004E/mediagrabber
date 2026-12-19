@@ -73,6 +73,7 @@ actor TransferJournal {
         case reserved(Admission, TransferDestination, UUID)
     }
     private let directory: URL
+    private let sharedArchive: SharedArchiveReader?
     private var owned: [UUID: Record] = [:]
     private var leases: [UUID: [Lease]] = [:]
     private var checkingFiles = false
@@ -83,7 +84,10 @@ actor TransferJournal {
         deinit { _ = close(descriptor) }
     }
 
-    init(directory: URL) { self.directory = directory }
+    init(directory: URL, sharedArchive: SharedArchiveReader? = nil) {
+        self.directory = directory
+        self.sharedArchive = sharedArchive
+    }
 
     static func reviewedMediaIdentity(_ key: String?) -> String? {
         key.flatMap { $0.range(of: #"\Av1:youtube:[A-Za-z0-9_-]{11}\z"#, options: .regularExpression) != nil ? $0 : nil }
@@ -99,10 +103,24 @@ actor TransferJournal {
         let snapshot = try historySnapshot()
         guard snapshot.unreadableCount == 0 else { return .needsVerification }
         let locations = snapshot.records.filter { $0.mediaIdentity == key && $0.state == .completed }
-        guard !locations.isEmpty else { return .new }
+        let archive = sharedArchive
+        guard !locations.isEmpty || archive != nil else { return .new }
         guard !checkingFiles else { return .verificationBusy }
         let decision = try await runExplicitProbe {
-            Self.classify(locations, force: force, volumeAt: volumeAt)
+            let native: Admission = locations.isEmpty ? .new : Self.classify(locations, force: force, volumeAt: volumeAt)
+            guard let archive else { return native }
+            guard !Task.isCancelled else { return .needsVerification }
+            // Avoid a second filesystem probe when a local-journal copy is
+            // already verified. Force still uses a fresh attempt directory.
+            if native == .existing || native == .forced { return native }
+            do {
+                let snapshot = try archive.snapshot(key)
+                let fallback = snapshot.admission(force: force, volumeAt: volumeAt)
+                guard !Task.isCancelled, try archive.snapshot(key) == snapshot else { return .needsVerification }
+                return Self.mergeAdmission(native, fallback)
+            } catch {
+                return .needsVerification
+            }
         }
         if owned.values.contains(where: { $0.mediaIdentity == key }) { return .active }
         let newest = try historySnapshot()
@@ -111,6 +129,16 @@ actor TransferJournal {
             return .needsVerification
         }
         return decision
+    }
+
+    private static func mergeAdmission(_ native: Admission, _ fallback: Admission) -> Admission {
+        switch (native, fallback) {
+        case (_, .existing), (_, .forced): return fallback
+        case (.storageUnavailable, _), (_, .storageUnavailable): return .storageUnavailable
+        case (.needsVerification, _), (_, .needsVerification): return .needsVerification
+        case (.missing, _), (_, .missing): return .missing
+        default: return native
+        }
     }
 
     private static func classify(

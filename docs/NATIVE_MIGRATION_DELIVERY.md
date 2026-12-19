@@ -665,7 +665,13 @@ records a replacement only when its size and full digest match the original
 baseline. Subsequent batch review checks the replacement and, if necessary,
 the original under the same probe budget. An unplugged linked volume remains
 held unless another verified location exists. This service is not yet exposed
-in the fallback UI and does not connect the Swift journal to SQLite.
+in the fallback UI. Native single-item review now also reads these fallback
+archive rows through a read-only SQLite snapshot on the background probe slot.
+It checks up to four indexed matching candidates, honors verified fallback
+relinks, holds offline or ambiguous evidence, and re-reads the snapshot before
+reserving a new destination. Old databases without archive tables are not
+upgraded by Swift. This is one-way admission compatibility, not unified
+history, cross-app transfer locking, or a shared completion writer.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The
