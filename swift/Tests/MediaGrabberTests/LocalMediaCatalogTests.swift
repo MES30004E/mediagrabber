@@ -1,8 +1,24 @@
 import Foundation
 import XCTest
+import UniformTypeIdentifiers
 @testable import MediaGrabber
 
 final class LocalMediaCatalogTests: XCTestCase {
+    func testFallbackContainerTypesAreSelectableWithoutClaimingPlaybackSupport() throws {
+        for ext in ["mkv", "webm", "avi", "m2ts"] {
+            let source = URL(fileURLWithPath: "/fixture/video.\(ext.uppercased())")
+            XCTAssertEqual(LocalMediaCatalog.kind(of: source), .video)
+            let type = try XCTUnwrap(UTType(filenameExtension: ext))
+            XCTAssertTrue(LocalMediaCatalog.videoPickerTypes.contains(type))
+        }
+        for ext in ["opus", "flac"] {
+            let source = URL(fileURLWithPath: "/fixture/audio.\(ext)")
+            XCTAssertEqual(LocalMediaCatalog.kind(of: source), .audio)
+            XCTAssertTrue(LocalMediaCatalog.mediaPickerTypes.contains(try XCTUnwrap(UTType(filenameExtension: ext))))
+        }
+        XCTAssertEqual(LocalMediaCatalog.kind(of: URL(fileURLWithPath: "/fixture/caption.srt")), .other)
+    }
+
     func testHistoryImportCanExcludeSidecars() {
         XCTAssertEqual(LocalMediaCatalog.kind(of: URL(fileURLWithPath: "/fixture/movie.mp4")), .video)
         XCTAssertEqual(LocalMediaCatalog.kind(of: URL(fileURLWithPath: "/fixture/audio.wav")), .audio)

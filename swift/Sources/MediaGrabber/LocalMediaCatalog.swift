@@ -18,8 +18,24 @@ struct LocalMediaCatalog {
     private var known: [URL: URL] = [:]
     private var byTitle: [Entry] = []
 
+    // Some containers FFmpeg can open are not declared as movies or audio
+    // on a clean macOS installation. Admission is not a playback promise.
+    private static let extraVideoExtensions = ["mkv", "webm", "avi", "ts", "mts", "m2ts", "ogv", "flv"]
+    private static let extraAudioExtensions = ["flac", "opus", "ogg", "oga", "wma"]
+
+    static var videoPickerTypes: [UTType] {
+        [.movie] + extraVideoExtensions.compactMap { UTType(filenameExtension: $0) }
+    }
+
+    static var mediaPickerTypes: [UTType] {
+        videoPickerTypes + [.audio] + extraAudioExtensions.compactMap { UTType(filenameExtension: $0) }
+    }
+
     static func kind(of url: URL) -> Kind {
-        let type = UTType(filenameExtension: url.pathExtension)
+        let ext = url.pathExtension.lowercased()
+        if extraVideoExtensions.contains(ext) { return .video }
+        if extraAudioExtensions.contains(ext) { return .audio }
+        let type = UTType(filenameExtension: ext)
         return type?.conforms(to: .audio) == true ? .audio :
             type?.conforms(to: .movie) == true ? .video : .other
     }

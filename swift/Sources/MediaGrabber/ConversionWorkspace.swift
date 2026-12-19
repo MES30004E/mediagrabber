@@ -90,7 +90,7 @@ struct ConversionWorkspace: View {
         .onChange(of: requestedSource) { _ in acceptRequestedSource() }
         .onChange(of: converting) { if !$0 { acceptRequestedSource() } }
         .onDisappear { stop() }
-        .fileImporter(isPresented: $choosingSource, allowedContentTypes: [.movie]) { result in
+        .fileImporter(isPresented: $choosingSource, allowedContentTypes: LocalMediaCatalog.videoPickerTypes) { result in
             if case .success(let url) = result { source = url; output = nil }
         }
         .background {

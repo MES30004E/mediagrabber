@@ -218,7 +218,12 @@ struct LocalPlaybackWorkspace: View {
                     }
                     .disabled(work != nil)
                 } else {
-                    Button("Open in Default Player…") { NSWorkspace.shared.open(selected) }
+                    HStack {
+                        Button("Open in Default Player…") { NSWorkspace.shared.open(selected) }
+                        if let prepareConversion, LocalMediaCatalog.kind(of: selected) == .video {
+                            Button("Convert This Video…") { prepareConversion(selected) }
+                        }
+                    }
                 }
             }
             if hasPlayerItem && !failed {
@@ -233,7 +238,7 @@ struct LocalPlaybackWorkspace: View {
             }
         }
         .padding(16)
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.movie, .audio],
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: LocalMediaCatalog.mediaPickerTypes,
                       allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
@@ -248,7 +253,7 @@ struct LocalPlaybackWorkspace: View {
         }
         .background {
             // Separate import presenters keep Add and Locate callbacks distinct.
-            Color.clear.fileImporter(isPresented: $choosingReplacement, allowedContentTypes: [.movie, .audio]) { result in
+            Color.clear.fileImporter(isPresented: $choosingReplacement, allowedContentTypes: LocalMediaCatalog.mediaPickerTypes) { result in
                 guard unavailable, let selected, case .success(let candidate) = result else { return }
                 replacement = Replacement(previous: selected, candidate: candidate)
                 confirmingReplacement = true
