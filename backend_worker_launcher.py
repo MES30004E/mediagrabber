@@ -50,8 +50,15 @@ def _verify_aac(tools: dict[str, str]) -> bool:
 def _make_conversion_fixture(ffmpeg: str) -> bool:
     output = Path("Synthetic Conversion Input.mkv")
     try:
+        with Path("Synthetic Conversion Captions.srt").open("x", encoding="utf-8") as captions:
+            captions.write("1\n00:00:00,000 --> 00:00:00,800\nSynthetic caption\n")
         subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-n", "-f", "lavfi", "-i",
-                        "testsrc2=size=96x64:rate=10", "-t", "0.5", "-c:v", "mpeg4", str(output)],
+                        "testsrc2=size=96x64:rate=10", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                        "-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000",
+                        "-i", "Synthetic Conversion Captions.srt", "-t", "1",
+                        "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s",
+                        "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=fra",
+                        "-metadata:s:s:0", "language=eng", "-c:v", "mpeg4", "-c:a", "aac", "-c:s", "srt", str(output)],
                        capture_output=True, check=True, timeout=30)
         return output.is_file() and not output.is_symlink()
     except (OSError, subprocess.SubprocessError):

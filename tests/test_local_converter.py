@@ -17,6 +17,21 @@ ROOT = Path(__file__).resolve().parents[1]
 FFMPEG = ROOT / "resources" / "bin" / "ffmpeg"
 
 
+def test_packaging_fixture_preserves_alternate_audio_and_subtitles(tmp_path, monkeypatch):
+    from backend_worker_launcher import _make_conversion_fixture
+
+    monkeypatch.chdir(tmp_path)
+    assert _make_conversion_fixture(str(FFMPEG))
+    source = tmp_path / "Synthetic Conversion Input.mkv"
+    output = tmp_path / "verified.mp4"
+    original = source.read_bytes()
+    convert_local_video(str(source), str(output))
+    assert [(s["type"], s["codec"]) for s in inspect_media(str(output))["streams"]] == [
+        ("video", "h264"), ("audio", "aac"), ("audio", "aac"), ("subtitle", "mov_text"),
+    ]
+    assert source.read_bytes() == original
+
+
 @pytest.mark.parametrize(("preset", "input_codec", "expected_codec"), [
     ("quicktime", "mpeg4", "h264"),
     ("small-file", "mpeg4", "hevc"),

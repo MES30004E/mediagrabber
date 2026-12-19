@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import AVFoundation
 import Darwin
 import MorganBackendClient
 
@@ -74,10 +75,11 @@ enum NativeWindowSmoke {
                     guard try Data(contentsOf: source) == original else { throw Failure.conversion }
                     let asset = try await LocalPlayback.asset(at: output)
                     try await LocalPlayback.verifyMutedPlayback(asset, seekTarget: 0.2)
+                    try await verifyTrackSelection(asset)
                     guard ConversionLibraryImport.run(output, to: library) == .added,
                           library.catalog.entries.contains(where: { $0.url == output }) else { throw Failure.library }
                     screens.append(.convert)
-                    print("NATIVE_CONVERSION Swift service published a playable MP4 and added a Library reference")
+                    print("NATIVE_CONVERSION Swift service published a playable MP4 with alternate audio and captions and added a Library reference")
                 } catch {
                     throw Failure.conversion
                 }
@@ -106,6 +108,44 @@ enum NativeWindowSmoke {
             fputs("MediaGrabber native window smoke failed: \((error as? Failure)?.rawValue ?? "output")\n", stderr)
             exit(EXIT_FAILURE)
         }
+    }
+
+    private static func verifyTrackSelection(_ asset: AVAsset) async throws {
+        let tracks = await PlaybackTracks.load(for: asset)
+        guard let audio = tracks.groups.first(where: { $0.title == "Audio" }),
+              audio.options.count == 2,
+              let subtitles = tracks.groups.first(where: { $0.title == "Subtitles" }),
+              let caption = subtitles.options.first else { throw Failure.conversion }
+        let item = AVPlayerItem(asset: asset)
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        player.appliesMediaSelectionCriteriaAutomatically = false
+        defer { player.pause(); player.replaceCurrentItem(with: nil) }
+        player.play()
+        for _ in 0..<60 {
+            if item.status == .readyToPlay { break }
+            if item.status == .failed { throw Failure.conversion }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard item.status == .readyToPlay else { throw Failure.conversion }
+        player.pause()
+        for option in audio.options {
+            try await verifySelection(option, in: audio.source, item: item)
+        }
+        try await verifySelection(caption, in: subtitles.source, item: item)
+        if subtitles.source.allowsEmptySelection {
+            try await verifySelection(nil, in: subtitles.source, item: item)
+        }
+    }
+
+    private static func verifySelection(_ option: AVMediaSelectionOption?, in group: AVMediaSelectionGroup,
+                                        item: AVPlayerItem) async throws {
+        item.select(option, in: group)
+        for _ in 0..<20 {
+            if item.currentMediaSelection.selectedMediaOption(in: group) == option { return }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        throw Failure.conversion
     }
 
     private static func seedHistory(_ journal: TransferJournal, beside fixture: URL) async throws -> (UUID, URL) {
