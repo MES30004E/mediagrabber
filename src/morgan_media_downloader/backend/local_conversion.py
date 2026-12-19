@@ -3,13 +3,15 @@ from pathlib import Path
 import os
 import stat
 from threading import Event
+from typing import Callable
 from uuid import uuid4
 
 from ..local_converter import ConversionCancelled, convert_local_video
 
 
 def convert_in_reserved_folder(source_path: str, destination_path: str, device: int, inode: int,
-                               *, cancelled: Event | None = None) -> None:
+                               *, cancelled: Event | None = None,
+                               progress: Callable[[dict[str, object]], None] | None = None) -> None:
     source = Path(source_path)
     destination = Path(destination_path)
     if not all(path.is_absolute() and '..' not in path.parts for path in (source, destination)):
@@ -30,7 +32,7 @@ def convert_in_reserved_folder(source_path: str, destination_path: str, device: 
     pending = destination / f'.native-conversion-{uuid4().hex}.mp4'
     output = destination / 'Converted.mp4'
     try:
-        convert_local_video(str(source), str(pending), 'macOS / QuickTime', cancelled=cancelled)
+        convert_local_video(str(source), str(pending), 'macOS / QuickTime', cancelled=cancelled, progress=progress)
         check_destination()
         entry = pending.lstat()
         if not stat.S_ISREG(entry.st_mode) or entry.st_size <= 0:

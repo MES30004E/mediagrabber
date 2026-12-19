@@ -783,7 +783,9 @@ The development native shell includes a Convert workspace for an explicitly
 selected local video. The bundled worker delegates to the existing conversion
 engine's QuickTime preset and publishes a verified MP4 copy without overwriting
 the original or an output that appears while it runs. This path requires the
-bundled worker and media tools; converter controls beyond that preset, progress,
+bundled worker and media tools. The native workspace shows bounded, increasing
+progress without exposing media paths or raw diagnostics; it only reports
+completion after validating the published output. Controls beyond that preset
 and hosted end-to-end verification remain open. Stop Conversion closes the
 owner pipe; the worker terminates and reaps an active encoder, removes its
 partial output, and reports cancellation without changing the original. A

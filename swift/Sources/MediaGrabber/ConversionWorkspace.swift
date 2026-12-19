@@ -12,6 +12,7 @@ struct ConversionWorkspace: View {
     @State private var converting = false
     @State private var conversion: Task<Void, Never>?
     @State private var stopping = false
+    @State private var percent: Int?
     @State private var message = "Choose a local video to make a QuickTime-compatible MP4 copy."
     @State private var output: URL?
 
@@ -32,7 +33,15 @@ struct ConversionWorkspace: View {
                 .disabled(converting || source == nil || destination == nil || worker?.arguments.isEmpty != true)
             if converting {
                 HStack {
-                    ProgressView(stopping ? "Stopping…" : "Converting…")
+                    if let percent, !stopping {
+                        ProgressView(value: Double(percent), total: 100) {
+                            Text(percent >= 92 ? "Verifying copy…" : "Converting…")
+                        } currentValueLabel: {
+                            Text("\(percent)%").monospacedDigit()
+                        }
+                    } else {
+                        ProgressView(stopping ? "Stopping…" : "Preparing conversion…")
+                    }
                     Button("Stop Conversion") { stop() }.disabled(stopping)
                 }
             }
@@ -66,6 +75,7 @@ struct ConversionWorkspace: View {
         guard !converting, let worker, let source, let destination else { return }
         converting = true
         stopping = false
+        percent = nil
         output = nil
         conversion = Task { @MainActor in
             let sourceAccess = source.startAccessingSecurityScopedResource()
@@ -77,8 +87,13 @@ struct ConversionWorkspace: View {
                 stopping = false
                 conversion = nil
             }
+            let (updates, progress) = AsyncStream<Int>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let observer = Task { @MainActor in
+                for await value in updates where !stopping { percent = value }
+            }
+            defer { observer.cancel() }
             do {
-                output = try await NativeLocalConversion.convert(source, in: destination, worker: worker)
+                output = try await NativeLocalConversion.convert(source, in: destination, worker: worker, progress: progress)
                 message = "Conversion complete. The original was kept."
             } catch is CancellationError {
                 message = "Conversion stopped. The original was kept."

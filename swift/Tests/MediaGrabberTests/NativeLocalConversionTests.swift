@@ -4,7 +4,7 @@ import XCTest
 @testable import MediaGrabber
 
 final class NativeLocalConversionTests: XCTestCase {
-    func testCancellingRunningConversionClosesWorkerInput() async throws {
+    func testRunningConversionStreamsProgressAndCancellationClosesWorkerInput() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -15,6 +15,7 @@ final class NativeLocalConversionTests: XCTestCase {
         let ready = root.appendingPathComponent("ready")
         try """
         #!/bin/bash
+        printf '\\005\\005\\002\\036\\144'
         printf ready > "${2%/*}/ready"
         IFS= read -r -t 10 request
         [[ $? == 1 ]] && exit 2
@@ -22,13 +23,25 @@ final class NativeLocalConversionTests: XCTestCase {
         """.write(to: executable, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
         let worker = WorkerConfiguration(executable: executable, arguments: [])
-        let job = Task { try await NativeLocalConversion.convert(source, in: root, worker: worker) }
+        let (updates, progress) = AsyncStream<Int>.makeStream()
+        let received = expectation(description: "Progress arrives before the worker exits")
+        let observer = Task {
+            var values: [Int] = []
+            for await value in updates {
+                values.append(value)
+                if value == 30 { received.fulfill() }
+            }
+            return values
+        }
+        defer { observer.cancel() }
+        let job = Task { try await NativeLocalConversion.convert(source, in: root, worker: worker, progress: progress) }
         defer { job.cancel() }
         for _ in 0..<250 {
             if FileManager.default.fileExists(atPath: ready.path) { break }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         XCTAssertTrue(FileManager.default.fileExists(atPath: ready.path), "Conversion worker did not start")
+        await fulfillment(of: [received], timeout: 3)
         job.cancel()
         do {
             _ = try await job.value
@@ -38,5 +51,7 @@ final class NativeLocalConversionTests: XCTestCase {
         } catch {
             XCTFail("Expected worker cancellation, got \(error)")
         }
+        let values = await observer.value
+        XCTAssertEqual(values, [5, 30])
     }
 }

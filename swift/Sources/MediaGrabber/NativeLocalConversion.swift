@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import MorganBackendClient
 
@@ -16,6 +17,7 @@ enum NativeLocalConversion {
             defer { lock.unlock() }
             guard !closed else { throw CancellationError() }
             do { try process.run() } catch { throw Failure.failed }
+            try? input.fileHandleForReading.close()
         }
 
         func close() {
@@ -27,7 +29,9 @@ enum NativeLocalConversion {
         }
     }
 
-    static func convert(_ source: URL, in parent: URL, worker: WorkerConfiguration) async throws -> URL {
+    static func convert(_ source: URL, in parent: URL, worker: WorkerConfiguration,
+                        progress: AsyncStream<Int>.Continuation? = nil) async throws -> URL {
+        defer { progress?.finish() }
         guard worker.arguments.isEmpty else { throw Failure.unsupportedWorker }
         try Task.checkCancellation()
         try LocalPlayback.checkReadableFile(at: source)
@@ -45,15 +49,48 @@ enum NativeLocalConversion {
         let owner = OwnerPipe()
         defer { owner.close() }
         process.standardInput = owner.input
-        process.standardOutput = FileHandle.nullDevice
+        let updates = progress.map { _ in Pipe() }
+        let drained = DispatchGroup()
+        if let updates { process.standardOutput = updates }
+        else { process.standardOutput = FileHandle.nullDevice }
         process.standardError = FileHandle.nullDevice
         let status: Int32 = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
+                if updates != nil { drained.enter() }
                 process.terminationHandler = { child in continuation.resume(returning: child.terminationStatus) }
-                do { try owner.launch(process) } catch { continuation.resume(throwing: error) }
+                do {
+                    try owner.launch(process)
+                    if let progress, let updates {
+                        try? updates.fileHandleForWriting.close()
+                        // Drain on a dedicated queue, not the cooperative executor.
+                        DispatchQueue.global(qos: .utility).async {
+                            let reader = updates.fileHandleForReading
+                            defer { try? reader.close(); progress.finish(); drained.leave() }
+                            var seen = 0
+                            var buffer = [UInt8](repeating: 0, count: 256)
+                            while true {
+                                let count = buffer.withUnsafeMutableBytes {
+                                    Darwin.read(reader.fileDescriptor, $0.baseAddress, $0.count)
+                                }
+                                if count < 0 && errno == EINTR { continue }
+                                guard count > 0 else { break }
+                                for value in buffer.prefix(count) where Int(value) > seen && value < 100 {
+                                    seen = Int(value)
+                                    progress.yield(seen)
+                                }
+                            }
+                        }
+                    }
+                } catch {
+                    if updates != nil { drained.leave() }
+                    continuation.resume(throwing: error)
+                }
             }
         } onCancel: {
             owner.close()
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            drained.notify(queue: .global(qos: .utility)) { continuation.resume() }
         }
         if status == 2 { throw CancellationError() }
         guard status == 0 else { throw Failure.failed }

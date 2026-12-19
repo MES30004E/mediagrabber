@@ -16,7 +16,7 @@ def test_native_conversion_uses_existing_engine_and_keeps_original(tmp_path, mon
     destination.mkdir()
     identity = destination.stat()
 
-    def convert(path, output, profile, *, cancelled=None):
+    def convert(path, output, profile, *, cancelled=None, progress=None):
         assert Path(path) == source and profile == 'macOS / QuickTime'
         Path(output).write_bytes(b'verified output')
 
@@ -35,7 +35,7 @@ def test_native_conversion_never_overwrites_a_file_that_appears_during_conversio
     identity = destination.stat()
     existing = destination / 'Converted.mp4'
 
-    def convert(path, output, profile, *, cancelled=None):
+    def convert(path, output, profile, *, cancelled=None, progress=None):
         Path(output).write_bytes(b'verified output')
         existing.write_bytes(b'keep')
 
@@ -63,7 +63,7 @@ def test_native_conversion_does_not_publish_when_cancelled_after_verification(tm
     identity = destination.stat()
     stop = Event()
 
-    def convert(path, output, profile, *, cancelled):
+    def convert(path, output, profile, *, cancelled, progress=None):
         Path(output).write_bytes(b'verified output')
         cancelled.set()
 
@@ -80,7 +80,9 @@ def test_native_worker_cancels_when_owner_closes_stdin():
     script = '''
 import runpy, sys
 from morgan_media_downloader.backend import local_conversion
-def wait_for_owner(*args, cancelled):
+def wait_for_owner(*args, cancelled, progress):
+    for value in (5, 30, 30, 10, "private path", True, 99, 100):
+        progress({"progress": value, "stage": "/private/source.mov"})
     assert cancelled.wait(5), "owner EOF did not reach the conversion"
     raise local_conversion.ConversionCancelled()
 local_conversion.convert_in_reserved_folder = wait_for_owner
@@ -90,4 +92,4 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     result = subprocess.run([sys.executable, '-c', script], cwd=root, input=b'', capture_output=True,
                             env={**os.environ, 'PYTHONPATH': str(root / 'src'),
                                  'MEDIAGRABBER_LOCAL_CONVERSION': '1'}, timeout=10)
-    assert (result.returncode, result.stdout, result.stderr) == (2, b'', b'')
+    assert (result.returncode, result.stdout, result.stderr) == (2, bytes([5, 30, 99]), b'')

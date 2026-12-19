@@ -57,6 +57,23 @@ def _make_conversion_fixture(ffmpeg: str) -> bool:
         return False
 
 
+def conversion_progress():
+    """Report up to 99 single-byte percentage updates; never emit paths."""
+    last = 0
+
+    def report(event: dict[str, object]) -> None:
+        nonlocal last
+        percent = event.get("progress")
+        if type(percent) is int and last < percent < 100:
+            last = percent
+            try:
+                os.write(1, bytes([percent]))
+            except OSError:
+                pass  # The owner may close this optional channel while stopping.
+
+    return report
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--check-bundled-media-tools"] and os.environ.get("MEDIAGRABBER_BUNDLE_PROBE") == "1":
         raise SystemExit(report_media_tools())
@@ -75,7 +92,8 @@ if __name__ == "__main__":
 
         Thread(target=watch_owner, daemon=True).start()
         try:
-            convert_in_reserved_folder(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), cancelled=cancelled)
+            convert_in_reserved_folder(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]),
+                                       cancelled=cancelled, progress=conversion_progress())
         except ConversionCancelled:
             raise SystemExit(2) from None
         except Exception:
