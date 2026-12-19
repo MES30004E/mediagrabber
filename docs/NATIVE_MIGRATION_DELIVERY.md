@@ -841,9 +841,10 @@ table retains a bounded viewport for large result sets.
 Switching to another workspace preserves the Download review and active
 transfer but releases its text focus and disables the hidden Analyse and
 Stop keyboard actions. Keyboard behavior still needs interactive review.
-Hosted Download captures seed 24 synthetic rows through ordinary analysis
+Hosted Download captures seed 240 synthetic rows through ordinary analysis
 events. The fixture has no live worker request or transfer authority, and
 its populated review is separate from the real worker integration tests.
+The hosted window must mount the bounded 200-row table for that fixture.
 Hosted media captures prepare the synthetic input and expand Advanced
 Options to exercise the populated form without starting a UI transfer.
 In regular use, Add to Library is explicit and never moves or

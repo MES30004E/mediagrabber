@@ -491,6 +491,11 @@ private struct PreviewWorkspace: View {
                         }
                         .frame(minHeight: 210, idealHeight: 280, maxHeight: 340)
                         .disabled(transferring)
+                        #if DEBUG
+                        .onAppear {
+                            NativeWindowSmoke.recordDownloadPage(visibleCount: pageRows.count, totalCount: results.count)
+                        }
+                        #endif
                     }
                     HStack {
                         Button(preview.requiresMatchReview ? "Select All Non-Matches" : "Select All Results") {

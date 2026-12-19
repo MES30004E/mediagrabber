@@ -13,6 +13,14 @@ enum NativeWindowSmoke {
     private static var currentLibraryPreview: URL?
     private static var expectsTracks = false
     private static var libraryPlayerReady = false
+    private static var downloadPageReady = false
+    static let downloadFixtureCount = 240
+
+    static func recordDownloadPage(visibleCount: Int, totalCount: Int) {
+        guard fixtureDirectory() != nil, visibleCount == PreviewRow.pageSize,
+              totalCount == downloadFixtureCount else { return }
+        downloadPageReady = true
+    }
 
     static func recordLibraryPlayer(tracks: PlaybackTracks, item: AVPlayerItem, url: URL) -> Bool {
         guard started, url == currentLibraryPreview else { return false }
@@ -47,7 +55,7 @@ enum NativeWindowSmoke {
         }
         var preview = PreviewState()
         preview.begin(request)
-        for index in 1...24 {
+        for index in 1...downloadFixtureCount {
             let source = UUID()
             let fields: [String: Any] = [
                 "source_id": source.uuidString, "title": "Synthetic clip \(index) — a sample for layout review",
@@ -58,8 +66,8 @@ enum NativeWindowSmoke {
             ]
             preview.accept(try event("analysis.item", source: source, sequence: index, payload: ["item": fields]))
         }
-        preview.accept(try event("analysis.completed", source: nil, sequence: 25,
-                                 payload: ["count": 24, "effective_authentication": "None"]))
+        preview.accept(try event("analysis.completed", source: nil, sequence: downloadFixtureCount + 1,
+                                 payload: ["count": downloadFixtureCount, "effective_authentication": "None"]))
         return preview
     }
 
@@ -168,6 +176,8 @@ enum NativeWindowSmoke {
                     }
                 }
             }
+            guard downloadPageReady else { throw Failure.geometry }
+            print("NATIVE_DOWNLOAD populated preview rendered a bounded results page")
             print("NATIVE_LIBRARY embedded playback workspace verified")
             fflush(stdout)
             NSApplication.shared.terminate(nil)

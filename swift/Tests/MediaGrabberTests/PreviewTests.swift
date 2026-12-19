@@ -10,10 +10,12 @@ final class PreviewTests: XCTestCase {
     func testHostedDownloadFixturePresentsCompletedReviewRows() throws {
         let fixture = try NativeWindowSmoke.makeDownloadReview()
         XCTAssertEqual(fixture.stage, .ready)
-        XCTAssertEqual(fixture.tableRows.count, 24)
-        XCTAssertEqual(fixture.selected.count, 24)
+        XCTAssertEqual(fixture.tableRows.count, 240)
+        XCTAssertEqual(fixture.selected.count, 240)
         XCTAssertNotNil(fixture.completedRequestID)
-        XCTAssertEqual(fixture.matchingRows("Synthetic creator").count, 24)
+        XCTAssertEqual(fixture.matchingRows("Synthetic creator").count, 240)
+        XCTAssertEqual(PreviewRow.page(0, of: fixture.tableRows).count, 200)
+        XCTAssertEqual(PreviewRow.page(1, of: fixture.tableRows).count, 40)
     }
     #endif
 
