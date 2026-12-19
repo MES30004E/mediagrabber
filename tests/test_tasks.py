@@ -2,6 +2,7 @@ import os
 import threading
 import time
 from pathlib import Path
+import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -52,6 +53,27 @@ def test_shutdown_cancels_and_waits_without_destroying_a_running_qthread():
     assert entered.wait(1)
     assert manager.shutdown(2000)
     assert not any(record.thread.isRunning() for record in manager._records.values())
+
+
+def test_failed_thread_start_releases_record_without_publishing_start(monkeypatch):
+    from morgan_media_downloader.tasks import TaskThread
+
+    manager = TaskManager()
+    started = []
+    manager.task_started.connect(lambda *event: started.append(event))
+
+    def refused(_thread):
+        raise RuntimeError("synthetic thread start failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(TaskThread, "start", refused)
+        with pytest.raises(RuntimeError, match="synthetic thread start failure"):
+            manager.start("fixture", lambda *_: None, task_id="retry")
+    assert manager.active_count == 0
+    assert started == []
+    manager.start("fixture", lambda *_: None, task_id="retry")
+    _drain(manager)
+    assert started == [("retry", "fixture")]
 
 
 def test_finished_callback_failure_still_releases_thread_payload_and_completion_signals(monkeypatch):

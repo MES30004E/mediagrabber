@@ -611,6 +611,10 @@ Fallback dispatch now persists the staged running state before it publishes
 active ownership or starts a worker. A rejected database write leaves the
 waiting job unchanged and eligible for a later dispatch. This does not yet
 make Qt and Swift share a persistent scheduler.
+If worker startup is refused with no live owner, fallback dispatch restores
+the waiting state. If that restore fails it shows Interrupted and does not
+automatically retry. An existing or possibly started worker remains owned
+until the usual terminal callback.
 
 New native attempts retain the reviewed item's bounded, single-line title.
 History shows and searches that title even when an attempt was interrupted

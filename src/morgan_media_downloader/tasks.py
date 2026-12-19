@@ -158,9 +158,19 @@ class TaskManager(QObject):
         thread.error.connect(self._on_error, Qt.ConnectionType.QueuedConnection)
         thread.worker_finished.connect(self._on_worker_finished, Qt.ConnectionType.QueuedConnection)
         thread.ended.connect(self._on_thread_finished, Qt.ConnectionType.QueuedConnection)
+        try:
+            thread.start()
+        except (RuntimeError, OSError):
+            if thread.isRunning() or thread.isFinished():
+                # The worker may already have reported a result. Retain
+                # ownership and let the ordinary queued callbacks settle it.
+                pass
+            else:
+                self._records.pop(task_id, None)
+                thread.deleteLater()
+                raise
         record.state = "Running"
         self.task_started.emit(task_id, kind)
-        thread.start()
         return task_id
 
     def cancel(self, task_id: str) -> bool:

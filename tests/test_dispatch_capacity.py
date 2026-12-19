@@ -126,6 +126,28 @@ def test_failed_dispatch_persistence_cannot_publish_active_ownership(dispatch, m
     assert len(dispatch.starts) == 1
 
 
+@pytest.mark.parametrize("rollback_fails", [False, True])
+def test_refused_worker_start_has_no_phantom_owner(dispatch, monkeypatch, rollback_fails):
+    job = populate(dispatch, ["media"])[0]
+    writes = []
+
+    def save(staged):
+        writes.append(staged.status)
+        if rollback_fails and len(writes) == 2:
+            raise sqlite3.OperationalError("synthetic rollback failure")
+
+    def refused(*args, **kwargs):
+        raise RuntimeError("synthetic refused startup")
+
+    monkeypatch.setattr(dispatch.window.database, "save_job", save)
+    monkeypatch.setattr(dispatch.window.task_manager, "start", refused)
+    dispatch.window._dispatch()
+    assert writes == [JobStatus.ANALYSING, JobStatus.WAITING]
+    assert not dispatch.window.active
+    assert job.status == (JobStatus.INTERRUPTED if rollback_fails else JobStatus.WAITING)
+    assert "Worker did not start" in dispatch.window.statusBar().currentMessage()
+
+
 def test_rejected_media_route_does_not_snapshot_or_starve_torrent(dispatch, monkeypatch):
     waiting = populate(dispatch, ["media", "media", "torrent"])
     def reject(): raise ConnectionError("Synthetic route unavailable")

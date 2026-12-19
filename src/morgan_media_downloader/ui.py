@@ -1338,13 +1338,36 @@ class MainWindow(QMainWindow):
             except (sqlite3.Error, OSError, TypeError, ValueError):
                 self.statusBar().showMessage("Couldn’t save the download state. The item remains queued.", 8000)
                 break
-            vars(job).update(vars(staged))
-            capacity.consume(job.kind)
             task_id = f"job-{job.id}"
-            self.active[job.id] = task_id; self._history_refresh_state.invalidate()
-            self.task_manager.start(f"download-{job.kind}", operation, task_id=task_id,
-                                    on_result=self._job_changed, on_progress=self._job_progress,
-                                    on_error=self._job_error, on_finished=self._job_finished)
+            before = vars(job).copy()
+            vars(job).update(vars(staged))
+            self.active[job.id] = task_id
+            try:
+                self.task_manager.start(f"download-{job.kind}", operation, task_id=task_id,
+                                        on_result=self._job_changed, on_progress=self._job_progress,
+                                        on_error=self._job_error, on_finished=self._job_finished)
+            except (RuntimeError, OSError, ValueError):
+                if task_id in self.task_manager.active_ids():
+                    # An existing or uncertain owner must still settle before
+                    # any retry is possible.
+                    self._history_refresh_state.invalidate()
+                    self.statusBar().showMessage("Couldn’t confirm worker startup. The current owner was retained.", 8000)
+                    break
+                self.active.pop(job.id, None)
+                vars(job).update(before)
+                try:
+                    self.database.save_job(job)
+                except (sqlite3.Error, OSError, TypeError, ValueError):
+                    job.status = JobStatus.INTERRUPTED
+                    self.statusBar().showMessage("Worker did not start and queue state couldn’t be restored. Review the interrupted item.", 8000)
+                else:
+                    self.statusBar().showMessage("Worker did not start. The item remains queued.", 8000)
+                self._history_refresh_state.invalidate()
+                self._refresh_queue(job_id=job.id)
+                self._refresh_history()
+                break
+            capacity.consume(job.kind)
+            self._history_refresh_state.invalidate()
         self._refresh_activity()
 
     def _watchdog_jobs(self):
