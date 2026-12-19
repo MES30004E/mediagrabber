@@ -41,6 +41,15 @@ final class PreviewTests: XCTestCase {
         XCTAssertNil(PreviewState.inputGroups(from: Array(repeating: "visible\u{001b}", count: 101).joined(separator: "\n")))
     }
 
+    func testRetryGroupingSplitsWholeInputsWithoutSplittingRemotePlaylistContents() throws {
+        let inputs = [":ytwatchlater", "Artist - track", "https://example.test/playlist", "Artist - track", "Été"]
+        let groups = try XCTUnwrap(PreviewState.smallerGroups(inputs))
+        XCTAssertEqual(groups.map(\.count), [3, 2])
+        XCTAssertEqual(groups.flatMap { $0 }, inputs)
+        XCTAssertNil(PreviewState.smallerGroups([inputs[2]]))
+        XCTAssertNil(PreviewState.smallerGroups([inputs[0], "hidden\u{001b}"]))
+    }
+
     func testMissingWorkerToolsRejectExplicitConversionBeforeReservation() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

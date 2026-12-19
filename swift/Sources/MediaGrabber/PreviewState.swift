@@ -94,6 +94,14 @@ struct PreviewState {
         return groups.count > 1 ? groups : nil
     }
 
+    /// Split a valid group in two after extraction hits its output budget or
+    /// stops reporting results. One remote playlist is not divisible here.
+    static func smallerGroups(_ lines: [String]) -> [[String]]? {
+        guard lines.count > 1, inputIssue(lines) == nil else { return nil }
+        let midpoint = (lines.count + 1) / 2
+        return [Array(lines.prefix(midpoint)), Array(lines.dropFirst(midpoint))]
+    }
+
     mutating func begin(_ id: UUID, maximumRows: Int = PreviewState.maximumPreviewRows) {
         self = Self()
         rowLimit = max(0, min(maximumRows, Self.maximumPreviewRows))

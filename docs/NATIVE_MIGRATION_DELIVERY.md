@@ -958,6 +958,9 @@ be split into bounded review groups without dropping or automatically
 submitting any line. Overlong entries and hidden ASCII controls are refused.
 Switching groups resets the preview and requires a new explicit Analyse.
 This does not split the remote contents of one oversized playlist URL.
+For a timed-out or over-capacity analysis involving multiple explicit inputs,
+Download can split that group in two without replacing sibling groups or
+submitting either one automatically. It never splits one remote playlist URL.
 During analysis, Download shows an indeterminate indicator and a throttled
 count as the worker reports items. Partial results are not selectable and
 do not authorize a transfer. The count is not a playlist total or an ETA.

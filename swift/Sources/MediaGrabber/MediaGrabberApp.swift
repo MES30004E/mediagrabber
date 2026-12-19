@@ -212,6 +212,7 @@ private struct PreviewWorkspace: View {
     @State private var inputGroups: [[String]] = []
     @State private var selectedInputGroup = 0
     @State private var pendingGroupInput: String?
+    @State private var canSplitFailedGroup = false
     @State private var preview = PreviewState()
     @State private var previewQuery = ""
     @State private var filteredPreview: (FilterKey, PreviewState.SearchResult)?
@@ -577,6 +578,9 @@ private struct PreviewWorkspace: View {
                         loadInputGroup(0)
                     }
                 }
+                if work == nil, canSplitFailedGroup {
+                    Button("Split Into Smaller Groups") { splitFailedGroup() }
+                }
                 Spacer()
                 if review != nil, preview.stage == .ready {
                     Button("Choose Download Folder…", action: chooseDownloadFolder)
@@ -699,6 +703,7 @@ private struct PreviewWorkspace: View {
     }
 
     private func updateInputs(_ value: String) {
+        canSplitFailedGroup = false
         if pendingGroupInput == value { pendingGroupInput = nil }
         else {
             inputGroups = []
@@ -725,6 +730,7 @@ private struct PreviewWorkspace: View {
 
     private func loadInputGroup(_ index: Int) {
         guard work == nil, inputGroups.indices.contains(index) else { return }
+        canSplitFailedGroup = false
         let lines = inputGroups[index]
         let text = lines.joined(separator: "\n")
         selectedInputGroup = index
@@ -741,11 +747,23 @@ private struct PreviewWorkspace: View {
         status = "Review this group, then choose Analyse. Other groups won’t run automatically."
     }
 
+    private func splitFailedGroup() {
+        guard work == nil, canSplitFailedGroup, let smaller = PreviewState.smallerGroups(parsedInputs) else { return }
+        if inputGroups.indices.contains(selectedInputGroup), inputGroups[selectedInputGroup] == parsedInputs {
+            inputGroups.replaceSubrange(selectedInputGroup...selectedInputGroup, with: smaller)
+        } else {
+            inputGroups = smaller
+            selectedInputGroup = 0
+        }
+        loadInputGroup(selectedInputGroup)
+    }
+
     private func analyse() {
         guard isVisible, let base = service, work == nil, runtimeCheck == nil, let route = connection.configuration else { return }
         let service = base.using(route, authentication: authentication)
         guard inputIssue == nil else { return }
         clearBatchReview()
+        canSplitFailedGroup = false
         // Explicit opt-in for one worker scope; a new Analyse starts public.
         let cookieExport = authentication.importedFile
         authentication.allowBrowserSession = false
@@ -876,6 +894,7 @@ private struct PreviewWorkspace: View {
                         status = "This source requires a signed-in session. Choose an authorized browser under Authentication, then analyse again."
                     } else if result.failure == .operationFailed("analysis.capacity") {
                         status = "Too many results for one preview. Try fewer inputs or a smaller playlist."
+                        canSplitFailedGroup = inputs.count > 1
                     } else {
                         status = "Analysis failed. Check the input, connection, and worker settings."
                     }
@@ -905,6 +924,7 @@ private struct PreviewWorkspace: View {
                         status = discardingReview ? "Review discarded. Analyse again to start a new review." : "Analysis cancelled."
                     } else if (error as? BackendError) == .timeout {
                         status = "Analysis stopped reporting results. Check the connection or try a smaller group."
+                        canSplitFailedGroup = inputs.count > 1
                     } else {
                         status = "Analysis couldn’t finish. Check the worker setup and try again."
                     }
