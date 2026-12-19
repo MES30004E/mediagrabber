@@ -49,7 +49,7 @@ def builder(*, nonfree=False, missing_encoder=False):
     return run
 
 
-def test_media_stage_contains_only_new_verified_binaries_and_provenance(tmp_path, monkeypatch):
+def test_media_stage_contains_only_new_verified_binaries_and_provenance(tmp_path, monkeypatch, capsys):
     archives = inputs(monkeypatch)
     original = tmp_path / "resources/bin"; original.mkdir(parents=True); (original / "ffmpeg").write_text("keep existing")
     stage = packaging.prepare(tmp_path / "stage", fetcher=archives.__getitem__, runner=builder())
@@ -60,6 +60,12 @@ def test_media_stage_contains_only_new_verified_binaries_and_provenance(tmp_path
     assert len(manifest["sources"]) == 2 and len(manifest["binaries"]["ffmpeg"]["sha256"]) == 64
     assert (stage / "licenses/media/ffmpeg-COPYING.GPLv3").is_file()
     assert (stage / "licenses/media/aria2-COPYING").is_file()
+    markers = capsys.readouterr().out.splitlines()
+    assert markers == ["Media staging: " + phase for phase in [
+        "downloading and verifying pinned source archives", "configuring FFmpeg",
+        "building FFmpeg and FFprobe", "configuring aria2", "building aria2",
+        "verifying staged executables and required encoders",
+    ]]
 
 
 @pytest.mark.parametrize("kwargs", [{"nonfree": True}, {"missing_encoder": True}])
@@ -89,6 +95,17 @@ def test_failed_build_preserves_bounded_diagnostics_for_hosted_investigation(cap
     error = capsys.readouterr().err
     assert "synthetic-build-tail" in error
     assert len(error) < 20000
+
+
+def test_timed_out_build_preserves_only_the_byte_output_tail(capsys, monkeypatch):
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], 1800, output=b"discard this" + b"x" * 9000 + b"last line\xff")
+    monkeypatch.setattr(packaging.subprocess, "run", timeout)
+    with pytest.raises(subprocess.TimeoutExpired):
+        packaging.run(["fixture"])
+    error = capsys.readouterr().err
+    assert "discard this" not in error
+    assert error.endswith("last line\ufffd\n")
 
 
 @pytest.mark.parametrize("bad_tool,bad_version", [("ffmpeg", "9.0.20"), ("aria2c", "1.37.01")])

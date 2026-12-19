@@ -44,11 +44,14 @@ def download(url):
 def run(command, *, cwd=None, env=None):
     try:
         return subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, timeout=1800, check=True)
-    except subprocess.CalledProcessError as error:
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         # Build logs are otherwise swallowed by capture_output and the hosted
         # traceback reveals only an exit code. Never dump environment variables.
-        print((error.stdout or "")[-8000:], file=sys.stderr)
-        print((error.stderr or "")[-8000:], file=sys.stderr)
+        for output in (error.stdout, error.stderr):
+            if output:
+                tail = output[-8000:]
+                print(tail.decode("utf-8", errors="replace") if isinstance(tail, bytes) else tail,
+                      file=sys.stderr)
         raise
 
 
@@ -88,6 +91,7 @@ def prepare(destination: Path, *, fetcher=download, runner=run):
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".morgan-media-", dir=destination.parent) as temporary:
         work = Path(temporary)
+        print("Media staging: downloading and verifying pinned source archives", flush=True)
         sources = {name: extract(fetcher(spec["url"]), spec, work / name) for name, spec in SOURCES.items()}
         prefixes = [runner(["brew", "--prefix", name]).stdout.strip() for name in CODEC_FORMULAE]
         environment = dict(os.environ, PKG_CONFIG_PATH=os.pathsep.join(str(Path(prefix) / "lib/pkgconfig") for prefix in prefixes),
@@ -98,14 +102,19 @@ def prepare(destination: Path, *, fetcher=download, runner=run):
         compiler_paths = " ".join("-I" + shlex.quote(str(Path(prefix) / "include")) for prefix in prefixes)
         linker_paths = " ".join("-L" + shlex.quote(str(Path(prefix) / "lib")) for prefix in prefixes)
         ffmpeg_options = [*FFMPEG_OPTIONS, "--extra-cflags=" + compiler_paths, "--extra-ldflags=" + linker_paths]
+        print("Media staging: configuring FFmpeg", flush=True)
         runner(["./configure", *ffmpeg_options], cwd=sources["ffmpeg"], env=environment)
+        print("Media staging: building FFmpeg and FFprobe", flush=True)
         runner(["make", "-j" + jobs, "ffmpeg", "ffprobe"], cwd=sources["ffmpeg"], env=environment)
+        print("Media staging: configuring aria2", flush=True)
         runner(["./configure", *ARIA2_OPTIONS], cwd=sources["aria2"], env=environment)
+        print("Media staging: building aria2", flush=True)
         runner(["make", "-j" + jobs], cwd=sources["aria2"], env=environment)
         output = work / "output"; binaries = output / "bin"; binaries.mkdir(parents=True)
         for name, original in (("ffmpeg", sources["ffmpeg"] / "ffmpeg"), ("ffprobe", sources["ffmpeg"] / "ffprobe"),
                                ("aria2c", sources["aria2"] / "src/aria2c")):
             shutil.copy2(original, binaries / name); (binaries / name).chmod(0o755)
+        print("Media staging: verifying staged executables and required encoders", flush=True)
         versions = validate_tools(binaries, runner, env=environment)
         licenses = output / "licenses/media"; licenses.mkdir(parents=True)
         for name, directory in sources.items():
