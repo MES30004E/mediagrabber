@@ -23,7 +23,7 @@ final class PreviewTests: XCTestCase {
         ))
         let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
             let source = try XCTUnwrap(preview.state.selected.first)
-            return try await ReviewedTransfer.one(sourceID: source, preview: preview, owner: owner,
+            return try await ReviewedTransfer.one(selection: preview.state, sourceID: source, preview: preview, owner: owner,
                                                   destination: destination, journal: journal,
                                                   timeoutNanoseconds: 10_000_000_000)
         }

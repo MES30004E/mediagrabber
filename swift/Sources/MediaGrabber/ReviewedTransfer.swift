@@ -5,12 +5,13 @@ import MorganBackendClient
 /// This does not grant durable queue admission or overwrite permission.
 enum ReviewedTransfer {
     static func one(
-        sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
+        selection: PreviewState, sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
         destination: TransferDestination, journal: TransferJournal,
         timeoutNanoseconds: UInt64 = 300_000_000_000
     ) async throws -> DownloadCompleted {
         guard preview.state.stage == .ready,
-              preview.state.selected.contains(sourceID) else { throw BackendError.malformedFrame }
+              selection.selected == [sourceID],
+              preview.state.rows.contains(where: { $0.sourceID == sourceID }) else { throw BackendError.malformedFrame }
         try destination.validateEmpty()
         let record = try await journal.begin(destination: destination)
         do {

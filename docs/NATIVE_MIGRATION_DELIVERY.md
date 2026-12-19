@@ -347,3 +347,23 @@ Additional fault-injection covers a swap during HTTP 403 metadata refresh and
 while output verification runs. The worker does not retry in the replacement
 and cannot report success after verification loses the reservation. Local
 downloader, worker, compatibility and backend suites passed 52 tests.
+
+[Run 50507505348](https://github.com/MES30004E/mediagrabber/actions/runs/50507505348)
+on exact `8e3d7b0` passed hosted macOS: Swift build, 50 Swift tests, 69
+backend tests, 288 Cocoa fallback tests and nine protocol fixtures. The tests
+covered interrupted journal recovery without replay/deletion, search labels,
+unknown/replaced volume identity, and the reviewed synthetic transfer with
+persistent completion and destination identity. The signed native preview
+passed embedded-worker lifecycle and four window captures at 900×650 and
+runner-clamped 1180×684. The History view compiled; this run did not exercise
+its interactions or provide human visual review. Hosted Linux was still
+running at this checkpoint.
+
+The native Download workspace now has an opt-in, debug-only single-item flow
+(`MEDIAGRABBER_DEV_TRANSFERS=1` with an explicit `MEDIAGRABBER_DEV_STATE`).
+It keeps the analysis worker open during review, requires exactly one deliberate
+selection and a picked folder, then confirms the item and destination before
+reservation and dispatch. Success and interruption refer to the isolated
+History journal. No automatic retry/replay is offered. Production admission is
+still disabled: this slice does not provide a persistent scheduler, archive
+duplicate checks, live provider/media capabilities or qualified bulk downloads.

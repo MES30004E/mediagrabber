@@ -42,6 +42,11 @@ actor TransferJournal {
 
     init(directory: URL) { self.directory = directory }
 
+    func reserveDestination(in parent: URL) throws -> TransferDestination {
+        try Task.checkCancellation()
+        return try TransferDestination.reserve(in: parent)
+    }
+
     func begin(destination: TransferDestination) throws -> UUID {
         let id = UUID()
         let record = Record(id: id, directory: destination.directory.path, started: Date(), volumeID: destination.volumeID,

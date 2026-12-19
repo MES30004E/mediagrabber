@@ -1,5 +1,6 @@
 import MorganBackendClient
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct MediaGrabberApp: App {
@@ -9,11 +10,25 @@ struct MediaGrabberApp: App {
     private static func transferJournal() -> TransferJournal? {
         #if DEBUG
         if CommandLine.arguments.contains("--native-window-smoke") { return nil }
+        if let root = experimentalState() {
+            return TransferJournal(directory: root.appendingPathComponent("TransferJournal-v1", isDirectory: true))
+        }
         #endif
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
         return TransferJournal(directory: support.appendingPathComponent("MediaGrabber/TransferJournal-v1", isDirectory: true))
+    }
+
+    private static func experimentalState() -> URL? {
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        if env["MEDIAGRABBER_DEV_TRANSFERS"] == "1",
+           let state = env["MEDIAGRABBER_DEV_STATE"], state.hasPrefix("/") {
+            return URL(fileURLWithPath: state, isDirectory: true)
+        }
+        #endif
+        return nil
     }
 
     private static func libraryFile() -> LibraryFile? {
@@ -29,7 +44,8 @@ struct MediaGrabberApp: App {
 
     var body: some Scene {
         WindowGroup("MediaGrabber") {
-            MainWorkspace(service: previewService(), library: library, journal: journal)
+            MainWorkspace(service: previewService(), library: library, journal: journal,
+                          allowsTransfers: Self.experimentalState() != nil)
                 #if DEBUG
                 .task { await NativeWindowSmoke.runIfRequested() }
                 #endif
@@ -84,6 +100,7 @@ private struct MainWorkspace: View {
     let service: PreviewService?
     let library: LibraryStore
     let journal: TransferJournal?
+    let allowsTransfers: Bool
     @State private var destination: Destination? = .download
 
     private enum Destination: Hashable { case download, library, history }
@@ -100,7 +117,7 @@ private struct MainWorkspace: View {
 
             ZStack {
                 // Keep the preview's input and selection while browsing Library.
-                PreviewWorkspace(service: service)
+                PreviewWorkspace(service: service, journal: allowsTransfers ? journal : nil)
                     .opacity(destination == .download ? 1 : 0)
                     .allowsHitTesting(destination == .download)
                     .accessibilityHidden(destination != .download)
@@ -119,11 +136,23 @@ private struct MainWorkspace: View {
 
 private struct PreviewWorkspace: View {
     let service: PreviewService?
+    let journal: TransferJournal?
     @State private var input = ""
     @State private var preview = PreviewState()
     @State private var work: Task<Void, Never>?
     @State private var status = "Paste links or search terms to review available media."
+    @State private var review: AsyncStream<TransferIntent>.Continuation?
+    @State private var pickingFolder = false
+    @State private var confirming = false
+    @State private var proposed: TransferIntent?
+    @State private var transferring = false
     @FocusState private var inputFocused: Bool
+
+    private struct TransferIntent: Sendable {
+        let source: UUID
+        let name: String
+        let parent: URL
+    }
 
     var body: some View {
         Group {
@@ -142,7 +171,8 @@ private struct PreviewWorkspace: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(service == nil || work != nil || PreviewState.inputs(from: input).isEmpty)
                     if work != nil {
-                        Button("Cancel") { work?.cancel() }.keyboardShortcut(.cancelAction)
+                        Button(review == nil ? "Cancel" : "Discard Review") { work?.cancel() }
+                            .keyboardShortcut(.cancelAction)
                     }
                 }
                 Text(service == nil ? "The analysis worker is not configured." : status)
@@ -161,11 +191,17 @@ private struct PreviewWorkspace: View {
                             Text(row.matchLabel)
                         }
                     }
+                    .disabled(transferring)
                     HStack {
                         Button(preview.requiresMatchReview ? "Select Non-Matches" : "Select All") { preview.selectAll() }
                         Button("Select None") { preview.select([]) }
                         Spacer()
                         Text("\(preview.selected.count) selected")
+                    }
+                    .disabled(transferring)
+                    if review != nil {
+                        Button("Choose Download Folder…") { pickingFolder = true }
+                            .disabled(preview.selected.count != 1 || transferring)
                     }
                 } else {
                     Spacer()
@@ -173,6 +209,30 @@ private struct PreviewWorkspace: View {
             }
             .padding(16)
             .frame(minWidth: 540, minHeight: 440)
+        }
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+            guard review != nil, !transferring else { return }
+            switch result {
+            case .success(let parent):
+                guard preview.selected.count == 1, let id = preview.selected.first,
+                      let item = preview.rows.first(where: { $0.sourceID == id }) else { return }
+                proposed = TransferIntent(source: id, name: item.title, parent: parent)
+                confirming = true
+            case .failure: status = "The download folder couldn’t be opened."
+            }
+        }
+        .confirmationDialog("Download this reviewed item?", isPresented: $confirming, titleVisibility: .visible,
+                            presenting: proposed) { intent in
+            Button("Download One Item") {
+                guard let review, preview.selected == [intent.source] else { return }
+                transferring = true
+                review.yield(intent)
+                review.finish()
+                self.review = nil
+            }
+            Button("Cancel", role: .cancel) { proposed = nil }
+        } message: { intent in
+            Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path).")
         }
         .onAppear { inputFocused = true }
         .onDisappear { work?.cancel() }
@@ -185,9 +245,43 @@ private struct PreviewWorkspace: View {
         preview = PreviewState()
         status = "Analysing…"
         work = Task { @MainActor in
-            defer { work = nil }
+            defer {
+                review?.finish()
+                review = nil
+                proposed = nil
+                confirming = false
+                transferring = false
+                work = nil
+            }
             do {
-                let result = try await service.analyse(inputs)
+                let result: PreviewState
+                if let journal {
+                    result = try await service.withReviewedPreview(inputs) { value, owner in
+                        preview = value.state
+                        guard value.state.stage == .ready, !value.state.rows.isEmpty else { return value.state }
+                        status = "Review the results and select one item to download."
+                        let choices = AsyncStream<TransferIntent>(bufferingPolicy: .bufferingNewest(1)) { review = $0 }
+                        for await intent in choices {
+                            try Task.checkCancellation()
+                            status = "Downloading…"
+                            let scoped = intent.parent.startAccessingSecurityScopedResource()
+                            defer { if scoped { intent.parent.stopAccessingSecurityScopedResource() } }
+                            let destination = try await journal.reserveDestination(in: intent.parent)
+                            try Task.checkCancellation()
+                            let result = try await ReviewedTransfer.one(selection: preview, sourceID: intent.source,
+                                                                       preview: value, owner: owner,
+                                                                       destination: destination, journal: journal)
+                            status = result.warnings.isEmpty ? "Download complete. See History." :
+                                "Download complete with warnings. See History."
+                            break
+                        }
+                        try Task.checkCancellation()
+                        return value.state
+                    }
+                    if transferring { return }
+                } else {
+                    result = try await service.analyse(inputs)
+                }
                 try Task.checkCancellation()
                 preview = result
                 switch result.stage {
@@ -196,7 +290,12 @@ private struct PreviewWorkspace: View {
                 default: status = "Analysis failed. Check the input or use the Python fallback for authenticated analysis."
                 }
             } catch {
-                status = Task.isCancelled ? "Analysis cancelled." : "Analysis couldn't finish. Check the worker setup and try again."
+                if transferring {
+                    status = Task.isCancelled ? "Transfer interrupted. Files were kept; see History." :
+                        "Transfer didn’t finish. Check the destination and see History for any saved attempt."
+                } else {
+                    status = Task.isCancelled ? "Analysis cancelled." : "Analysis couldn't finish. Check the worker setup and try again."
+                }
             }
         }
     }
