@@ -52,7 +52,7 @@ actor TransferJournal {
         }
     }
 
-    enum Failure: Error { case invalidTransition, invalidRecord, relinkNotVerified, leaseUnavailable }
+    enum Failure: Error { case invalidTransition, invalidRecord, relinkNotVerified, leaseUnavailable, verifying }
     struct CheckedFiles: Sendable {
         let status: TransferDestination.ArchiveEvidence
         let verifiedURLs: [URL]
@@ -69,6 +69,7 @@ actor TransferJournal {
     private let directory: URL
     private var owned: [UUID: Record] = [:]
     private var leases: [UUID: [Lease]] = [:]
+    private var checkingFiles = false
 
     private final class Lease {
         let descriptor: Int32
@@ -133,17 +134,31 @@ actor TransferJournal {
 
     func checkCompletedFiles(
         _ id: UUID, volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
-    ) throws -> TransferDestination.ArchiveEvidence {
-        try checkedCompletedFiles(id, volumeAt: volumeAt).status
+    ) async throws -> TransferDestination.ArchiveEvidence {
+        let checked = try await checkedCompletedFiles(id, volumeAt: volumeAt)
+        return checked.status
     }
 
     func checkedCompletedFiles(
         _ id: UUID, volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
-    ) throws -> CheckedFiles {
+    ) async throws -> CheckedFiles {
         try Task.checkCancellation()
+        guard !checkingFiles else { throw Failure.verifying }
         let record = try readRecord(id)
         guard record.state == .completed else { throw Failure.invalidTransition }
-        return Self.checkFiles(of: record, volumeAt: volumeAt)
+        checkingFiles = true
+        defer { checkingFiles = false }
+        // Do not hold the journal actor while probing user storage. Limit
+        // explicit probes to one at a time across windows sharing this actor.
+        let probe = Task.detached(priority: .utility) { Self.checkFiles(of: record, volumeAt: volumeAt) }
+        let checked = await withTaskCancellationHandler {
+            await probe.value
+        } onCancel: {
+            probe.cancel()
+        }
+        try Task.checkCancellation()
+        guard try readRecord(id) == record else { throw Failure.invalidTransition }
+        return checked
     }
 
     private static func checkFiles(

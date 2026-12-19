@@ -3,6 +3,53 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testExplicitCheckLeavesJournalAvailableAndRejectsACompetingProbe() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = TransferJournal(directory: root.appendingPathComponent("journal"))
+        let volume = UUID()
+        let destination = try TransferDestination.reserve(in: root, volumeAt: { _ in volume })
+        let file = destination.directory.appendingPathComponent("output.wav")
+        try Data([1]).write(to: file)
+        let id = try await journal.begin(destination: destination)
+        let evidence = try XCTUnwrap(destination.captureEvidence(for: [file.path]))
+        try await journal.complete(id, files: [file.path], fileEvidence: evidence)
+
+        let entered = expectation(description: "Storage probe parked off the journal")
+        entered.assertForOverFulfill = false
+        let allow = DispatchSemaphore(value: 0)
+        let open = DispatchSemaphore(value: 0)
+        let check = Task {
+            try await journal.checkedCompletedFiles(id, volumeAt: { _ in
+                if open.wait(timeout: .now()) == .success {
+                    open.signal()
+                } else {
+                    entered.fulfill()
+                    _ = allow.wait(timeout: .now() + .seconds(5))
+                    open.signal()
+                }
+                return volume
+            })
+        }
+        defer { allow.signal(); check.cancel() }
+        await fulfillment(of: [entered], timeout: 2)
+        let snapshot = try await journal.historySnapshot()
+        XCTAssertEqual(snapshot.records.map(\.id), [id])
+        do {
+            _ = try await journal.checkedCompletedFiles(id, volumeAt: { _ in volume })
+            XCTFail("A second explicit storage probe must not start")
+        } catch TransferJournal.Failure.verifying {}
+        check.cancel()
+        allow.signal()
+        do {
+            _ = try await check.value
+            XCTFail("Cancellation must not publish checked file paths")
+        } catch is CancellationError {}
+        let retried = try await journal.checkedCompletedFiles(id, volumeAt: { _ in volume })
+        XCTAssertEqual(retried.verifiedURLs, [file])
+    }
+
     func testConcurrentPreparationClaimsIdentityBeforeAnotherFolderCanBeCreated() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

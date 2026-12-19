@@ -140,8 +140,15 @@ struct TransferHistoryWorkspace: View {
     private func checkFiles(for id: UUID) async {
         defer { checking = false }
         guard let journal else { return }
-        let evidence = (try? await journal.checkCompletedFiles(id)) ?? .unverified
-        fileCheck = FileCheck(id: id, message: Self.message(for: evidence))
+        let message: String
+        do {
+            message = Self.message(for: try await journal.checkCompletedFiles(id))
+        } catch TransferJournal.Failure.verifying {
+            message = "Another History file check is running. Try again shortly."
+        } catch {
+            message = Self.message(for: .unverified)
+        }
+        fileCheck = FileCheck(id: id, message: message)
     }
 
     @MainActor
@@ -156,6 +163,8 @@ struct TransferHistoryWorkspace: View {
             case .saveFailed: message = library.message ?? "The files couldn’t be added to Library."
             case .added: message = "Verified media is available in Library. No files were copied."
             }
+        } catch TransferJournal.Failure.verifying {
+            message = "Another History file check is running. Try again shortly."
         } catch {
             message = Self.message(for: .unverified)
         }

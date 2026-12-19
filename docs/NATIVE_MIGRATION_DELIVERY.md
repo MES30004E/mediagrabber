@@ -562,3 +562,10 @@ directory descriptor. Only unique, canonical direct children that are
 nonempty regular files on the expected device qualify. Alias paths, leaf
 symlinks, embedded NULs and replaced directories are rejected without changing
 any file. This fences completion; it does not grant cleanup authority.
+
+Explicit History checks and Library imports now run storage reads outside
+the journal actor. A slow device no longer holds up journal snapshots, and
+only one explicit probe per journal runs at a time. A cancelled probe or a
+record changed during the check cannot publish verified paths. This does not
+remove the byte/time limit on fingerprints or move admission probes off the
+journal actor.
