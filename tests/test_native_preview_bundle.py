@@ -1,3 +1,5 @@
+import hashlib
+import json
 from pathlib import Path
 import plistlib
 import stat
@@ -7,6 +9,30 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from stage_native_preview import stage
+
+
+def test_stage_embeds_only_verified_media_binary_pair_with_notices(tmp_path):
+    executable = tmp_path / "built"
+    executable.write_bytes(b"fixture executable")
+    icon = Path(__file__).resolve().parents[1] / "resources" / "AppIcon.icns"
+    media = tmp_path / "media"
+    (media / "bin").mkdir(parents=True)
+    (media / "licenses" / "media").mkdir(parents=True)
+    (media / "licenses" / "media" / "notice.txt").write_text("fixture notice")
+    manifest = {"schema": 1, "binaries": {}}
+    for name in ("ffmpeg", "ffprobe", "aria2c"):
+        payload = name.encode()
+        (media / "bin" / name).write_bytes(payload)
+        manifest["binaries"][name] = {"sha256": hashlib.sha256(payload).hexdigest()}
+    (media / "media-build.json").write_text(json.dumps(manifest))
+    app = stage(executable, icon, tmp_path, media_stage=media)
+    assert {p.name for p in (app / "Contents" / "MacOS").iterdir()} == {"MediaGrabber", "ffmpeg", "ffprobe"}
+    assert (app / "Contents" / "MacOS" / "ffmpeg").stat().st_mode & stat.S_IXUSR
+    assert (app / "Contents" / "Resources" / "licenses" / "media" / "notice.txt").read_text() == "fixture notice"
+    (media / "bin" / "ffprobe").write_bytes(b"replacement")
+    with pytest.raises(ValueError, match="does not match"):
+        stage(executable, icon, tmp_path, media_stage=media)
+    assert len(list(tmp_path.glob("native-preview-*"))) == 1
 
 
 def test_stage_preserves_original_icon_and_never_overwrites_an_existing_bundle(tmp_path):

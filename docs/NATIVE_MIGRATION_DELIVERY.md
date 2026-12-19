@@ -762,6 +762,12 @@ Library playback shows the duration returned by AVFoundation for the active
 item and clears it when the player changes, closes or fails. A missing file
 can be checked again after reconnecting its drive without changing the saved
 reference or entering the relink flow.
+
+Hosted native preview packaging now has an additional gate using the same
+verified FFmpeg and FFprobe build as the fallback. It stages only that pair
+next to the frozen worker, retains the build manifest and notices, verifies
+the signed app, and checks an offline synthetic PCM-to-AAC encode. This is a
+packaging and codec check, not release qualification or live download testing.
 History keeps a small atomic receipt of the latest batch's counts. If its
 process exits before settlement, reopening shows the last saved counts as
 interrupted. The receipt stores no source URLs or reusable worker identifiers

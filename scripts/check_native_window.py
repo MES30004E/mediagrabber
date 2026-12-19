@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import os
+import argparse
 from contextlib import closing
 import sqlite3
 from pathlib import Path
 import struct
 import subprocess
-import sys
 import wave
 
 
@@ -42,12 +42,14 @@ def verify_captures(output: Path) -> None:
                 raise ValueError(f"{theme} {size}: native workspace captures are not distinct")
 
 
-def main(executable: str) -> None:
+def main(executable: str, *, media_tools: bool = False) -> None:
     output = Path(os.environ["MEDIAGRABBER_SMOKE_OUTPUT"])
     if not output.is_absolute() or not output.is_dir() or any(output.iterdir()):
         raise ValueError("Expected a fresh absolute capture directory")
     prepare_library_fixture(Path(os.environ["MEDIAGRABBER_SMOKE_STATE"]))
     env = {key: value for key, value in os.environ.items() if not key.startswith("MEDIAGRABBER_DEV_")}
+    if media_tools:
+        verify_media_tools(Path(executable).parent, Path(env["MEDIAGRABBER_SMOKE_STATE"]))
     subprocess.run([executable, "--native-window-smoke"], env=env, check=True, timeout=60)
     verify_captures(output)
 
@@ -69,5 +71,28 @@ def prepare_library_fixture(state: Path) -> None:
         ))
 
 
+def verify_media_tools(binaries: Path, state: Path) -> None:
+    tools = [binaries / name for name in ("ffmpeg", "ffprobe")]
+    if any(path.is_symlink() or not path.is_file() for path in tools):
+        raise ValueError("Expected direct media tools inside the native bundle")
+    output = state / "Synthetic media probe.m4a"
+    if output.exists() or output.is_symlink():
+        raise ValueError("Expected a fresh media probe path")
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(state)}
+    subprocess.run([str(tools[0]), "-nostdin", "-v", "error", "-n", "-i",
+                    str(state / "Synthetic Library Fixture.wav"), "-c:a", "aac", str(output)],
+                   cwd=state, env=env, check=True, timeout=30)
+    result = subprocess.run([str(tools[1]), "-v", "error", "-select_streams", "a:0", "-show_entries",
+                             "stream=codec_name", "-of", "csv=p=0", str(output)],
+                            cwd=state, env=env, check=True, timeout=15, capture_output=True, text=True)
+    if result.stdout.strip() != "aac":
+        raise ValueError("Native bundled media tools did not produce the expected AAC stream")
+    print("NATIVE_MEDIA bundled ffmpeg AAC encode and ffprobe verification passed")
+
+
 if __name__ == "__main__":
-    main(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable")
+    parser.add_argument("--media-tools", action="store_true")
+    args = parser.parse_args()
+    main(args.executable, media_tools=args.media_tools)

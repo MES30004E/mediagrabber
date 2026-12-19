@@ -2,13 +2,34 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import plistlib
 from pathlib import Path
 import shutil
 import tempfile
 
 
-def stage(executable: Path, icon: Path, destination: Path) -> Path:
+def checked_media_tools(stage: Path) -> list[Path]:
+    manifest = json.loads((stage / "media-build.json").read_bytes())
+    if manifest.get("schema") != 1:
+        raise ValueError("Unexpected media build manifest")
+    tools = []
+    for name in ("ffmpeg", "ffprobe"):
+        path = stage / "bin" / name
+        if not path.is_file() or path.is_symlink():
+            raise ValueError(f"Expected staged {name}")
+        with path.open("rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        if digest != manifest.get("binaries", {}).get(name, {}).get("sha256"):
+            raise ValueError(f"Staged {name} does not match the build manifest")
+        tools.append(path)
+    if not (stage / "licenses" / "media").is_dir():
+        raise ValueError("Missing media tool notices")
+    return tools
+
+
+def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path | None = None) -> Path:
     if not executable.is_file() or executable.is_symlink():
         raise ValueError("Expected a built MediaGrabber executable")
     if not icon.is_file() or icon.is_symlink():
@@ -18,6 +39,7 @@ def stage(executable: Path, icon: Path, destination: Path) -> Path:
             raise ValueError("Invalid icon header")
     if not destination.is_dir():
         raise ValueError("Expected an existing temporary staging directory")
+    tools = checked_media_tools(media_stage) if media_stage is not None else []
 
     # A unique child guarantees we never overwrite an installed or staged app.
     root = Path(tempfile.mkdtemp(prefix="native-preview-", dir=destination))
@@ -30,6 +52,14 @@ def stage(executable: Path, icon: Path, destination: Path) -> Path:
     shutil.copyfile(executable, binary)
     binary.chmod(0o755)
     shutil.copyfile(icon, resources / "AppIcon.icns")
+    if media_stage is not None:
+        # The frozen worker already searches its executable's directory.
+        for source in tools:
+            target = binaries / source.name
+            shutil.copyfile(source, target)
+            target.chmod(0o755)
+        shutil.copyfile(media_stage / "media-build.json", resources / "media-build.json")
+        shutil.copytree(media_stage / "licenses" / "media", resources / "licenses" / "media")
     with (contents / "Info.plist").open("wb") as handle:
         plistlib.dump({
             "CFBundleName": "MediaGrabber",
@@ -52,5 +82,6 @@ if __name__ == "__main__":
     parser.add_argument("executable", type=Path)
     parser.add_argument("icon", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--media-stage", type=Path)
     args = parser.parse_args()
-    print(stage(args.executable, args.icon, args.destination))
+    print(stage(args.executable, args.icon, args.destination, media_stage=args.media_stage))
