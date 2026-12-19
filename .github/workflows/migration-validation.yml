@@ -187,8 +187,7 @@ jobs:
           codesign --force --sign - "$bundle"
           codesign --verify --deep --strict "$bundle"
           relocated=$(mktemp -d "$RUNNER_TEMP/Relocated Native Preview.XXXXXX")
-          mv "$bundle" "$relocated/MediaGrabber.app"
-          bundle="$relocated/MediaGrabber.app"
+          bundle="$(python scripts/roundtrip_native_preview.py "$bundle" "$relocated")"
           codesign --verify --deep --strict "$bundle"
           export MEDIAGRABBER_SMOKE_OUTPUT MEDIAGRABBER_SMOKE_STATE
           MEDIAGRABBER_SMOKE_OUTPUT=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-window.XXXXXX")

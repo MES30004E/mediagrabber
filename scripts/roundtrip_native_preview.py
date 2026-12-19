@@ -1,0 +1,76 @@
+"""Round-trip a disposable native preview before hosted signature/launch checks."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+from pathlib import Path, PurePosixPath
+import stat
+import tarfile
+
+
+APP_NAME = "MediaGrabber.app"
+MAX_ENTRIES = 10_000
+MAX_BYTES = 1_000_000_000
+
+
+def fingerprint(app: Path):
+    entries = {}
+    total = 0
+    for path in app.rglob("*"):
+        mode = path.lstat().st_mode
+        if stat.S_ISDIR(mode):
+            value = ("directory",)
+        elif stat.S_ISREG(mode):
+            with path.open("rb") as stream:
+                total += path.stat().st_size
+                if total > MAX_BYTES:
+                    raise ValueError("Native preview exceeds archive size limit")
+                value = ("file", mode & 0o111, hashlib.file_digest(stream, "sha256").hexdigest())
+        else:
+            raise ValueError("Native preview contains a link or special file")
+        entries[path.relative_to(app).as_posix()] = value
+        if len(entries) > MAX_ENTRIES:
+            raise ValueError("Native preview exceeds archive entry limit")
+    return entries
+
+
+def roundtrip(app: Path, destination: Path) -> Path:
+    if app.name != APP_NAME or app.is_symlink() or not app.is_dir():
+        raise ValueError("Expected a direct native preview bundle")
+    if destination.is_symlink() or not destination.is_dir() or any(destination.iterdir()):
+        raise ValueError("Expected an empty archive fixture directory")
+    if destination.resolve().is_relative_to(app.resolve()):
+        raise ValueError("Archive fixture must not be inside the bundle")
+    before = fingerprint(app)
+    if not before:
+        raise ValueError("Native preview is empty")
+    archive_path = destination / "native-preview.tar.gz"
+    with tarfile.open(archive_path, "x:gz", dereference=True) as archive:
+        archive.add(app, arcname=APP_NAME)
+    output = destination / "Extracted Native Preview"
+    output.mkdir()
+    with tarfile.open(archive_path, "r:gz") as archive:
+        members = archive.getmembers()
+        names = set()
+        total = 0
+        for member in members:
+            path = PurePosixPath(member.name)
+            total += member.size
+            if (path.is_absolute() or path.parts[:1] != (APP_NAME,) or ".." in path.parts
+                    or path in names or not (member.isdir() or member.isfile())
+                    or total > MAX_BYTES or len(names) >= MAX_ENTRIES + 1):
+                raise ValueError("Unexpected native preview archive member")
+            names.add(path)
+        archive.extractall(output, members=members, filter="data")
+    restored = output / APP_NAME
+    if fingerprint(restored) != before or fingerprint(app) != before:
+        raise ValueError("Native preview changed during archive round trip")
+    return restored
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path)
+    parser.add_argument("destination", type=Path)
+    options = parser.parse_args()
+    print(roundtrip(options.app, options.destination))

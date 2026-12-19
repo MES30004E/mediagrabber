@@ -853,8 +853,10 @@ The file pickers include known fallback containers such as MKV and WebM even
 where macOS doesn't classify them as movies. If built-in playback fails for
 a local video, the Library offers either the default external player or
 explicit conversion. Selectability is not a guarantee of codec support.
-The signed preview is relocated to a fresh path containing spaces before
-launch. Its media probe requires the binaries inside the frozen worker's
+The signed preview is archived and extracted to a fresh path containing spaces
+before launch. The hosted check compares file contents and executable bits
+and rechecks the signature before starting the extracted app. The temporary
+archive is neither a release candidate nor uploaded. Its media probe requires the binaries inside the frozen worker's
 extraction root, not adjacent tools or Homebrew executables.
 The media-enabled smoke also serves one generated MP4 on an ephemeral
 loopback port and runs normal analyse → reviewed transfer → History through

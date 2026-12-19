@@ -9,6 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from stage_native_preview import stage
+from scripts.roundtrip_native_preview import fingerprint, roundtrip
 
 
 def test_stage_embeds_only_verified_media_binary_pair_with_notices(tmp_path):
@@ -80,3 +81,36 @@ def test_invalid_inputs_do_not_create_preview_bundles(tmp_path, bad_input):
     with pytest.raises(ValueError):
         stage(executable, icon, tmp_path)
     assert not list(tmp_path.glob("native-preview-*"))
+
+
+def test_native_preview_archive_preserves_files_and_executable_bits(tmp_path):
+    executable = tmp_path / "built"
+    executable.write_bytes(b"synthetic app binary")
+    icon = Path(__file__).resolve().parents[1] / "resources" / "AppIcon.icns"
+    app = stage(executable, icon, tmp_path)
+    worker = app / "Contents/MacOS/MediaGrabberWorker"
+    worker.write_bytes(b"synthetic signed worker")
+    worker.chmod(0o755)
+    destination = tmp_path / "archive with spaces"
+    destination.mkdir()
+    before = fingerprint(app)
+    restored = roundtrip(app, destination)
+    assert restored != app and restored.name == app.name
+    assert fingerprint(restored) == before == fingerprint(app)
+    assert (restored / "Contents/MacOS/MediaGrabberWorker").stat().st_mode & stat.S_IXUSR
+    with pytest.raises(ValueError, match="empty archive fixture"):
+        roundtrip(app, destination)
+
+
+def test_native_preview_archive_rejects_symlinks_before_writing(tmp_path):
+    app = tmp_path / "MediaGrabber.app"
+    app.mkdir()
+    source = tmp_path / "outside"
+    source.write_text("not bundle content")
+    (app / "alias").symlink_to(source)
+    destination = tmp_path / "staging"
+    destination.mkdir()
+    with pytest.raises(ValueError, match="link or special file"):
+        roundtrip(app, destination)
+    assert not list(destination.iterdir())
+    assert source.read_text() == "not bundle content"
