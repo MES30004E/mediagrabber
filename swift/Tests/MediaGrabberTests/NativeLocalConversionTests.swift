@@ -4,6 +4,16 @@ import XCTest
 @testable import MediaGrabber
 
 final class NativeLocalConversionTests: XCTestCase {
+    func testOutputNamePreservesReadableTitleAndBoundsUnicode() {
+        XCTAssertEqual(NativeLocalConversion.outputName(for: URL(fileURLWithPath: "/tmp/Family: 2026.mov")),
+                       "Family_ 2026 - Converted.mp4")
+        let long = URL(fileURLWithPath: "/tmp/" + String(repeating: "🎬", count: 80) + ".mov")
+        let output = NativeLocalConversion.outputName(for: long)
+        XCTAssertLessThanOrEqual(output.utf8.count, 180)
+        XCTAssertTrue(output.hasSuffix(" - Converted.mp4"))
+        XCTAssertFalse(output.contains("�"))
+    }
+
     func testRunningConversionStreamsProgressAndCancellationClosesWorkerInput() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -15,7 +25,7 @@ final class NativeLocalConversionTests: XCTestCase {
         let ready = root.appendingPathComponent("ready")
         try """
         #!/bin/bash
-        [[ "$6" == "small-file" && "$7" == "720p" && "$8" == "strip" ]] || exit 1
+        [[ "$6" == "small-file" && "$7" == "720p" && "$8" == "strip" && "$9" == "Input - Converted.mp4" ]] || exit 1
         printf '\\005\\005\\002\\036\\144'
         printf ready > "${2%/*}/ready"
         IFS= read -r -t 10 request

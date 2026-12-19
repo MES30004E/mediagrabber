@@ -5,6 +5,24 @@ import MorganBackendClient
 enum NativeLocalConversion {
     enum Failure: Error { case unsupportedWorker, incompatiblePreset, failed }
 
+    static func outputName(for source: URL) -> String {
+        let suffix = " - Converted.mp4"
+        let unsafe = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:*?\"<>|"))
+        let trim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))
+        let cleaned = source.deletingPathExtension().lastPathComponent
+            .precomposedStringWithCanonicalMapping.components(separatedBy: unsafe).joined(separator: "_")
+            .trimmingCharacters(in: trim)
+        var stem = ""
+        var remaining = 180 - suffix.utf8.count
+        for character in cleaned {
+            let bytes = String(character).utf8.count
+            guard bytes <= remaining else { break }
+            stem.append(character)
+            remaining -= bytes
+        }
+        return stem.isEmpty ? "Converted.mp4" : stem + suffix
+    }
+
     enum Resolution: String, CaseIterable, Identifiable, Sendable {
         case original, hd = "1080p", compact = "720p"
         var id: Self { self }
@@ -68,16 +86,13 @@ enum NativeLocalConversion {
         try LocalPlayback.checkReadableFile(at: source)
         let destination = try TransferDestination.reserve(in: parent)
         try destination.validateEmpty()
-        let output = destination.directory.appendingPathComponent("Converted.mp4")
+        let name = outputName(for: source)
+        let output = destination.directory.appendingPathComponent(name)
         let process = Process()
         process.executableURL = worker.executable
         process.arguments = ["--convert-local", source.path, destination.directory.path,
                              String(destination.workerDevice), String(destination.workerInode)]
-        if resolution != .original || !keepSubtitles {
-            process.arguments?.append(contentsOf: [preset.rawValue, resolution.rawValue, keepSubtitles ? "keep" : "strip"])
-        } else if preset != .quickTime {
-            process.arguments?.append(preset.rawValue)
-        }
+        process.arguments?.append(contentsOf: [preset.rawValue, resolution.rawValue, keepSubtitles ? "keep" : "strip", name])
         var environment = worker.environment ?? [:]
         environment["MEDIAGRABBER_LOCAL_CONVERSION"] = "1"
         process.environment = environment

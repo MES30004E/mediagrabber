@@ -49,6 +49,11 @@ struct ConversionWorkspace: View {
                 if let destination { Text(destination.path).lineLimit(1).truncationMode(.middle) }
             }
             Text("The original file stays unchanged. The copy goes into a new folder.").foregroundColor(.secondary)
+            if let source {
+                Text(NativeLocalConversion.outputName(for: source))
+                    .font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                    .accessibilityLabel("Output filename: \(NativeLocalConversion.outputName(for: source))")
+            }
             Button("Convert to MP4", action: convert)
                 .disabled(converting || source == nil || destination == nil || worker?.arguments.isEmpty != true)
             if converting {

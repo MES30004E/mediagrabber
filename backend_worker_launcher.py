@@ -77,7 +77,7 @@ def conversion_progress():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--check-bundled-media-tools"] and os.environ.get("MEDIAGRABBER_BUNDLE_PROBE") == "1":
         raise SystemExit(report_media_tools())
-    if len(sys.argv) in (6, 7, 9) and sys.argv[1] == "--convert-local" and os.environ.get("MEDIAGRABBER_LOCAL_CONVERSION") == "1":
+    if len(sys.argv) in (6, 7, 9, 10) and sys.argv[1] == "--convert-local" and os.environ.get("MEDIAGRABBER_LOCAL_CONVERSION") == "1":
         cancelled = Event()
 
         def watch_owner():
@@ -92,7 +92,7 @@ if __name__ == "__main__":
 
         Thread(target=watch_owner, daemon=True).start()
         try:
-            overrides = dict(zip(("preset", "resolution", "subtitles"), sys.argv[6:]))
+            overrides = dict(zip(("preset", "resolution", "subtitles", "output_name"), sys.argv[6:]))
             convert_in_reserved_folder(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]),
                                        cancelled=cancelled, progress=conversion_progress(), **overrides)
         except ConversionCancelled:

@@ -782,7 +782,9 @@ their existing behavior.
 The development native shell includes a Convert workspace for an explicitly
 selected local video. The bundled worker delegates to the existing conversion
 engine's H.264 QuickTime, HEVC Smaller File, or MP4 stream-copy preset.
-It publishes a verified MP4 copy without overwriting
+The workspace previews a portable, length-bounded name based on the selected
+source. The worker independently rejects path separators, oversized names,
+and non-MP4 output before converting. It publishes a verified MP4 copy without overwriting
 the original or an output that appears while it runs. This path requires the
 bundled worker and media tools. The native workspace shows bounded, increasing
 progress without exposing media paths or raw diagnostics; it only reports

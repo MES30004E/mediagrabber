@@ -21,9 +21,11 @@ def test_native_conversion_uses_existing_engine_and_keeps_original(tmp_path, mon
         Path(output).write_bytes(b'verified output')
 
     monkeypatch.setattr(local_conversion, 'convert_local_video', convert)
-    local_conversion.convert_in_reserved_folder(str(source), str(destination), identity.st_dev, identity.st_ino)
-    assert list(destination.iterdir()) == [destination / 'Converted.mp4']
-    assert (destination / 'Converted.mp4').read_bytes() == b'verified output'
+    name = 'Original — 🎬 Converted.mp4'
+    local_conversion.convert_in_reserved_folder(str(source), str(destination), identity.st_dev, identity.st_ino,
+                                                output_name=name)
+    assert list(destination.iterdir()) == [destination / name]
+    assert (destination / name).read_bytes() == b'verified output'
     assert source.read_bytes() == b'original'
 
 
@@ -80,14 +82,16 @@ def test_native_worker_cancels_when_owner_closes_stdin():
     script = '''
 import runpy, sys
 from morgan_media_downloader.backend import local_conversion
-def wait_for_owner(*args, cancelled, progress, preset, resolution, subtitles):
+def wait_for_owner(*args, cancelled, progress, preset, resolution, subtitles, output_name):
     assert (preset, resolution, subtitles) == ('small-file', '720p', 'strip')
+    assert output_name == 'Original - Converted.mp4'
     for value in (5, 30, 30, 10, "private path", True, 99, 100):
         progress({"progress": value, "stage": "/private/source.mov"})
     assert cancelled.wait(5), "owner EOF did not reach the conversion"
     raise local_conversion.ConversionCancelled()
 local_conversion.convert_in_reserved_folder = wait_for_owner
-sys.argv = ['backend_worker_launcher.py', '--convert-local', '/original', '/reserved', '1', '1', 'small-file', '720p', 'strip']
+sys.argv = ['backend_worker_launcher.py', '--convert-local', '/original', '/reserved', '1', '1', 'small-file', '720p', 'strip',
+            'Original - Converted.mp4']
 runpy.run_path(sys.argv[0], run_name='__main__')
 '''
     result = subprocess.run([sys.executable, '-c', script], cwd=root, input=b'', capture_output=True,
@@ -109,3 +113,10 @@ def test_unknown_native_preset_never_reaches_input():
 def test_native_conversion_rejects_unsupported_options_before_opening_input(options):
     with pytest.raises(ValueError, match="Invalid native conversion options"):
         local_conversion.convert_in_reserved_folder("/original", "/reserved", 1, 1, **options)
+
+
+@pytest.mark.parametrize("name", ["../outside.mp4", "/absolute.mp4", "sub/file.mp4", "bad\\path.mp4",
+                                  ".hidden.mp4", "bad\x00.mp4", "wrong.mov", "🎬" * 45 + ".mp4"])
+def test_native_conversion_rejects_invalid_output_names_before_opening_input(name):
+    with pytest.raises(ValueError, match="Invalid native conversion output name"):
+        local_conversion.convert_in_reserved_folder("/original", "/reserved", 1, 1, output_name=name)
