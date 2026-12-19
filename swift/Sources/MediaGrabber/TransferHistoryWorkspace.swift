@@ -40,6 +40,7 @@ struct TransferHistoryWorkspace: View {
     private struct FileCheck {
         let id: UUID
         let message: String
+        var evidence: TransferDestination.ArchiveEvidence? = nil
     }
 
     var body: some View {
@@ -94,13 +95,17 @@ struct TransferHistoryWorkspace: View {
                         Table(results, selection: $selection) {
                             TableColumn("Item", value: \.itemLabel)
                             TableColumn("Status") { record in
-                                Text(sharedEntries[record.id]?.legacy == true ? "Completed — unverified" : record.statusLabel)
+                                if let fileCheck, fileCheck.id == record.id, let evidence = fileCheck.evidence {
+                                    Text(Self.statusLabel(for: evidence))
+                                } else {
+                                    Text(sharedEntries[record.id]?.legacy == true ? "Completed — unverified" : record.statusLabel)
+                                }
                             }
                             TableColumn("Date") { Text($0.started, style: .date) }
                             TableColumn("Output", value: \.outputLabel)
                         }
                         HStack {
-                            Button("Check Files") {
+                            Button(fileCheck?.id == selected?.id && fileCheck?.evidence == .unavailable ? "Check Again" : "Check Files") {
                                 guard let selected else { return }
                                 checking = true
                                 fileCheck = nil
@@ -180,25 +185,31 @@ struct TransferHistoryWorkspace: View {
         defer { checking = false; fileWork = nil }
         guard let journal else { return }
         let message: String
+        var evidence: TransferDestination.ArchiveEvidence?
         do {
             if let entry = sharedEntries[id] {
                 if entry.legacy {
                     message = "This older record has no file verification evidence. You can add a known file directly in Library."
+                    evidence = .unverified
                 } else {
                     let checked = try await journal.checkedSharedHistoryFiles(entry)
+                    evidence = checked.status
                     message = Self.message(for: checked.status)
                 }
             } else {
-                message = Self.message(for: try await journal.checkCompletedFiles(id))
+                let checked = try await journal.checkCompletedFiles(id)
+                evidence = checked
+                message = Self.message(for: checked)
             }
         } catch TransferJournal.Failure.verifying {
             message = "Another History file check is running. Try again shortly."
         } catch is CancellationError {
             return
         } catch {
+            evidence = .unverified
             message = Self.message(for: .unverified)
         }
-        if !Task.isCancelled { fileCheck = FileCheck(id: id, message: message) }
+        if !Task.isCancelled { fileCheck = FileCheck(id: id, message: message, evidence: evidence) }
     }
 
     @MainActor
@@ -233,9 +244,18 @@ struct TransferHistoryWorkspace: View {
     private static func message(for evidence: TransferDestination.ArchiveEvidence) -> String {
         switch evidence {
         case .verified: return "The recorded files were verified."
-        case .missing: return "Previously downloaded — file missing."
+        case .missing: return "Previously downloaded — file missing. If you moved it, use Locate Existing File."
         case .unavailable: return "Storage unavailable. Reconnect the drive to check again."
         case .unverified: return "The recorded files couldn’t be verified."
+        }
+    }
+
+    nonisolated static func statusLabel(for evidence: TransferDestination.ArchiveEvidence) -> String {
+        switch evidence {
+        case .verified: return "Completed — verified"
+        case .missing: return "Completed — file missing"
+        case .unavailable: return "Storage unavailable"
+        case .unverified: return "Completed — unverified"
         }
     }
 

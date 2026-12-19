@@ -3,6 +3,13 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testHistoryShowsUnavailableStorageSeparatelyFromMissingFiles() {
+        XCTAssertEqual(TransferHistoryWorkspace.statusLabel(for: .unavailable), "Storage unavailable")
+        XCTAssertEqual(TransferHistoryWorkspace.statusLabel(for: .missing), "Completed — file missing")
+        XCTAssertEqual(TransferHistoryWorkspace.statusLabel(for: .verified), "Completed — verified")
+        XCTAssertEqual(TransferHistoryWorkspace.statusLabel(for: .unverified), "Completed — unverified")
+    }
+
     func testLatestBatchReceiptKeepsCountsAndProjectsAnAbandonedOwnerAsInterrupted() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let directory = root.appendingPathComponent("journal")

@@ -863,6 +863,9 @@ Transfer progress counts only eligible downloads; repeated, existing and held
 selections still appear in the final summary and receipt, but they do not make
 the in-progress count skip numbers. An item held by the last-minute archive
 recheck reduces the remaining total.
+An explicit History file check updates the row's displayed file status without
+changing the saved successful attempt. A missing file points to Locate Existing
+File, and unavailable storage offers Check Again after reconnection.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The
