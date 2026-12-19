@@ -53,9 +53,14 @@ final class SharedArchiveReaderTests: XCTestCase {
             }
         }
         XCTAssertEqual(review.labels, ["Verified existing — skip", "Previously downloaded — file missing",
-                                       "Storage unavailable", "New", "Repeated in selection", "Identity unknown"])
+                                       "Storage unavailable", "New", "Repeated in selection", "Ready — duplicate status unknown"])
         XCTAssertEqual(review.decisions, [.existing, .ready, .held, .ready, .repeated, .ready])
         XCTAssertEqual(review.readyCount, 3)
+        XCTAssertEqual(review.actionSummary, "3 ready · 2 skipped · 1 held")
+        XCTAssertEqual(review.guidance.count, 3)
+        XCTAssertTrue(review.guidance.contains { $0.contains("Reconnect the original drive") })
+        XCTAssertTrue(review.guidance.contains { $0.contains("locate it from History") })
+        XCTAssertTrue(review.guidance.contains { $0.contains("can’t be checked for duplicates") })
         XCTAssertNil(review.emptyActionMessage)
         XCTAssertEqual(inspected, [old, missing, offline, fresh])
     }
@@ -68,6 +73,9 @@ final class SharedArchiveReaderTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(offline.emptyActionMessage).contains("Reconnect"))
         let missing = try ArchiveBatchReview.evaluate([key], active: []) { _ in .missing }
         XCTAssertNil(missing.emptyActionMessage)
+        let uncertain = try ArchiveBatchReview.evaluate([key], active: []) { _ in .needsVerification }
+        XCTAssertEqual(uncertain.actionSummary, "0 ready · 0 skipped · 1 held")
+        XCTAssertTrue(uncertain.guidance.contains { $0.contains("Check their files in History") })
     }
 
     private let key = "v1:youtube:abcdefghijk"

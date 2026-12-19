@@ -525,7 +525,13 @@ private struct PreviewWorkspace: View {
                             }
                                 .disabled(transferring || batchReviewTask != nil || !canActOnVisibleSelection(preview.selected))
                             if let batchReviewStatus { Text(batchReviewStatus).foregroundColor(.secondary) }
-                            if let batchReview { Text(batchReview.review.summary).foregroundColor(.secondary) }
+                            if let batchReview {
+                                Text(batchReview.review.actionSummary).font(.headline)
+                                Text(batchReview.review.summary).foregroundColor(.secondary)
+                                ForEach(batchReview.review.guidance, id: \.self) { message in
+                                    Text(message).font(.callout).foregroundColor(.secondary)
+                                }
+                            }
                         }
                         if selectionNeedsMediaTools && (preview.selected.count == 1 || batchReview != nil) {
                             Text("Some selected options need FFmpeg and FFprobe. Choose Automatic without embedded subtitles, or use a build with both tools.")
@@ -616,7 +622,8 @@ private struct PreviewWorkspace: View {
         } message: { intent in
             if let batch = intent.batch {
                 let scope = intent.hiddenSelectionCount > 0 ? "\nIncludes \(intent.hiddenSelectionCount) selections outside the current search." : ""
-                Text("\(batch.review.summary)\(scope)\nDefault: \(intent.preferences.summary). Item overrides: \(intent.overrides.count). Eligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
+                let unknown = batch.review.unknownIdentity > 0 ? "\n\(batch.review.unknownIdentity) ready items couldn’t be checked for duplicates." : ""
+                Text("\(batch.review.actionSummary)\n\(batch.review.summary)\(scope)\(unknown)\nDefault: \(intent.preferences.summary). Item overrides: \(intent.overrides.count). Eligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
             } else {
                 Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path). Format: \(intent.preferences.summary).")
             }

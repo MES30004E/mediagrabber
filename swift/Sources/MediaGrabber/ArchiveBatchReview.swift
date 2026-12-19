@@ -18,6 +18,19 @@ struct ArchiveBatchReview: Equatable, Sendable {
     var unknownIdentity = 0
 
     var readyCount: Int { new + missing + unknownIdentity }
+    var actionSummary: String {
+        let held = unavailable + uncertain + active
+        return "\(readyCount) ready · \(existing + repeated) skipped · \(held) held"
+    }
+
+    var guidance: [String] {
+        var messages: [String] = []
+        if missing > 0 { messages.append("Missing files are eligible to download again. To recover a moved file instead, locate it from History.") }
+        if unavailable > 0 { messages.append("Items on unavailable storage will wait. Reconnect the original drive and check again.") }
+        if uncertain > 0 { messages.append("Items that couldn’t be verified will wait. Check their files in History before trying again.") }
+        if unknownIdentity > 0 { messages.append("Items without a recognized platform ID can download, but can’t be checked for duplicates.") }
+        return messages
+    }
     var emptyActionMessage: String? {
         guard readyCount == 0 else { return nil }
         if unavailable > 0 {
@@ -44,7 +57,7 @@ struct ArchiveBatchReview: Equatable, Sendable {
         for identity in identities {
             try Task.checkCancellation()
             guard let key = TransferJournal.reviewedMediaIdentity(identity) else {
-                result.unknownIdentity += 1; result.append(.ready, "Identity unknown"); continue
+                result.unknownIdentity += 1; result.append(.ready, "Ready — duplicate status unknown"); continue
             }
             guard seen.insert(key).inserted else {
                 result.repeated += 1; result.append(.repeated, "Repeated in selection"); continue
