@@ -227,6 +227,7 @@ private struct PreviewWorkspace: View {
     @State private var batchProgress: ReviewedTransfer.BatchProgress?
     @State private var stopControl: TransferStop?
     @State private var stopPending = false
+    @State private var discardingReview = false
     @State private var runningBatch = false
     @State private var batchReview: ReviewedTransfer.ConfirmedBatch?
     @State private var batchArchiveLabels: [UUID: String] = [:]
@@ -769,6 +770,7 @@ private struct PreviewWorkspace: View {
                 batchProgress = nil
                 stopControl = nil
                 stopPending = false
+                discardingReview = false
                 runningBatch = false
                 analysisCount = nil
                 work = nil
@@ -899,7 +901,7 @@ private struct PreviewWorkspace: View {
                     }
                 } else {
                     if Task.isCancelled {
-                        status = "Analysis cancelled."
+                        status = discardingReview ? "Review discarded. Analyse again to start a new review." : "Analysis cancelled."
                     } else if (error as? BackendError) == .timeout {
                         status = "Analysis stopped reporting results. Check the connection or try a smaller group."
                     } else {
@@ -1006,6 +1008,22 @@ private struct PreviewWorkspace: View {
 
     private func stopWork() {
         guard isVisible, !stopPending else { return }
+        if !transferring, review != nil {
+            stopPending = true
+            discardingReview = true
+            status = "Discarding review…"
+            // An authenticated review can contain account-only titles. Clear
+            // them immediately, not after the worker finishes shutting down.
+            preview = PreviewState()
+            previewQuery = ""
+            forceCandidate = nil
+            proposed = nil
+            confirming = false
+            pickingFolder = false
+            clearBatchReview()
+            work?.cancel()
+            return
+        }
         if runningBatch {
             // A per-item stop can race the boundary between two items. Cancel
             // the owning sequence so no later transfer can start.
