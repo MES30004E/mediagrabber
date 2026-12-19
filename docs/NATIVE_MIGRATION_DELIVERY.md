@@ -710,8 +710,14 @@ multiple selected rows in development transfer mode. The SQLite lookup is
 indexed, uses bounded parameter batches and caps locations per key. File
 checks stop after 32 matching identities or an eight-second cooperative
 budget, leaving unchecked candidates as needing verification. This does not
-enqueue a batch or replace the transfer-time ownership check. Native durable
-playlist dispatch and live storage/scale qualification remain open.
+itself enqueue a batch or replace the transfer-time ownership check. After
+one explicit destination confirmation, the development native UI can execute
+eligible selected items serially in the reviewed worker session. Each item
+claims and rechecks independently, reserves a fresh folder, and settles its
+journal before the next item. Duplicate identities are grouped in preview
+order; held items are summarized, and a transfer error stops the sequence.
+This is not a restartable or durable queue. Native durable playlist dispatch
+and live storage/scale qualification remain open.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

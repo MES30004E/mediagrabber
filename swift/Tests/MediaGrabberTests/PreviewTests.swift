@@ -5,6 +5,35 @@ import XCTest
 @testable import MediaGrabber
 
 final class PreviewTests: XCTestCase {
+    func testReviewedBatchDeduplicatesAndCompletesTwoSequentialWorkerRequests() async throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: output) }
+        let journal = TransferJournal(directory: output.appendingPathComponent("journal"))
+        let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
+        var environment = ProcessInfo.processInfo.environment
+        environment["PYTHONPATH"] = root.appendingPathComponent("src").path
+        environment["MEDIAGRABBER_FIXTURE_BATCH"] = "1"
+        let service = PreviewService(configuration: WorkerConfiguration(
+            executable: URL(fileURLWithPath: python),
+            arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
+            workingDirectory: root, environment: environment
+        ))
+        let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
+            XCTAssertEqual(preview.state.selected.count, 3)
+            return try await ReviewedTransfer.batch(selection: preview.state, preview: preview, owner: owner,
+                                                     parent: output, journal: journal)
+        }
+        XCTAssertEqual(result, .init(completed: 2, repeated: 1))
+        let records = try await journal.recover()
+        XCTAssertEqual(records.count, 2)
+        XCTAssertTrue(records.allSatisfy { $0.state == .completed && $0.archiveAttempt != nil })
+        XCTAssertEqual(Set(records.map(\.directory)).count, 2)
+    }
+
     func testReviewedItemTransfersThroughSameActualWorker() async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()

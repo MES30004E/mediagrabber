@@ -12,6 +12,9 @@ from morgan_media_downloader.yt_runtime import RuntimeSnapshot
 
 def analyse(value, *_args, **_kwargs):
     assert value == "https://example.test/reviewed-fixture"
+    if os.environ.get("MEDIAGRABBER_FIXTURE_BATCH") == "1":
+        return [MediaItem(value, "Reviewed fixture", media_identity=f"v1:youtube:{key}")
+                for key in ("AbCdEF123_-", "AbCdEF123_-", "BBCDEFGHIJK")], "None"
     return [MediaItem(value, "Reviewed fixture", media_identity="v1:youtube:AbCdEF123_-")], "None"
 
 

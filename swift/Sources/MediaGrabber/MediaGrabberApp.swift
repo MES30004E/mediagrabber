@@ -196,6 +196,8 @@ private struct PreviewWorkspace: View {
         let name: String
         let parent: URL
         var force = false
+        var batch: Set<UUID>? = nil
+        var selection: Set<UUID> { batch ?? [source] }
     }
 
     var body: some View {
@@ -297,7 +299,8 @@ private struct PreviewWorkspace: View {
                             if let batchReview { Text(batchReview.summary).foregroundColor(.secondary) }
                         }
                         Button("Choose Download Folder…") { pickingFolder = true }
-                            .disabled(preview.selected.count != 1 || transferring ||
+                            .disabled(preview.selected.isEmpty || transferring || batchReviewTask != nil ||
+                                      (preview.selected.count > 1 && batchReview == nil) ||
                                       (isFiltered && preview.selected.isDisjoint(with: visibleIDs)))
                         if let candidate = forceCandidate, preview.selected == [candidate.source],
                            !isFiltered || visibleIDs.contains(candidate.source) {
@@ -321,26 +324,36 @@ private struct PreviewWorkspace: View {
             guard review != nil, !transferring else { return }
             switch result {
             case .success(let parent):
-                guard preview.selected.count == 1, let id = preview.selected.first,
-                      previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || filteredIDs.contains(id),
+                let selected = preview.selected
+                guard let id = selected.first,
+                      previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !selected.isDisjoint(with: filteredIDs),
                       let item = preview.item(withID: id) else { return }
-                proposed = TransferIntent(source: id, name: item.title, parent: parent)
+                if selected.count > 1 {
+                    guard batchReview != nil else { return }
+                    proposed = TransferIntent(source: id, name: "\(selected.count) selected items", parent: parent, batch: selected)
+                } else {
+                    proposed = TransferIntent(source: id, name: item.title, parent: parent)
+                }
                 confirming = true
             case .failure: status = "The download folder couldn’t be opened."
             }
         }
-        .confirmationDialog("Download this reviewed item?", isPresented: $confirming, titleVisibility: .visible,
+        .confirmationDialog("Start reviewed downloads?", isPresented: $confirming, titleVisibility: .visible,
                             presenting: proposed) { intent in
-            Button(intent.force ? "Force Re-download" : "Download One Item") {
-                guard let review, preview.selected == [intent.source],
+            Button(intent.force ? "Force Re-download" : (intent.batch == nil ? "Download One Item" : "Download Eligible Items")) {
+                guard let review, preview.selected == intent.selection,
                       previewQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                        filteredIDs.contains(intent.source) else { return }
+                        !intent.selection.isDisjoint(with: filteredIDs) else { return }
                 transferring = true
                 review.yield(intent)
             }
             Button("Cancel", role: .cancel) { proposed = nil }
         } message: { intent in
-            Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path).")
+            if intent.batch != nil, let batchReview {
+                Text("\(batchReview.summary)\nEligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
+            } else {
+                Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path).")
+            }
         }
         .onAppear { inputFocused = true }
         .onChange(of: input) { updateInputs($0) }
@@ -397,11 +410,11 @@ private struct PreviewWorkspace: View {
                     result = try await service.withReviewedPreview(inputs) { value, owner in
                         preview = value.state
                         guard value.state.stage == .ready, !value.state.tableRows.isEmpty else { return value.state }
-                        status = "Review the results and select one item to download."
+                        status = "Review the results and select the items to download."
                         let choices = AsyncStream<TransferIntent>(bufferingPolicy: .bufferingNewest(1)) { review = $0 }
                         for await intent in choices {
                             try Task.checkCancellation()
-                            guard preview.selected == [intent.source] else {
+                            guard preview.selected == intent.selection else {
                                 transferring = false
                                 continue
                             }
@@ -409,6 +422,19 @@ private struct PreviewWorkspace: View {
                             forceCandidate = nil
                             let scoped = intent.parent.startAccessingSecurityScopedResource()
                             defer { if scoped { intent.parent.stopAccessingSecurityScopedResource() } }
+                            if intent.batch != nil {
+                                review?.finish()
+                                review = nil
+                                let result = try await ReviewedTransfer.batch(selection: preview, preview: value,
+                                    owner: owner, parent: intent.parent, journal: journal,
+                                    itemStarted: { index, count, stop in
+                                        stopControl = stop
+                                        transferProgress = nil
+                                        status = "Downloading item \(index) of \(count)…"
+                                    }, progress: { transferProgress = $0 })
+                                status = "Batch finished: \(result.completed) downloaded (\(result.warnings) with warnings), \(result.existing) existing, \(result.held) held, \(result.repeated) repeated."
+                                break
+                            }
                             let stop = TransferStop(owner: owner)
                             do {
                                 let result = try await ReviewedTransfer.one(

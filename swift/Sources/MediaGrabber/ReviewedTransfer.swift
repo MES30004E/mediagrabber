@@ -5,9 +5,52 @@ import MorganBackendClient
 /// This does not grant durable queue admission or overwrite permission.
 enum ReviewedTransfer {
     struct Held: Error { let reason: TransferJournal.Admission }
+    struct BatchResult: Equatable, Sendable {
+        var completed = 0
+        var warnings = 0
+        var existing = 0
+        var held = 0
+        var repeated = 0
+    }
     private enum Submission: Sendable {
         case accepted(JobIdentity)
         case completed(DownloadCompleted, job: UUID, attempt: UUID)
+    }
+
+    /// A scoped sequence, not a durable queue. Each item uses the same
+    /// reservation, file checks and cancellation ownership as a single item.
+    static func batch(
+        selection: PreviewState, preview: ReviewedPreview, owner: BackendClient,
+        parent: URL, journal: TransferJournal,
+        itemStarted: @escaping @MainActor @Sendable (Int, Int, TransferStop) -> Void = { _, _, _ in },
+        progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void = { _ in }
+    ) async throws -> BatchResult {
+        let selected = selection.selected
+        guard preview.state.stage == .ready, selection.completedRequestID == preview.requestID,
+              selected.count > 1 else { throw BackendError.malformedFrame }
+        let rows = preview.state.tableRows.filter { selected.contains($0.id) }
+        guard rows.count == selected.count else { throw BackendError.malformedFrame }
+        var seen = Set<String>()
+        var result = BatchResult()
+        for (index, row) in rows.enumerated() {
+            try Task.checkCancellation()
+            if let identity = TransferJournal.reviewedMediaIdentity(row.item.mediaIdentity), !seen.insert(identity).inserted {
+                result.repeated += 1
+                continue
+            }
+            let stop = TransferStop(owner: owner)
+            do {
+                let output = try await transfer(row.item, preview: preview, owner: owner, parent: parent,
+                    journal: journal, force: false, stop: stop, timeoutNanoseconds: 300_000_000_000,
+                    started: { _ in itemStarted(index + 1, rows.count, stop) }, progress: progress)
+                result.completed += 1
+                if !output.warnings.isEmpty { result.warnings += 1 }
+            } catch let held as Held {
+                if held.reason == .existing { result.existing += 1 }
+                else { result.held += 1 }
+            }
+        }
+        return result
     }
 
     static func one(
@@ -22,6 +65,17 @@ enum ReviewedTransfer {
               selection.completedRequestID == preview.requestID,
               selection.selected == [sourceID],
               let item = preview.state.item(withID: sourceID) else { throw BackendError.malformedFrame }
+        return try await transfer(item, preview: preview, owner: owner, parent: parent, journal: journal,
+                                  force: force, stop: stop, timeoutNanoseconds: timeoutNanoseconds,
+                                  started: started, progress: progress)
+    }
+
+    private static func transfer(
+        _ item: MorganBackendClient.MediaItem, preview: ReviewedPreview, owner: BackendClient,
+        parent: URL, journal: TransferJournal, force: Bool, stop: TransferStop?, timeoutNanoseconds: UInt64,
+        started: @escaping @MainActor @Sendable (TransferJournal.Admission) -> Void,
+        progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void
+    ) async throws -> DownloadCompleted {
         let identity = TransferJournal.reviewedMediaIdentity(item.mediaIdentity)
         let admission: TransferJournal.Admission
         let destination: TransferDestination
@@ -36,7 +90,7 @@ enum ReviewedTransfer {
             try destination.validateEmpty()
             await started(admission)
             try Task.checkCancellation()
-            let result = try await submit(sourceID: sourceID, preview: preview, owner: owner,
+            let result = try await submit(sourceID: item.sourceID, preview: preview, owner: owner,
                                     destination: destination,
                                     stop: stop, timeoutNanoseconds: timeoutNanoseconds, progress: progress)
             await stop?.finish()
