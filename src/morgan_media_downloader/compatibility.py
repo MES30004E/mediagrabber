@@ -81,6 +81,7 @@ def compatibility_summary(details: dict[str, object], profile: str) -> dict[str,
 
 
 def ensure_compatible_output(path: str, profile: str, *, keep_original: bool = False,
+                             protect_distinct_output: bool = False,
                              output_path: str | None = None,
                              ffmpeg: str | None = None, ffprobe: str | None = None,
                              runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
@@ -106,6 +107,8 @@ def ensure_compatible_output(path: str, profile: str, *, keep_original: bool = F
     if not executable: raise FileNotFoundError("Bundled ffmpeg is unavailable")
     source = Path(path)
     target = Path(output_path) if output_path else (source if source.suffix.casefold() == ".mp4" else source.with_suffix(".mp4"))
+    if protect_distinct_output and source != target and os.path.lexists(target):
+        raise FileExistsError("Compatibility output already exists")
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(f".{target.stem}.compat-{uuid4().hex}.mp4")
     command = [executable, "-y", "-i", str(source)]
@@ -162,7 +165,12 @@ def ensure_compatible_output(path: str, profile: str, *, keep_original: bool = F
         summary = compatibility_summary(after, profile)
         if not summary["verified"]:
             raise RuntimeError("Compatibility verification failed: " + "; ".join(summary["risks"]))
-        os.replace(temporary, target)
+        if protect_distinct_output and source != target:
+            # Publish without replacing an entry created while ffmpeg ran.
+            # On filesystems without hardlinks, fail and retain the original.
+            os.link(temporary, target)
+        else:
+            os.replace(temporary, target)
         if source != target and not keep_original: source.unlink(missing_ok=True)
         if not conversions: conversions.append("Compatible streams remuxed with MP4 fast start")
         return str(target), summary, conversions

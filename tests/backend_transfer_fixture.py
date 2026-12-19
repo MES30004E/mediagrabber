@@ -15,6 +15,7 @@ def analyse(value, *_args, **_kwargs):
 def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnostic):
     assert not stop.is_set()
     assert job.item.title == "Reviewed fixture"
+    assert job.options.protect_distinct_output
     job.status = JobStatus.DOWNLOADING
     job.total_bytes = 20
     job.progress = 50

@@ -68,6 +68,37 @@ def test_hevc_is_retagged_hvc1_without_video_transcode(tmp_path):
     assert summary["verified"] and not any("Video -> H.264" in item for item in conversions)
 
 
+def test_protected_remux_keeps_existing_output_and_source(tmp_path):
+    source = tmp_path / "source.mkv"
+    _source(source, "libx264", "aac")
+    original = source.read_bytes()
+    target = source.with_suffix(".mp4")
+    target.write_bytes(b"other file")
+    with pytest.raises(FileExistsError):
+        ensure_compatible_output(str(source), "macOS / QuickTime", protect_distinct_output=True,
+                                 ffmpeg=str(FFMPEG), ffprobe=str(FFPROBE))
+    assert target.read_bytes() == b"other file"
+    assert source.read_bytes() == original
+
+
+def test_protected_remux_never_replaces_output_created_during_conversion(tmp_path):
+    source = tmp_path / "source.mkv"
+    _source(source, "libx264", "aac")
+    target = source.with_suffix(".mp4")
+
+    def runner(command, **kwargs):
+        result = subprocess.run(command, **kwargs)
+        if command[0] == str(FFMPEG):
+            target.write_bytes(b"late file")
+        return result
+
+    with pytest.raises(FileExistsError):
+        ensure_compatible_output(str(source), "macOS / QuickTime", protect_distinct_output=True,
+                                 ffmpeg=str(FFMPEG), ffprobe=str(FFPROBE), runner=runner)
+    assert target.read_bytes() == b"late file"
+    assert source.is_file()
+
+
 def test_mov_text_subtitle_and_attached_artwork_remain_compatible(tmp_path):
     base = tmp_path / "base.mp4"; _source(base, "libx264", "aac")
     subtitle = tmp_path / "caption.srt"; subtitle.write_text(

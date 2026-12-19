@@ -477,7 +477,8 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
             progress(job)
             try:
                 compatible_file, compatibility, conversions = ensure_compatible_output(
-                    original_output, job.options.compatibility, keep_original=job.options.keep_original)
+                    original_output, job.options.compatibility, keep_original=job.options.keep_original,
+                    protect_distinct_output=job.options.protect_distinct_output)
                 completed_file(compatible_file)
                 job.compatibility_details = compatibility
                 job.compatibility_details["conversions"] = conversions

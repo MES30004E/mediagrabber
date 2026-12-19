@@ -286,3 +286,11 @@ Reservation now creates the child relative to an already open parent descriptor
 and verifies that the resulting filesystem identity is still reachable at the
 expected path. This reduces the path-replacement window at creation; it does
 not replace the checks needed when the download engine opens files later.
+
+Worker-owned transfers now request yt-dlp no-overwrite behavior and protect
+a distinct QuickTime remux target. The remux publishes a verified output
+without replacing an existing entry, including one created during ffmpeg.
+Filesystems without hardlinks fail that protected publication and retain the
+original. Legacy Qt defaults and in-place remux of the job's own MP4 are
+unchanged. This is narrower than complete filesystem ownership: subtitle
+processing, resume and persistent-volume dispatch checks still need coverage.

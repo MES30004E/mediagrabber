@@ -59,6 +59,7 @@ class DownloadOptions:
     subtitle_source: str = "Normal subtitles"
     verify_postprocessing: bool = True
     keep_original: bool = False
+    protect_distinct_output: bool = False
     subtitle_language: str = "en"
     filename_template: str = "%(title)s.%(ext)s"
     download_dir: str = ""

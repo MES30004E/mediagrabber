@@ -161,6 +161,8 @@ def build_ydl_options(options: Any, proxy: str | None = None, *, include_subtitl
     }
     if proxy:
         output["proxy"] = proxy
+    if getattr(options, "protect_distinct_output", False):
+        output["overwrites"] = False
     if include_authentication:
         output.update(authentication_options(
             getattr(options, "authentication_mode", "Auto"),

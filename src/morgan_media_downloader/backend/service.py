@@ -248,6 +248,7 @@ class BackendService:
             _, item, analysis_config = entry
             config = payload.config or analysis_config
             selected_options = copy.deepcopy(options)
+            selected_options.protect_distinct_output = True
             selected_options.authentication_mode = config.authentication_mode
             selected_options.cookies_browser = config.cookies_browser
             selected_options.browser_profile = config.browser_profile
