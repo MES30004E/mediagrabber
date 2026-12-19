@@ -150,19 +150,11 @@ struct TransferHistoryWorkspace: View {
         guard let journal else { return }
         let message: String
         do {
-            let checked = try await journal.checkedCompletedFiles(id)
-            let media = checked.verifiedURLs.filter {
-                let kind = LocalMediaCatalog.kind(of: $0)
-                return kind == .audio || kind == .video
-            }
-            if checked.status != .verified {
-                message = Self.message(for: checked.status)
-            } else if media.isEmpty {
-                message = "No verified audio or video files to add."
-            } else if library.add(media).isEmpty {
-                message = library.message ?? "The files couldn’t be added to Library."
-            } else {
-                message = "Verified media is available in Library. No files were copied."
+            switch try await HistoryLibraryImport.run(id, journal: journal, library: library) {
+            case .unavailable(let evidence): message = Self.message(for: evidence)
+            case .noMedia: message = "No verified audio or video files to add."
+            case .saveFailed: message = library.message ?? "The files couldn’t be added to Library."
+            case .added: message = "Verified media is available in Library. No files were copied."
             }
         } catch {
             message = Self.message(for: .unverified)

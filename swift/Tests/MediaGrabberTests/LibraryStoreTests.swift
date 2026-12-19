@@ -134,4 +134,30 @@ final class LibraryStoreTests: XCTestCase {
             .write(to: file.url)
         XCTAssertThrowsError(try file.load())
     }
+
+    @MainActor
+    func testHistoryImportRechecksBytesAndDoesNotImportVerifiedSubtitleSidecar() async throws {
+        let file = try fixture()
+        let root = file.url.deletingLastPathComponent()
+        let journal = TransferJournal(directory: root.appendingPathComponent("journal"))
+        let destination = try TransferDestination.reserve(in: root)
+        let audio = destination.directory.appendingPathComponent("clip.wav")
+        let subtitle = destination.directory.appendingPathComponent("clip.vtt")
+        try Data([1]).write(to: audio)
+        try Data([2]).write(to: subtitle)
+        let paths = [audio.path, subtitle.path]
+        let id = try await journal.begin(destination: destination)
+        let evidence = try XCTUnwrap(destination.captureEvidence(for: paths))
+        try await journal.complete(id, files: paths, fileEvidence: evidence)
+        let library = LibraryStore(file: file)
+        let result = try await HistoryLibraryImport.run(id, journal: journal, library: library)
+        XCTAssertEqual(result, .added([audio]))
+        XCTAssertEqual(try file.load().entries.map(\.url), [audio])
+        XCTAssertEqual(try Data(contentsOf: subtitle), Data([2]))
+        try Data([3]).write(to: audio)
+        let empty = LibraryStore(file: nil)
+        let changed = try await HistoryLibraryImport.run(id, journal: journal, library: empty)
+        XCTAssertEqual(changed, .unavailable(.unverified))
+        XCTAssertTrue(empty.catalog.entries.isEmpty)
+    }
 }

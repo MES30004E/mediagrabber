@@ -141,7 +141,7 @@ private struct MainWorkspace: View {
         }
         #if DEBUG
         .task {
-            await NativeWindowSmoke.runIfRequested(journal: journal) { screen in
+            await NativeWindowSmoke.runIfRequested(journal: journal, library: library) { screen in
                 switch screen {
                 case .download: destination = .download
                 case .library: destination = .library

@@ -535,6 +535,9 @@ attempts. It rechecks the selected record, prefers a verified relink, and
 adds only references to verified audio/video files, not sidecars. Unavailable,
 missing or unverified files never flow into Library through this action.
 No media data is copied and History remains an independent record of attempts.
+The next signed-app smoke calls the same import action against its synthetic
+completed attempt and checks the exact Library reference before capturing.
+This tests the service path in the bundle, not sidebar clicks or button focus.
 
 Library commits now reload the saved catalog under a nonblocking sidecar
 lock before applying an import or relink. Cooperating native instances
