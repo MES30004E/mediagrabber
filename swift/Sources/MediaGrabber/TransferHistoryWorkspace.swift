@@ -13,6 +13,7 @@ struct TransferHistoryWorkspace: View {
     @State private var status = Status.loading
     @State private var selection: UUID?
     @State private var relinkTarget: UUID?
+    @State private var sharedRelinkTarget: SharedArchiveReader.HistoryEntry?
     @State private var pickingRelink = false
     @State private var relinking = false
     @State private var relinkMessage: String?
@@ -43,6 +44,7 @@ struct TransferHistoryWorkspace: View {
     var body: some View {
         let results = TransferJournal.Record.matching(records, query: query, state: filter.state)
         let selected = results.first { $0.id == selection }
+        let selectedShared = selected.flatMap { sharedEntries[$0.id] }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("History").font(.title2.bold())
@@ -108,11 +110,13 @@ struct TransferHistoryWorkspace: View {
                             .disabled(journal == nil || checking || relinking || importing || selected?.state != .completed)
                             Button("Locate Existing File…") {
                                 relinkTarget = selection
+                                sharedRelinkTarget = selectedShared
                                 relinkMessage = nil
                                 fileCheck = nil
                                 pickingRelink = true
                             }
-                            .disabled(journal == nil || checking || relinking || importing || selected?.canRelink != true)
+                            .disabled(journal == nil || checking || relinking || importing ||
+                                      (selected?.canRelink != true && selectedShared?.candidate.original == nil))
                         }
                     }
                 }
@@ -133,7 +137,9 @@ struct TransferHistoryWorkspace: View {
         .onDisappear { fileWork?.cancel() }
         .fileImporter(isPresented: $pickingRelink, allowedContentTypes: [.data]) { result in
             guard let journal, let id = relinkTarget, !relinking else { return }
+            let shared = sharedRelinkTarget
             relinkTarget = nil
+            sharedRelinkTarget = nil
             guard case .success(let selected) = result else { return }
             relinking = true
             fileWork = Task { @MainActor in
@@ -144,7 +150,11 @@ struct TransferHistoryWorkspace: View {
                     fileWork = nil
                 }
                 do {
-                    try await journal.relink(id, to: selected)
+                    if let shared {
+                        try await journal.relinkSharedHistory(shared, to: selected)
+                    } else {
+                        try await journal.relink(id, to: selected)
+                    }
                     await refresh()
                     relinkMessage = "Existing file verified and linked. The file was not moved or copied."
                 } catch is CancellationError {

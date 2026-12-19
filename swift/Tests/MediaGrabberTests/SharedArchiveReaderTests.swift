@@ -108,6 +108,24 @@ final class SharedArchiveReaderTests: XCTestCase {
         let checked = try await journal.checkedSharedHistoryFiles(entry, volumeAt: volumes)
         XCTAssertEqual(checked.status, .verified)
         XCTAssertEqual(checked.verifiedURLs, [moved])
+        let second = linkedDir.appendingPathComponent("moved-again.wav")
+        let wrong = linkedDir.appendingPathComponent("wrong.wav")
+        try Data([3, 2, 1]).write(to: wrong)
+        try data.write(to: second)
+        do {
+            try await journal.relinkSharedHistory(entry, to: wrong, volumeAt: volumes)
+            XCTFail("Different bytes must not replace the recorded relink")
+        } catch TransferJournal.Failure.relinkNotVerified {}
+        try await journal.relinkSharedHistory(entry, to: second, volumeAt: volumes)
+        let updated = try XCTUnwrap(archive.historyEntry(entry.id))
+        XCTAssertEqual(updated.candidate.original, entry.candidate.original)
+        XCTAssertEqual(updated.candidate.relink?.path, second.path)
+        XCTAssertEqual(try Data(contentsOf: moved), data)
+        XCTAssertEqual(try Data(contentsOf: second), data)
+        do {
+            try await journal.relinkSharedHistory(entry, to: moved, volumeAt: volumes)
+            XCTFail("An old picker selection must not undo a newer relink")
+        } catch TransferJournal.Failure.invalidTransition {}
         let blocked = try await journal.prepare(in: root, mediaIdentity: key, force: false, volumeAt: volumes)
         guard case .held(.existing) = blocked else { return XCTFail("A verified fallback copy must prevent reservation") }
         XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: root.path).contains {
@@ -116,11 +134,12 @@ final class SharedArchiveReaderTests: XCTestCase {
         try sql(db, "UPDATE archive_relinks_v1 SET sha256 = '\(String(repeating: "0", count: 64))';")
         XCTAssertNil(try archive.snapshot(key).candidates.first?.relink)
         do {
-            _ = try await journal.checkedSharedHistoryFiles(entry, volumeAt: volumes)
+            _ = try await journal.checkedSharedHistoryFiles(updated, volumeAt: volumes)
             XCTFail("A stale History row must not return previously verified file URLs")
         } catch TransferJournal.Failure.invalidTransition {}
         try sql(db, "UPDATE archive_relinks_v1 SET sha256 = '\(digest)';")
         try FileManager.default.removeItem(at: moved)
+        try FileManager.default.removeItem(at: second)
         let missing = try await journal.admission(for: key, force: false, volumeAt: volumes)
         XCTAssertEqual(missing, .missing)
         let unrelated = try await journal.admission(for: "v1:youtube:BBCDEFGHIJK", force: false, volumeAt: volumes)

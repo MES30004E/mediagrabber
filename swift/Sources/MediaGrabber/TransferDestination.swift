@@ -235,7 +235,7 @@ struct TransferDestination: Sendable {
                             sha256: hash.finalize().map { String(format: "%02x", $0) }.joined())
     }
 
-    private static func sameFile(_ a: stat, _ b: stat) -> Bool {
+    static func sameFile(_ a: stat, _ b: stat) -> Bool {
         a.st_mode == b.st_mode && a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_size == b.st_size &&
         a.st_mtimespec.tv_sec == b.st_mtimespec.tv_sec && a.st_mtimespec.tv_nsec == b.st_mtimespec.tv_nsec &&
         a.st_ctimespec.tv_sec == b.st_ctimespec.tv_sec && a.st_ctimespec.tv_nsec == b.st_ctimespec.tv_nsec

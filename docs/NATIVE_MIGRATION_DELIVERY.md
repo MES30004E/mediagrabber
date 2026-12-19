@@ -692,8 +692,11 @@ to native transfer attempts, without importing queue rows or decoding stored
 job payloads. A native journal entry wins when it already lists that output.
 Shared entries use the same explicit Check Files and Add to Library actions;
 an exact row recheck fences out stale results, and only verified local URLs can
-be added. Older fallback jobs without archive candidates and editing shared
-relinks from native History remain open.
+be added. Locate Existing File can update a shared archive entry in place when
+the selected local file matches the original size and digest. The original
+location is kept, and the write transaction rejects stale History selections.
+Older fallback jobs without archive candidates and propagating native-only
+journal relinks to their shared counterparts remain open.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

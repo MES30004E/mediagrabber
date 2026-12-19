@@ -2,8 +2,8 @@ import Darwin
 import Foundation
 import MediaGrabberSQLite
 
-/// Compatibility read of the indexed fallback archive. This never upgrades the
-/// database, writes jobs, or derives identity from old titles.
+/// Compatibility access to the indexed fallback archive. Reads never upgrade
+/// it; an explicit relink can update one independently verified location.
 struct SharedArchiveReader: Sendable {
     struct Location: Equatable, Sendable {
         var path: String
@@ -111,58 +111,123 @@ struct SharedArchiveReader: Sendable {
 
     private func history(id: UUID?) throws -> RecentHistory {
         try withSnapshot(default: RecentHistory()) { connection, tables in
-            guard tables.contains("archive_candidates_v1") else { return RecentHistory() }
-            let (columns, joins) = Self.locations(tables)
-            let hasJobs = tables.contains("jobs")
-            let title = hasJobs ? "j.title" : "NULL"
-            let jobJoin = hasJobs ? "LEFT JOIN jobs j ON j.id = c.job_id" : ""
-            let restriction = id == nil ? "ORDER BY c.rowid DESC LIMIT 501" : "WHERE c.attempt_id IN (?, ?) LIMIT 2"
-            let statement = try Self.prepare(connection, """
-                SELECT c.path,\(columns),c.attempt_id,c.completed_at,\(title)
-                FROM archive_candidates_v1 c \(joins) \(jobJoin) \(restriction)
-                """)
-            defer { sqlite3_finalize(statement) }
-            if let id {
-                try Self.bind(statement, id.uuidString, at: 1)
-                try Self.bind(statement, id.uuidString.lowercased(), at: 2)
-            }
-            let precise = ISO8601DateFormatter()
-            precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            let standard = ISO8601DateFormatter()
-            var result = RecentHistory()
-            var count = 0
-            while true {
-                try Task.checkCancellation()
-                switch sqlite3_step(statement) {
-                case SQLITE_DONE: return result
-                case SQLITE_ROW:
-                    count += 1
-                    if count > 500 { result.limited = true; return result }
-                    if let entry = Self.historyEntry(statement, precise: precise, standard: standard) {
-                        result.entries.append(entry)
-                    }
-                    if id != nil, count > 1 { throw Failure.unavailable }
-                default: throw Failure.unavailable
+            try Self.history(id: id, connection: connection, tables: tables)
+        }
+    }
+
+    private static func history(id: UUID?, connection: OpaquePointer, tables: Set<String>) throws -> RecentHistory {
+        guard tables.contains("archive_candidates_v1") else { return RecentHistory() }
+        let (columns, joins) = Self.locations(tables)
+        let hasJobs = tables.contains("jobs")
+        let title = hasJobs ? "j.title" : "NULL"
+        let jobJoin = hasJobs ? "LEFT JOIN jobs j ON j.id = c.job_id" : ""
+        let restriction = id == nil ? "ORDER BY c.rowid DESC LIMIT 501" : "WHERE c.attempt_id IN (?, ?) LIMIT 2"
+        let statement = try Self.prepare(connection, """
+            SELECT c.path,\(columns),c.attempt_id,c.completed_at,\(title)
+            FROM archive_candidates_v1 c \(joins) \(jobJoin) \(restriction)
+            """)
+        defer { sqlite3_finalize(statement) }
+        if let id {
+            try Self.bind(statement, id.uuidString, at: 1)
+            try Self.bind(statement, id.uuidString.lowercased(), at: 2)
+        }
+        let precise = ISO8601DateFormatter()
+        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let standard = ISO8601DateFormatter()
+        var result = RecentHistory()
+        var count = 0
+        while true {
+            try Task.checkCancellation()
+            switch sqlite3_step(statement) {
+            case SQLITE_DONE: return result
+            case SQLITE_ROW:
+                count += 1
+                if count > 500 { result.limited = true; return result }
+                if let entry = Self.historyEntry(statement, precise: precise, standard: standard) {
+                    result.entries.append(entry)
                 }
+                if id != nil, count > 1 { throw Failure.unavailable }
+            default: throw Failure.unavailable
             }
         }
     }
 
-    private func withSnapshot<Value>(default empty: Value, _ read: (OpaquePointer, Set<String>) throws -> Value) throws -> Value {
+    /// Verify outside SQLite's writer lock, then compare and update the exact
+    /// displayed row inside one transaction. A stale picker cannot undo a relink.
+    func relink(_ entry: HistoryEntry, to selected: URL,
+                volumeAt: @escaping @Sendable (URL) -> UUID?) throws {
+        guard let original = entry.candidate.original, try historyEntry(entry.id) == entry else {
+            throw TransferJournal.Failure.invalidTransition
+        }
+        guard selected.isFileURL, !selected.path.utf8.contains(0) else {
+            throw TransferJournal.Failure.relinkNotVerified
+        }
+        let folder = selected.deletingLastPathComponent().resolvingSymlinksInPath()
+        let target = folder.appendingPathComponent(selected.lastPathComponent)
+        var before = stat(), after = stat()
+        guard Self.validPath(target.path), lstat(target.path, &before) == 0,
+              let (volume, evidence) = TransferDestination.verifyRelink(selected, expected: original.file, volumeAt: volumeAt),
+              evidence.path == target.path, lstat(target.path, &after) == 0,
+              TransferDestination.sameFile(before, after),
+              let mtime = Self.nanoseconds(after.st_mtimespec), let ctime = Self.nanoseconds(after.st_ctimespec) else {
+            throw TransferJournal.Failure.relinkNotVerified
+        }
+        try Task.checkCancellation()
+        try withSnapshot(default: (), writing: true) { connection, tables in
+            guard tables.contains("archive_relinks_v1"),
+                  try Self.history(id: entry.id, connection: connection, tables: tables).entries.first == entry else {
+                throw TransferJournal.Failure.invalidTransition
+            }
+            let statement = try Self.prepare(connection, """
+                INSERT INTO archive_relinks_v1(attempt_id,path,volume_id,device,inode,size,modified_ns,changed_ns,sha256)
+                SELECT attempt_id,?,?,?,?,?,?,?,? FROM archive_candidates_v1 WHERE attempt_id IN (?,?)
+                ON CONFLICT(attempt_id) DO UPDATE SET path=excluded.path,volume_id=excluded.volume_id,
+                    device=excluded.device,inode=excluded.inode,size=excluded.size,modified_ns=excluded.modified_ns,
+                    changed_ns=excluded.changed_ns,sha256=excluded.sha256
+                """)
+            defer { sqlite3_finalize(statement) }
+            try Self.bind(statement, evidence.path, at: 1)
+            try Self.bind(statement, volume.uuidString, at: 2)
+            try Self.bind(statement, String(after.st_ino), at: 4)
+            try Self.bind(statement, evidence.sha256, at: 8)
+            try Self.bind(statement, entry.id.uuidString, at: 9)
+            try Self.bind(statement, entry.id.uuidString.lowercased(), at: 10)
+            try Task.checkCancellation()
+            var latest = stat()
+            guard lstat(target.path, &latest) == 0, TransferDestination.sameFile(after, latest),
+                  sqlite3_bind_int64(statement, 3, Int64(after.st_dev)) == SQLITE_OK,
+                  sqlite3_bind_int64(statement, 5, evidence.size) == SQLITE_OK,
+                  sqlite3_bind_int64(statement, 6, mtime) == SQLITE_OK,
+                  sqlite3_bind_int64(statement, 7, ctime) == SQLITE_OK,
+                  sqlite3_step(statement) == SQLITE_DONE, sqlite3_changes(connection) == 1,
+                  sqlite3_exec(connection, "COMMIT", nil, nil, nil) == SQLITE_OK else { throw Failure.unavailable }
+        }
+    }
+
+    private static func nanoseconds(_ time: timespec) -> Int64? {
+        let (seconds, overflow) = Int64(time.tv_sec).multipliedReportingOverflow(by: 1_000_000_000)
+        let (total, extra) = seconds.addingReportingOverflow(Int64(time.tv_nsec))
+        return overflow || extra ? nil : total
+    }
+
+    private func withSnapshot<Value>(default empty: Value, writing: Bool = false,
+                                     _ read: (OpaquePointer, Set<String>) throws -> Value) throws -> Value {
         var info = stat()
         if lstat(database.path, &info) != 0 {
-            if errno == ENOENT { return empty }
+            if errno == ENOENT, !writing { return empty }
             throw Failure.unavailable
         }
         guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw Failure.unavailable }
         var connection: OpaquePointer?
-        let opened = sqlite3_open_v2(database.path, &connection, SQLITE_OPEN_READONLY, nil)
+        let flags = (writing ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY) | SQLITE_OPEN_NOFOLLOW
+        let opened = sqlite3_open_v2(database.path, &connection, flags, nil)
         defer { if let connection { sqlite3_close(connection) } }
         guard opened == SQLITE_OK, let connection else { throw Failure.unavailable }
         sqlite3_busy_timeout(connection, 200)
         // Read schema and rows in one consistent WAL snapshot, including when
         // the fallback upgrades an older database concurrently.
-        guard sqlite3_exec(connection, "PRAGMA trusted_schema=OFF; BEGIN", nil, nil, nil) == SQLITE_OK else {
+        let setup = writing ? "PRAGMA trusted_schema=OFF; BEGIN IMMEDIATE" : "PRAGMA trusted_schema=OFF; BEGIN"
+        guard sqlite3_exec(connection, setup, nil, nil, nil) == SQLITE_OK else {
             throw Failure.unavailable
         }
         return try read(connection, tableNames(connection))
@@ -239,9 +304,7 @@ struct SharedArchiveReader: Sendable {
     }
 
     private static func location(_ row: OpaquePointer, at index: Int32) -> Location? {
-        guard let path = text(row, index, limit: 4096), path.hasPrefix("/"),
-              !path.split(separator: "/").contains(".."),
-              !["part", "ytdl", "aria2"].contains(URL(fileURLWithPath: path).pathExtension.lowercased()),
+        guard let path = text(row, index, limit: 4096), validPath(path),
               let id = text(row, index + 1, limit: 36), let volume = UUID(uuidString: id),
               sqlite3_column_type(row, index + 2) == SQLITE_INTEGER,
               let digest = text(row, index + 3, limit: 64), digest.utf8.count == 64,
@@ -249,5 +312,10 @@ struct SharedArchiveReader: Sendable {
         let size = sqlite3_column_int64(row, index + 2)
         guard size > 0 else { return nil }
         return Location(path: path, volume: volume, file: .init(path: path, size: size, sha256: digest))
+    }
+
+    private static func validPath(_ path: String) -> Bool {
+        path.hasPrefix("/") && !path.split(separator: "/").contains("..") &&
+            !["part", "ytdl", "aria2"].contains(URL(fileURLWithPath: path).pathExtension.lowercased())
     }
 }

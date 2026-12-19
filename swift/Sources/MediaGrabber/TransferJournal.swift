@@ -200,6 +200,16 @@ actor TransferJournal {
         return try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
     }
 
+    func relinkSharedHistory(
+        _ entry: SharedArchiveReader.HistoryEntry, to selected: URL,
+        volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
+    ) async throws {
+        guard let archive = sharedArchive else { throw Failure.invalidRecord }
+        try await runExplicitProbe {
+            try archive.relink(entry, to: selected, volumeAt: volumeAt)
+        }
+    }
+
     func checkedSharedHistoryFiles(
         _ entry: SharedArchiveReader.HistoryEntry,
         volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
