@@ -3,6 +3,12 @@ from collections.abc import Mapping
 import re
 
 _YOUTUBE_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}", re.ASCII)
+_MEDIA_KEY = re.compile(r"v1:youtube:[A-Za-z0-9_-]{11}", re.ASCII)
+
+
+def verified_media_key(value: object) -> str | None:
+    """Keep arbitrary identifiers and URLs out of the protocol."""
+    return value if isinstance(value, str) and _MEDIA_KEY.fullmatch(value) else None
 
 
 def identity_from_extraction(info: Mapping[str, object]) -> str:

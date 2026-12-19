@@ -123,6 +123,19 @@ def test_native_destination_identity_preserves_large_inodes_and_legacy_omission(
     assert legacy.destination_device is None and legacy.destination_inode is None
 
 
+@pytest.mark.parametrize("candidate,expected", [
+    ("v1:youtube:AbCdEF123_-", "v1:youtube:AbCdEF123_-"),
+    ("v1:youtube:abCdEF123_-", "v1:youtube:abCdEF123_-"),
+    ("https://example.test/file?token=not-an-id", None),
+    ("v1:generic:AbCdEF123_-", None),
+    ("v1:youtube:AbCdEF123_-\n", None),
+])
+def test_media_identity_wire_field_only_contains_valid_platform_keys(candidate, expected):
+    payload = media_payload(MediaItem("url", "Title", media_identity=candidate), str(uuid4()))
+    assert payload.get("media_identity") == expected
+    assert ("media_identity" in payload) == (expected is not None)
+
+
 def test_progress_adapter_expresses_unknown_totals_and_stage():
     job = DownloadJob(MediaItem('url', 'Title'), DownloadOptions())
     job.downloaded_bytes = 32; job.postprocessing_stage = 'Starting transfer'

@@ -128,6 +128,7 @@ public struct SafeBackendError: Codable, Sendable {
     }
 }
 public struct MediaItem: Codable, Sendable {
+    public let mediaIdentity: String?
     public let sourceID: UUID
     public let title: String
     public let uploader: String
@@ -142,6 +143,7 @@ public struct MediaItem: Codable, Sendable {
     public let availableSubtitles: [String]
     public let automaticCaptions: [String]
     enum CodingKeys: String, CodingKey {
+        case mediaIdentity = "media_identity"
         case sourceID = "source_id", title, uploader, displayURL = "display_url", originalDisplayURL = "original_display_url"
         case durationSeconds = "duration_seconds", source, playlistIndex = "playlist_index", confidence
         case collectionTitle = "collection_title", collectionType = "collection_type"

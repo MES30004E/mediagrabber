@@ -9,6 +9,7 @@ actor TransferJournal {
         let directory: String
         let started: Date
         var volumeID: UUID? = nil
+        var mediaIdentity: String? = nil
         var state: State
         var files: [String]
 
@@ -47,10 +48,10 @@ actor TransferJournal {
         return try TransferDestination.reserve(in: parent)
     }
 
-    func begin(destination: TransferDestination) throws -> UUID {
+    func begin(destination: TransferDestination, mediaIdentity: String? = nil) throws -> UUID {
         let id = UUID()
         let record = Record(id: id, directory: destination.directory.path, started: Date(), volumeID: destination.volumeID,
-                            state: .pending, files: [])
+                            mediaIdentity: mediaIdentity, state: .pending, files: [])
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let temporary = directory.appendingPathComponent(".\(id.uuidString).pending")
         try JSONEncoder().encode(record).write(to: temporary, options: .withoutOverwriting)

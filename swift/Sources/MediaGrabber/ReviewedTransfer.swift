@@ -14,9 +14,12 @@ enum ReviewedTransfer {
         guard preview.state.stage == .ready,
               selection.completedRequestID == preview.requestID,
               selection.selected == [sourceID],
-              preview.state.rows.contains(where: { $0.sourceID == sourceID }) else { throw BackendError.malformedFrame }
+              let item = preview.state.rows.first(where: { $0.sourceID == sourceID }) else { throw BackendError.malformedFrame }
         try destination.validateEmpty()
-        let record = try await journal.begin(destination: destination)
+        let identity = item.mediaIdentity.flatMap {
+            $0.range(of: #"\Av1:youtube:[A-Za-z0-9_-]{11}\z"#, options: .regularExpression) != nil ? $0 : nil
+        }
+        let record = try await journal.begin(destination: destination, mediaIdentity: identity)
         do {
             try Task.checkCancellation()
             let result = try await submit(sourceID: sourceID, preview: preview, owner: owner,

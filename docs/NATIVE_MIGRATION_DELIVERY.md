@@ -396,3 +396,21 @@ shutdown when it can. If the job has not been observed or the transport is
 unavailable, it falls back to cancelling its owned session. The Swift fixture
 now expects real cooperative acknowledgement plus retained partial output;
 hosted execution of this updated test is pending.
+
+[Run 50509765422](https://github.com/MES30004E/mediagrabber/actions/runs/50509765422)
+on exact `9cf41aa` passed hosted macOS: Swift build, 55 Swift tests, 70 backend
+tests, 288 Cocoa fallback tests and all nine protocol fixtures. In particular,
+the synthetic reviewed transfer cooperatively stopped, preserved its partial
+bytes, and reopened as Interrupted; consent and progress presentation checks
+also passed. The signed bundle passed embedded worker startup/shutdown and
+four own-window captures (900×650 and runner-clamped 1180×684). This does not
+test the folder picker/confirmation clicks, real provider downloads or human
+visual review. Linux was still running at the last check.
+
+Validated platform media keys now cross into native preview as an optional
+field and are retained in the transfer journal. Old messages and records
+without a key remain readable. For reserved native transfers, a known reviewed
+key must match full extraction and any metadata-refresh retry; a divergent or
+unproven key fails before transfer. No raw URL or arbitrary extractor value is
+used as archive identity. This is not duplicate suppression yet: verified
+artifact and storage evidence still has to drive admission.

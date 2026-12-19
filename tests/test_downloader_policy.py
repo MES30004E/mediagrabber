@@ -185,6 +185,26 @@ def test_reserved_destination_swap_during_verification_prevents_success(tmp_path
     assert (tmp_path / "relocated" / "Readable title.mp4").read_bytes() == b"media"
 
 
+def test_native_reviewed_platform_id_must_match_full_extraction(tmp_path, monkeypatch):
+    job, run = _run(tmp_path, monkeypatch)
+    job.item.media_identity = "v1:youtube:AbCdEF123_-"
+    info = tmp_path.stat()
+    job.options.destination_device, job.options.destination_inode = info.st_dev, info.st_ino
+    extract = FakeYDL.extract_info
+
+    def changed_identity(self, url, download=False):
+        return dict(extract(self, url, download=download), extractor_key="Youtube", id="abCdEF123_-")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("A different full-extraction identity must not be downloaded")
+
+    monkeypatch.setattr(FakeYDL, "extract_info", changed_identity)
+    monkeypatch.setattr(FakeYDL, "process_ie_result", forbidden)
+    result = run()
+    assert result.status == JobStatus.FAILED
+    assert not result.final_files
+
+
 def test_auto_login_failure_retries_with_real_chrome_profile(tmp_path, monkeypatch):
     job, run = _run(tmp_path, monkeypatch, profile="Profile 2")
     FakeYDL.require_login = True

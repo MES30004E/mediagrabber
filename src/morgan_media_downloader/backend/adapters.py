@@ -29,13 +29,17 @@ def display_url(value: str) -> str:
 
 
 def media_payload(item, source_id: str) -> dict:
-    return {'source_id': source_id, 'title': safe_text(item.title), 'uploader': safe_text(item.uploader),
+    from ..media_identity import verified_media_key
+    payload = {'source_id': source_id, 'title': safe_text(item.title), 'uploader': safe_text(item.uploader),
             'display_url': display_url(item.source_url), 'original_display_url': display_url(item.original_url),
             'duration_seconds': finite(item.duration), 'source': safe_text(item.source),
             'playlist_index': finite(item.playlist_index), 'confidence': finite(item.confidence),
             'collection_title': safe_text(item.collection_title), 'collection_type': safe_text(item.collection_type),
             'available_subtitles': [safe_text(v, 64) for v in item.available_subtitles[:100]],
             'automatic_captions': [safe_text(v, 64) for v in item.automatic_captions[:100]]}
+    if identity := verified_media_key(item.media_identity):
+        payload['media_identity'] = identity
+    return payload
 
 
 OPTION_STRINGS = ('compatibility', 'quality', 'container', 'audio_format', 'audio_bitrate',

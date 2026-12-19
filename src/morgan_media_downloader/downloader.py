@@ -22,7 +22,7 @@ from .logging_setup import redact_secrets
 from .media_verification import verify_requested_postprocessing
 from .models import DownloadJob, JobStatus, MediaItem
 from .media_details import details_from_info
-from .media_identity import identity_from_extraction
+from .media_identity import identity_from_extraction, verified_media_key
 from .network import classify_tor_target
 from .parsing import as_yt_dlp_target, ensure_output_directory, input_kind, is_watch_later
 from .paths import find_binary
@@ -181,6 +181,11 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
     else:
         require_reserved_destination()
 
+    def check_resolved_identity(info: dict[str, Any]) -> None:
+        if job.options.destination_inode is not None and (expected := verified_media_key(job.item.media_identity)):
+            if identity_from_extraction(info) != expected:
+                raise ValueError("Reviewed media identity changed. Analyse the source again.")
+
     def transition(status: JobStatus, stage: str, *, extractor=False, transfer=False, postprocess=False) -> None:
         now = time.time(); job.status = status; job.postprocessing_stage = stage
         job.active_extractor_task = extractor; job.active_transfer_task = transfer
@@ -308,6 +313,7 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
             info = ydl.extract_info(job.item.source_url, download=False)
             if not info:
                 raise ValueError("No compatible format was found with the current settings.")
+            check_resolved_identity(info)
             job.metadata_success = True
             job.extractor_key = str(info.get("extractor_key") or job.item.source or "")
             job.extractor_name = str(info.get("extractor") or job.extractor_key)
@@ -358,6 +364,7 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
                 _activate_resolved_format(ydl, metadata_selector)
                 refreshed = ydl.extract_info(job.item.source_url, download=False)
                 if not refreshed: raise ValueError("No compatible format was found while refreshing media metadata.")
+                check_resolved_identity(refreshed)
                 job.metadata_success = True
                 refreshed_playable = playable_formats(refreshed or {})
                 job.formats_total = len((refreshed or {}).get("formats") or []) or 1

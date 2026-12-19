@@ -10,7 +10,7 @@ from morgan_media_downloader.yt_runtime import RuntimeSnapshot
 
 def analyse(value, *_args, **_kwargs):
     assert value == "https://example.test/reviewed-fixture"
-    return [MediaItem(value, "Reviewed fixture")], "None"
+    return [MediaItem(value, "Reviewed fixture", media_identity="v1:youtube:AbCdEF123_-")], "None"
 
 
 def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnostic):

@@ -136,6 +136,7 @@ def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path, monkey
         assert read(proc)['type'] == 'analysis.started'
         item = read(proc)
         assert item['type'] == 'analysis.item'
+        assert item['payload']['item']['media_identity'] == 'v1:youtube:AbCdEF123_-'
         assert read(proc)['type'] == 'analysis.completed'
         identity = tmp_path.stat()
         job = command('jobs.enqueue', {
