@@ -1,14 +1,15 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
-import shutil
 import stat
 import subprocess
 import sys
 
 import pytest
+from PyInstaller.building.utils import format_binaries_and_datas
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from stage_native_preview import stage
@@ -19,13 +20,27 @@ from scripts.roundtrip_native_preview import fingerprint, roundtrip
 def test_hosted_native_worker_includes_runtime_discoverable_provider(tmp_path, working_directory):
     root = Path(__file__).resolve().parents[1]
     workflow = (root / ".github/workflows/migration-validation.yml").read_text()
-    # Consume the workflow's worker data mapping as a disposable extraction
-    # tree, then exercise the actual loader without the checkout on sys.path.
+    # Resolve the workflow argument from a separate spec directory exactly as
+    # PyInstaller's Analysis does, then exercise the real frozen-layout loader.
     worker_commands = re.findall(r"python -m PyInstaller[^\n]*--name MediaGrabberWorker[^\n]*\n(?:[^\n]*\\\n)*[^\n]*", workflow)
     assert len(worker_commands) == 2
-    command = worker_commands[0 if working_directory == "swift" else 1]
-    for source, target in re.findall(r'--add-data "([^:"]+):([^\"]+)"', command):
-        shutil.copytree(root / working_directory / source, tmp_path / target)
+    index = 0 if working_directory == "swift" else 1
+    command = worker_commands[index]
+    (mapping,) = re.findall(r'--add-data ("[^"]+")', command)
+    provider_assignment = re.findall(r"^\s*(provider=[^\n]+)$", workflow, re.MULTILINE)[index]
+    result = subprocess.run(
+        ["bash", "-ec", f'{provider_assignment}\nprintf "%s" {mapping}'],
+        cwd=root / working_directory, env={**os.environ, "GITHUB_WORKSPACE": str(root)},
+        capture_output=True, text=True, check=True, timeout=10,
+    )
+    source, destination = result.stdout.split(":", 1)
+    spec = tmp_path / "runner temp" / "worker"
+    spec.mkdir(parents=True)
+    extraction = tmp_path / "extracted"
+    for target, file in format_binaries_and_datas([(source, destination)], workingdir=str(spec)):
+        output = extraction / target
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(Path(file).read_bytes())
     probe = subprocess.run([sys.executable, "-I", "-B", "-c", """
 import sys
 from pathlib import Path
@@ -39,7 +54,7 @@ try:
     print(bundled_runtime().source)
 except ProviderCompatibilityError as error:
     print(type(error).__name__)
-""", str(root / "src")], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=20)
+""", str(root / "src")], cwd=extraction, capture_output=True, text=True, check=True, timeout=20)
     assert probe.stdout.strip() == "Bundled"
 
 
@@ -131,6 +146,41 @@ def test_native_preview_archive_preserves_files_and_executable_bits(tmp_path):
     assert (restored / "Contents/MacOS/MediaGrabberWorker").stat().st_mode & stat.S_IXUSR
     with pytest.raises(ValueError, match="empty archive fixture"):
         roundtrip(app, destination)
+
+
+def test_provider_license_from_pinned_checkout_survives_preview_archive(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    executable = tmp_path / "built"
+    executable.write_bytes(b"synthetic app binary")
+    license_file = root / "bgutil-ytdlp-pot-provider" / "LICENSE"
+    result = subprocess.run([
+        sys.executable, str(root / "scripts/stage_native_preview.py"), str(executable),
+        str(root / "resources/AppIcon.icns"), str(tmp_path), "--provider-license", str(license_file),
+    ], capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+    archive_stage = tmp_path / "archive stage"
+    archive_stage.mkdir()
+    restored = roundtrip(Path(result.stdout.strip()), archive_stage)
+    assert (restored / "Contents/Resources/licenses/bgutil-ytdlp-pot-provider/LICENSE").read_bytes() == license_file.read_bytes()
+
+
+@pytest.mark.parametrize("bad_license", ["missing", "symlink", "empty"])
+def test_invalid_provider_license_fails_before_creating_bundle(tmp_path, bad_license):
+    root = Path(__file__).resolve().parents[1]
+    executable = tmp_path / "built"
+    executable.touch()
+    license_file = tmp_path / "LICENSE"
+    if bad_license == "symlink":
+        license_file.symlink_to(root / "bgutil-ytdlp-pot-provider" / "LICENSE")
+    elif bad_license == "empty":
+        license_file.touch()
+    result = subprocess.run([
+        sys.executable, str(root / "scripts/stage_native_preview.py"), str(executable),
+        str(root / "resources/AppIcon.icns"), str(tmp_path), "--provider-license", str(license_file),
+    ], capture_output=True, text=True, timeout=20)
+    assert result.returncode != 0
+    assert "Expected the pinned provider license" in result.stderr
+    assert not list(tmp_path.glob("native-preview-*"))
 
 
 def test_native_preview_archive_rejects_symlinks_before_writing(tmp_path):

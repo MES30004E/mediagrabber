@@ -55,6 +55,19 @@ Hosted qualification checkpoints (development only):
   discovers it when first loading the extractor, not during hello/ping.
   Both native worker builds now stage the pinned plugin under `provider_plugin`;
   the end-to-end check remains required on the next hosted run.
+- [Run 50530074702](https://github.com/MES30004E/mediagrabber/actions/runs/50530074702)
+  on `761eab3592022885cfb389b7dd35e58e9cb3a6a8` passed the Linux suite
+  (1,330 Python and 10 Companion tests), macOS backend (110 tests), Cocoa
+  fallback (300 tests), Swift build and all 141 Swift tests including worker
+  interoperability, and the nine shared protocol fixtures. It stopped before
+  launching the preview: PyInstaller resolved the plugin's relative
+  `--add-data` source against the external spec directory. Both builds now
+  use the absolute pinned checkout path; the local regression exercises
+  PyInstaller's own resolver from a separate spec directory.
+  The preview stager also copies the license from that pinned checkout. Hosted
+  validation compares its bytes in the signed bundle and again after extracting
+  the media-enabled preview archive. This is a development packaging check, not
+  a substitute for the release source and notices review.
 
 Playback direction: use AVFoundation and an
 [AVPlayerView](https://developer.apple.com/documentation/avkit/avplayerview) for

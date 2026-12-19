@@ -33,7 +33,8 @@ def checked_media_tools(stage: Path) -> list[Path]:
 
 
 def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path | None = None,
-          media_in_worker: bool = False, source_revision: str | None = None) -> Path:
+          media_in_worker: bool = False, source_revision: str | None = None,
+          provider_license: Path | None = None) -> Path:
     if source_revision is not None and re.fullmatch(r"[0-9a-f]{40}", source_revision) is None:
         raise ValueError("Expected a full lowercase source revision")
     if not executable.is_file() or executable.is_symlink():
@@ -46,6 +47,10 @@ def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path 
     if not destination.is_dir():
         raise ValueError("Expected an existing temporary staging directory")
     tools = checked_media_tools(media_stage) if media_stage is not None else []
+    if provider_license is not None and (
+        provider_license.is_symlink() or not provider_license.is_file() or provider_license.stat().st_size == 0
+    ):
+        raise ValueError("Expected the pinned provider license as a nonempty regular file")
 
     # A unique child guarantees we never overwrite an installed or staged app.
     root = Path(tempfile.mkdtemp(prefix="native-preview-", dir=destination))
@@ -58,6 +63,10 @@ def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path 
     shutil.copyfile(executable, binary)
     binary.chmod(0o755)
     shutil.copyfile(icon, resources / "AppIcon.icns")
+    if provider_license is not None:
+        provider_notices = resources / "licenses" / "bgutil-ytdlp-pot-provider"
+        provider_notices.mkdir(parents=True)
+        shutil.copyfile(provider_license, provider_notices / "LICENSE")
     if media_stage is not None:
         # The frozen worker already searches its executable's directory.
         for source in ([] if media_in_worker else tools):
@@ -97,6 +106,8 @@ if __name__ == "__main__":
     parser.add_argument("--media-stage", type=Path)
     parser.add_argument("--media-in-worker", action="store_true")
     parser.add_argument("--source-revision")
+    parser.add_argument("--provider-license", type=Path)
     args = parser.parse_args()
     print(stage(args.executable, args.icon, args.destination, media_stage=args.media_stage,
-                media_in_worker=args.media_in_worker, source_revision=args.source_revision))
+                media_in_worker=args.media_in_worker, source_revision=args.source_revision,
+                provider_license=args.provider_license))

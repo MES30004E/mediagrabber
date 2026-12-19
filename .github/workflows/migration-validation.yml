@@ -122,11 +122,14 @@ jobs:
           MEDIAGRABBER_SMOKE_STATE=$(mktemp -d "$RUNNER_TEMP/mediagrabber-worker-state.XXXXXX")
           worker_stage=$(mktemp -d "$RUNNER_TEMP/mediagrabber-worker.XXXXXX")
           executable="$(swift build --show-bin-path)/MediaGrabber"
-          bundle="$(python ../scripts/stage_native_preview.py "$executable" ../resources/AppIcon.icns "$RUNNER_TEMP" --source-revision "$GITHUB_SHA")"
+          # PyInstaller resolves relative --add-data paths from --specpath.
+          provider="$GITHUB_WORKSPACE/bgutil-ytdlp-pot-provider"
+          bundle="$(python ../scripts/stage_native_preview.py "$executable" ../resources/AppIcon.icns "$RUNNER_TEMP" --source-revision "$GITHUB_SHA" --provider-license "$provider/LICENSE")"
+          cmp "$provider/LICENSE" "$bundle/Contents/Resources/licenses/bgutil-ytdlp-pot-provider/LICENSE"
           cmp ../resources/AppIcon.icns "$bundle/Contents/Resources/AppIcon.icns"
           python -m PyInstaller --noconfirm --clean --onefile --console --name MediaGrabberWorker \
             --paths ../src --collect-all yt_dlp --distpath "$worker_stage/dist" \
-            --add-data "../bgutil-ytdlp-pot-provider/plugin/yt_dlp_plugins:provider_plugin/yt_dlp_plugins" \
+            --add-data "$provider/plugin/yt_dlp_plugins:provider_plugin/yt_dlp_plugins" \
             --workpath "$worker_stage/work" --specpath "$worker_stage" ../backend_worker_launcher.py
           install -m 755 "$worker_stage/dist/MediaGrabberWorker" "$bundle/Contents/MacOS/MediaGrabberWorker"
           codesign --verify --strict "$bundle/Contents/MacOS/MediaGrabberWorker"
@@ -176,11 +179,12 @@ jobs:
           set -euo pipefail
           swift build --package-path swift
           executable="$(swift build --package-path swift --show-bin-path)/MediaGrabber"
-          bundle="$(python scripts/stage_native_preview.py "$executable" resources/AppIcon.icns "$RUNNER_TEMP" --media-stage "$MORGAN_MEDIA_STAGE" --media-in-worker --source-revision "$GITHUB_SHA")"
+          provider="$GITHUB_WORKSPACE/bgutil-ytdlp-pot-provider"
+          bundle="$(python scripts/stage_native_preview.py "$executable" resources/AppIcon.icns "$RUNNER_TEMP" --media-stage "$MORGAN_MEDIA_STAGE" --media-in-worker --source-revision "$GITHUB_SHA" --provider-license "$provider/LICENSE")"
           worker_stage=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-worker.XXXXXX")
           python -m PyInstaller --noconfirm --clean --onefile --console --name MediaGrabberWorker \
             --paths src --collect-all yt_dlp --distpath "$worker_stage/dist" \
-            --add-data "bgutil-ytdlp-pot-provider/plugin/yt_dlp_plugins:provider_plugin/yt_dlp_plugins" \
+            --add-data "$provider/plugin/yt_dlp_plugins:provider_plugin/yt_dlp_plugins" \
             --add-binary "$MORGAN_MEDIA_STAGE/bin/ffmpeg:bin" \
             --add-binary "$MORGAN_MEDIA_STAGE/bin/ffprobe:bin" \
             --workpath "$worker_stage/work" --specpath "$worker_stage" backend_worker_launcher.py
@@ -190,6 +194,7 @@ jobs:
           codesign --verify --deep --strict "$bundle"
           relocated=$(mktemp -d "$RUNNER_TEMP/Relocated Native Preview.XXXXXX")
           bundle="$(python scripts/roundtrip_native_preview.py "$bundle" "$relocated")"
+          cmp "$provider/LICENSE" "$bundle/Contents/Resources/licenses/bgutil-ytdlp-pot-provider/LICENSE"
           codesign --verify --deep --strict "$bundle"
           export MEDIAGRABBER_SMOKE_OUTPUT MEDIAGRABBER_SMOKE_STATE
           MEDIAGRABBER_SMOKE_OUTPUT=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-window.XXXXXX")
