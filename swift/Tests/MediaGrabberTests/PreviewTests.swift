@@ -6,6 +6,14 @@ import XCTest
 
 final class PreviewTests: XCTestCase {
     func testReviewedBatchDeduplicatesAndCompletesTwoSequentialWorkerRequests() async throws {
+        try await checkReviewedBatch(failSecond: false)
+    }
+
+    func testReviewedBatchFailureRetainsCompletedCountAndPartialHistory() async throws {
+        try await checkReviewedBatch(failSecond: true)
+    }
+
+    private func checkReviewedBatch(failSecond: Bool) async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -17,20 +25,30 @@ final class PreviewTests: XCTestCase {
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONPATH"] = root.appendingPathComponent("src").path
         environment["MEDIAGRABBER_FIXTURE_BATCH"] = "1"
+        environment["MEDIAGRABBER_FIXTURE_BATCH_FAILURE"] = failSecond ? "1" : "0"
         let service = PreviewService(configuration: WorkerConfiguration(
             executable: URL(fileURLWithPath: python),
             arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
             workingDirectory: root, environment: environment
         ))
-        let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
-            XCTAssertEqual(preview.state.selected.count, 3)
-            return try await ReviewedTransfer.batch(selection: preview.state, preview: preview, owner: owner,
-                                                     parent: output, journal: journal)
+        do {
+            let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
+                XCTAssertEqual(preview.state.selected.count, 3)
+                return try await ReviewedTransfer.batch(selection: preview.state, preview: preview, owner: owner,
+                                                         parent: output, journal: journal)
+            }
+            XCTAssertFalse(failSecond)
+            XCTAssertEqual(result, .init(completed: 2, repeated: 1))
+        } catch let failure as ReviewedTransfer.BatchInterrupted {
+            XCTAssertTrue(failSecond)
+            XCTAssertFalse(failure.cancelled)
+            XCTAssertEqual(failure.result, .init(completed: 1, repeated: 1))
+            XCTAssertEqual(failure.selectedCount - failure.result.accountedFor, 1)
         }
-        XCTAssertEqual(result, .init(completed: 2, repeated: 1))
         let records = try await journal.recover()
         XCTAssertEqual(records.count, 2)
-        XCTAssertTrue(records.allSatisfy { $0.state == .completed && $0.archiveAttempt != nil })
+        XCTAssertEqual(records.filter { $0.state == .completed && $0.archiveAttempt != nil }.count, failSecond ? 1 : 2)
+        XCTAssertEqual(records.filter { $0.state == .interrupted }.count, failSecond ? 1 : 0)
         XCTAssertEqual(Set(records.map(\.directory)).count, 2)
     }
 

@@ -11,6 +11,21 @@ enum ReviewedTransfer {
         var existing = 0
         var held = 0
         var repeated = 0
+
+        var accountedFor: Int { completed + existing + held + repeated }
+        var summary: String {
+            "\(completed) downloaded (\(warnings) with warnings), \(existing) existing, \(held) held, \(repeated) repeated"
+        }
+    }
+    struct BatchInterrupted: Error, Sendable {
+        let result: BatchResult
+        let selectedCount: Int
+        let cancelled: Bool
+
+        var message: String {
+            let state = cancelled ? "Batch stopped" : "Batch interrupted"
+            return "\(state): \(result.summary); \(selectedCount - result.accountedFor) not completed. Files were kept; see History."
+        }
     }
     private enum Submission: Sendable {
         case accepted(JobIdentity)
@@ -33,13 +48,13 @@ enum ReviewedTransfer {
         var seen = Set<String>()
         var result = BatchResult()
         for (index, row) in rows.enumerated() {
-            try Task.checkCancellation()
-            if let identity = TransferJournal.reviewedMediaIdentity(row.item.mediaIdentity), !seen.insert(identity).inserted {
-                result.repeated += 1
-                continue
-            }
-            let stop = TransferStop(owner: owner)
             do {
+                try Task.checkCancellation()
+                if let identity = TransferJournal.reviewedMediaIdentity(row.item.mediaIdentity), !seen.insert(identity).inserted {
+                    result.repeated += 1
+                    continue
+                }
+                let stop = TransferStop(owner: owner)
                 let output = try await transfer(row.item, preview: preview, owner: owner, parent: parent,
                     journal: journal, force: false, stop: stop, timeoutNanoseconds: 300_000_000_000,
                     started: { _ in itemStarted(index + 1, rows.count, stop) }, progress: progress)
@@ -48,6 +63,9 @@ enum ReviewedTransfer {
             } catch let held as Held {
                 if held.reason == .existing { result.existing += 1 }
                 else { result.held += 1 }
+            } catch {
+                throw BatchInterrupted(result: result, selectedCount: rows.count,
+                    cancelled: Task.isCancelled || error is CancellationError || (error as? BackendError) == .cancelled)
             }
         }
         return result

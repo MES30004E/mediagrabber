@@ -716,6 +716,8 @@ eligible selected items serially in the reviewed worker session. Each item
 claims and rechecks independently, reserves a fresh folder, and settles its
 journal before the next item. Duplicate identities are grouped in preview
 order; held items are summarized, and a transfer error stops the sequence.
+Stopped batches keep the counts of completed, skipped and unfinished items and
+leave completed files and interrupted attempts visible in History.
 This is not a restartable or durable queue. Native durable playlist dispatch
 and live storage/scale qualification remain open.
 

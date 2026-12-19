@@ -432,7 +432,7 @@ private struct PreviewWorkspace: View {
                                         transferProgress = nil
                                         status = "Downloading item \(index) of \(count)…"
                                     }, progress: { transferProgress = $0 })
-                                status = "Batch finished: \(result.completed) downloaded (\(result.warnings) with warnings), \(result.existing) existing, \(result.held) held, \(result.repeated) repeated."
+                                status = "Batch finished: \(result.summary)."
                                 break
                             }
                             let stop = TransferStop(owner: owner)
@@ -487,6 +487,8 @@ private struct PreviewWorkspace: View {
                         "Too many results for one preview. Try fewer inputs or a smaller playlist." :
                         "Analysis failed. Check the input or use the Python fallback for authenticated analysis."
                 }
+            } catch let stopped as ReviewedTransfer.BatchInterrupted {
+                status = stopped.message
             } catch let issue as PreviewState.InputIssue {
                 status = issue.message
             } catch {

@@ -42,6 +42,9 @@ def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnosti
             raise RuntimeError("Cancellation fixture did not receive a stop request")
         return job
     progress(job)
+    if os.environ.get("MEDIAGRABBER_FIXTURE_BATCH_FAILURE") == "1" and job.item.media_identity == "v1:youtube:BBCDEFGHIJK":
+        job.status = JobStatus.FAILED
+        return job
     path = Path(job.options.download_dir) / "reviewed-fixture.mp4"
     with path.open("xb") as handle:
         handle.write(b"synthetic transfer")
