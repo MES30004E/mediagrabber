@@ -23,7 +23,7 @@
       "max_frame_bytes": 1048576,
       "max_analysis_inputs": 100,
       "max_concurrent_operations": 4,
-      "max_session_items": 4096,
+      "max_session_items": 5000,
       "durable_jobs": false,
       "runtime_source": "bundled",
       "secret_ipc": false

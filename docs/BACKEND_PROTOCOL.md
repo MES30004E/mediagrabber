@@ -50,8 +50,9 @@ provider health check or network operation. Existing engine authentication/retry
 policies remain in use. Analysis can block inside legacy yt-dlp calls;
 cancellation/EOF/shutdown wait for return. ffmpeg cancellation gaps remain.
 
-Limits: 1 MiB of JSON bytes/frame excluding LF/CRLF, four concurrent operations, 4096 retained items, 4096
-analysis/job records each, 4096 response cache entries and 65536 seen request IDs.
+Limits: 1 MiB of JSON bytes/frame excluding LF/CRLF, four concurrent operations,
+5,000 retained analysis items, 4,096 analysis requests, 5,000 job records,
+4,096 response cache entries and 65,536 seen request IDs.
 Capacity rejection starts no engine. Unknown totals are null; total_is_estimate
 is conservatively true because DownloadJob loses the upstream estimate flag.
 Nonfinite numbers become null/defaults. Display URLs omit query, fragment and

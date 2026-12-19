@@ -175,6 +175,87 @@ def test_analysis_capacity_releases_only_failed_preview_sources(service, monkeyp
         'analysis.start', 'analysis.started', 'analysis.item', 'analysis.failed']
 
 
+@pytest.mark.parametrize('size', [5000, 5001])
+def test_worker_completes_full_native_playlist_or_rejects_overflow(service, monkeypatch, size):
+    worker, messages = service
+    monkeypatch.setattr('morgan_media_downloader.backend.service.analyse_with_authentication',
+                        lambda *args: ((MediaItem(f'https://example.test/{i}', f'Clip {i}') for i in range(size)), 'None'))
+    request = send(worker, 'analysis.start', {'inputs': ['https://example.test/playlist']})
+    assert worker.wait_idle(10)
+    items = events(messages, 'analysis.item')
+    assert len(items) == 5000
+    assert len({item['source_id'] for item in items}) == 5000
+    assert [item['payload']['item']['title'] for item in items] == [f'Clip {i}' for i in range(5000)]
+    if size == 5000:
+        completed, = events(messages, 'analysis.completed')
+        assert completed['request_id'] == request and completed['payload']['count'] == 5000
+        assert len(worker.sources) == 5000
+        assert not events(messages, 'analysis.failed')
+    else:
+        failure, = events(messages, 'analysis.failed')
+        assert failure['request_id'] == request and failure['payload']['error']['code'] == 'analysis.capacity'
+        assert not worker.sources
+        assert not events(messages, 'analysis.completed')
+
+
+@pytest.mark.parametrize(('finished_count', 'should_accept'), [(4999, True), (5000, False)])
+def test_sequential_download_budget_can_finish_a_full_native_playlist(service, monkeypatch, tmp_path,
+                                                                 finished_count, should_accept):
+    worker, messages = service
+    analysis = send(worker, 'analysis.start', {'inputs': ['https://example.test/playlist']})
+    assert worker.wait_idle(5)
+    source, = events(messages, 'analysis.item')
+    # Model records retained from earlier attempts; only the final job runs.
+    retired = Operation(worker.operations[analysis].command, finished=True)
+    worker.jobs.update({str(i): retired for i in range(finished_count)})
+
+    def finish(job, *_args):
+        job.status = JobStatus.COMPLETED
+        job.final_files = [str(tmp_path / 'Clip.mp4')]
+        return job
+
+    monkeypatch.setattr('morgan_media_downloader.backend.service.download_job', finish)
+    request = send(worker, 'jobs.enqueue', {'analysis_request_id': analysis, 'source_ids': [source['source_id']],
+                                            'options': {'download_dir': str(tmp_path)}})
+    assert worker.wait_idle(5)
+    response, = (m['payload'] for m in messages if m['request_id'] == request and m['kind'] == 'response')
+    if should_accept:
+        assert response['status'] == 'accepted'
+        completed, = events(messages, 'download.completed')
+        assert completed['request_id'] == request
+    else:
+        assert response['status'] == 'rejected' and response['error']['code'] == 'worker.capacity'
+        assert not events(messages, 'download.completed')
+
+
+def test_full_playlist_budget_still_rejects_a_fifth_active_download(service, monkeypatch, tmp_path):
+    worker, messages = service
+    monkeypatch.setattr('morgan_media_downloader.backend.service.analyse_with_authentication',
+                        lambda *args: ([MediaItem(f'https://example.test/{i}', f'Clip {i}') for i in range(5)], 'None'))
+    analysis = send(worker, 'analysis.start', {'inputs': ['https://example.test/playlist']})
+    assert worker.wait_idle(5)
+    sources = [item['source_id'] for item in events(messages, 'analysis.item')]
+    release = threading.Event()
+
+    def finish(job, *_args):
+        assert release.wait(5)
+        job.status = JobStatus.COMPLETED
+        return job
+
+    monkeypatch.setattr('morgan_media_downloader.backend.service.download_job', finish)
+    try:
+        requests = [send(worker, 'jobs.enqueue', {'analysis_request_id': analysis, 'source_ids': [source],
+                                                  'options': {'download_dir': str(tmp_path)}})
+                    for source in sources]
+        responses = {m['request_id']: m['payload'] for m in messages if m['kind'] == 'response'}
+        assert [responses[r]['status'] for r in requests] == ['accepted'] * 4 + ['rejected']
+        assert responses[requests[-1]]['error']['code'] == 'worker.capacity'
+    finally:
+        release.set()
+    assert worker.wait_idle(5)
+    assert len(events(messages, 'download.completed')) == 4
+
+
 def test_private_auth_proxy_provider_preserved_by_real_policy(service):
     worker, messages = service; FixtureYDL.private = True
     # Ordinary private inputs still exercise Auto's public-first retry policy.

@@ -28,7 +28,8 @@ from .protocol import Command, CommandType, Configuration, EventType, MAX_FRAME_
 
 _runtime_lock = threading.Lock()
 _bundled_snapshot = None
-MAX_SESSION_ITEMS = 4096
+MAX_SESSION_ITEMS = 5_000
+MAX_SESSION_JOBS = 5_000
 
 
 class AnalysisCapacityExceeded(Exception):
@@ -261,7 +262,7 @@ class BackendService:
                 not entry or entry[0] != payload.analysis_request_id for entry in entries)):
             self._respond(command, 'rejected', code='analysis.selection_invalid')
             return
-        if self._active_count() + len(entries) > 4 or len(self.jobs) + len(entries) > 4096:
+        if self._active_count() + len(entries) > 4 or len(self.jobs) + len(entries) > MAX_SESSION_JOBS:
             self._respond(command, 'rejected', code='worker.capacity')
             return
         options = options_from_payload(payload.options)

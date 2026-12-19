@@ -1034,6 +1034,12 @@ do not authorize a transfer. The count is not a playlist total or an ETA.
 Each new result renews the three-minute analysis inactivity deadline. A slow
 group can take longer when results keep arriving, but a stalled extractor is
 still stopped and incomplete results are discarded.
+The native worker now advertises and accepts the full 5,000-row preview budget
+instead of stopping at 4,096. A 5,001st result fails the review and releases its
+unpublished transfer selections. The retained job budget also allows the
+5,000th sequential attempt; concurrent work remains capped at four. Synthetic
+worker tests exercise both boundaries; this is not a frozen-app 5,000-download
+run or evidence of responsiveness and memory use with a live playlist.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The
