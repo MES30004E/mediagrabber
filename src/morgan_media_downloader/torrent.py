@@ -12,13 +12,14 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
+from . import DISPLAY_NAME
 from .models import DownloadJob, JobStatus, MediaItem
 from .logging_setup import redact_secrets
 from .file_ownership import record_job_file
 from .parsing import ensure_output_directory
 from .paths import application_support_dir, bundle_root
 
-TORRENT_TOR_ERROR = "BitTorrent over Tor is not supported by Morgan Media Downloader. Use Direct or System / Proton VPN."
+TORRENT_TOR_ERROR = f"BitTorrent over Tor is not supported by {DISPLAY_NAME}. Use Direct or System / Proton VPN."
 PUBLIC_TRACKER_SOURCE = "https://github.com/ngosang/trackerslist (trackers_best.txt snapshot)"
 PUBLIC_TRACKERS = (
     "udp://tracker.opentrackr.org:1337/announce",

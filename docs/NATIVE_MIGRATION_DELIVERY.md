@@ -469,3 +469,8 @@ fallback bundle filename, GUI executable, native-host registration, extension
 key, Keychain services, and storage paths are unchanged. This is a display
 rename, not an installer or compatibility migration. Hosted bundle checks
 enforce the new display names and the existing extension identity.
+Companion setup also displays the new name when generating its registration
+and optional development launcher. Setup accepts the old owned registration
+in place; the native host name, allowed extension origin, ownership marker,
+and launcher path retain compatibility. Development release notes use the
+new name without changing the archive schema or supported asset filenames.

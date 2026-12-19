@@ -13,6 +13,7 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import DISPLAY_NAME
 from .paths import application_support_dir
 
 BOOTSTRAP = re.compile(r"Bootstrapped\s+(\d+)%")
@@ -205,16 +206,16 @@ class ManagedTor:
         owner_pid = int(runtime.get("owner_pid") or 0)
         if tor_pid and _pid_alive(tor_pid):
             if owner_pid and owner_pid != os.getpid() and _pid_alive(owner_pid):
-                raise RuntimeError("Managed Tor is owned by another running Morgan Media Downloader instance")
+                raise RuntimeError(f"Managed Tor is owned by another running {DISPLAY_NAME} instance")
             if not self._owned_command(tor_pid, executable):
                 raise RuntimeError("Refusing to terminate an unverified Tor process")
-            self._log(f"Recovering stale Morgan-owned Tor process {tor_pid}")
+            self._log(f"Recovering stale {DISPLAY_NAME}-owned Tor process {tor_pid}")
             os.kill(tor_pid, signal.SIGTERM)
             deadline = time.monotonic() + 5
             while _pid_alive(tor_pid) and time.monotonic() < deadline:
                 time.sleep(0.05)
             if _pid_alive(tor_pid):
-                raise RuntimeError("Stale Morgan-owned Tor process did not stop")
+                raise RuntimeError(f"Stale {DISPLAY_NAME}-owned Tor process did not stop")
         # This directory belongs only to Morgan. A lock is stale once its recorded
         # process is gone; Tor Browser uses a completely separate DataDirectory.
         lock_path = self.data_dir / "lock"

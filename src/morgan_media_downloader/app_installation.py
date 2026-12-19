@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unicodedata
 
+from . import DISPLAY_NAME
 from .logging_setup import redact_secrets
 
 
@@ -74,7 +75,7 @@ def require_app_stopped(target):
         # Conservative across copies and App Translocation: any matching bundle
         # name, or the main GUI executable, must be closed. Do not kill anything.
         if executable.name == "Morgan Media Downloader" or any(parent.name == target.name for parent in executable.parents):
-            raise InstallationError("Close Morgan Media Downloader and its bundle processes before replacement")
+            raise InstallationError(f"Close {DISPLAY_NAME} and its bundle processes before replacement")
 
 
 def validate_signature(candidate):

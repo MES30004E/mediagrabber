@@ -46,6 +46,7 @@ def test_versioned_development_archive_round_trip_preserves_symlinks_and_source(
     assert json.loads((output / "release.json").read_text()) == manifest
     assert archive.name in (output / "SHA256SUMS").read_text()
     assert "Not approved for publication" in (output / "RELEASE_NOTES.md").read_text()
+    assert (output / "RELEASE_NOTES.md").read_text().startswith("# MediaGrabber 0.1.0")
     result = extract_development_archive(archive, manifest, tmp_path / "extracted", validator=validate)
     validate(result); validate(app)
 

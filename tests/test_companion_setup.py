@@ -10,11 +10,12 @@ import pytest
 
 
 def test_install_host_and_launcher_then_ping_and_remove(tmp_path):
-    from morgan_media_downloader.youtube_companion.setup import install, remove
+    from morgan_media_downloader.youtube_companion.setup import MARKER, install, remove
     from morgan_media_downloader.youtube_companion.bridge import ORIGIN
     repository = Path(__file__).resolve().parents[1]
     result = install(home=tmp_path, repository=repository, python=Path(sys.executable), launcher=True)
     manifest = json.loads(result["manifest"].read_text())
+    assert manifest["description"] == "MediaGrabber YouTube Cookie Companion"
     assert manifest["allowed_origins"] == ["chrome-extension://cplbbpknliffempndiphmhaolpgipdgn/"]
     assert os.access(manifest["path"], os.X_OK)
     packet = b'{"type":"ping"}'
@@ -25,9 +26,14 @@ def test_install_host_and_launcher_then_ping_and_remove(tmp_path):
     assert json.loads(process.stdout[4:4+length]) == {"status": "ready", "protocol": 1}
     info = plistlib.loads((result["launcher"] / "Contents/Info.plist").read_bytes())
     assert info["CFBundleExecutable"] == "launch"
+    assert info["CFBundleName"] == info["CFBundleDisplayName"] == "MediaGrabber Dev"
     missing = tmp_path / "missing-repository"
-    # Reinstallation may update only artifacts identifiable as ours.
+    # Reinstall an existing registration with the legacy description in place.
+    manifest["description"] = MARKER
+    result["manifest"].write_text(json.dumps(manifest))
     install(home=tmp_path, repository=missing, python=Path(sys.executable), launcher=True)
+    upgraded = json.loads(result["manifest"].read_text())
+    assert upgraded == {**manifest, "description": "MediaGrabber YouTube Cookie Companion"}
     launched = subprocess.run([str(result["launcher"] / "Contents/MacOS/launch")],
                               env={**os.environ, "MORGAN_LAUNCHER_NO_DIALOG": "1"}, capture_output=True, timeout=5)
     assert launched.returncode != 0 and b"external drive" in launched.stderr.lower()

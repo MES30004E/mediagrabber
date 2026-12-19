@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import unicodedata
 
+from . import DISPLAY_NAME
 from .app_installation import validate_signature
 
 APP_NAME = "Morgan Media Downloader.app"
@@ -113,7 +114,7 @@ def build_development_archive(app, destination, version, commit, *, validator=va
         manifest_path = output / "release.json"
         manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
         (output / "SHA256SUMS").write_text(f"{manifest['asset']['sha256']}  {name}\n{_digest(manifest_path)}  release.json\n")
-        (output / "RELEASE_NOTES.md").write_text(f"# Morgan Media Downloader {version} — development candidate\n\n"
+        (output / "RELEASE_NOTES.md").write_text(f"# {DISPLAY_NAME} {version} — development candidate\n\n"
             f"Source commit: {commit}\n\nApple Silicon; minimum macOS {minimum}.\n\n"
             "Not approved for publication. Not a stable release, Developer ID signing, notarisation or licensing clearance.\n"
             "Live authenticated downloads, supported destination, complete source/licence obligations and explicit release approval remain separate gates.\n")

@@ -8,9 +8,12 @@ import shlex
 import sys
 
 from .bridge import HOST, ORIGIN
+from .. import DISPLAY_NAME
 from ..paths import bundle_root
 
+# Kept for ownership checks of already-installed wrappers and launchers.
 MARKER = "Morgan Media Downloader development companion v1"
+MANIFEST_DESCRIPTION = f"{DISPLAY_NAME} YouTube Cookie Companion"
 BUNDLE_ID = "com.morgan.media-downloader.dev"
 
 
@@ -62,7 +65,7 @@ def _inspect(paths, *, launcher=True):
     manifest = paths["manifest"]
     if manifest.exists():
         data = json.loads(manifest.read_text())
-        if data.get("name") != HOST or data.get("description") != MARKER or data.get("allowed_origins") != [ORIGIN] or data.get("path") != str(paths["host"] / "host"):
+        if data.get("name") != HOST or data.get("description") not in (MARKER, MANIFEST_DESCRIPTION) or data.get("allowed_origins") != [ORIGIN] or data.get("path") != str(paths["host"] / "host"):
             raise ValueError("setup.foreign_manifest")
     root = paths["host"]
     if root.exists():
@@ -109,7 +112,7 @@ PYINSTALLER_RESET_ENVIRONMENT=1 exec {shlex.quote(str(bundled))} "$@" 2>/dev/nul
     else:
         _write(paths["host"] / "bootstrap.py", bootstrap)
     _write(paths["host"] / "host", wrapper, 0o700)
-    manifest = {"name": HOST, "description": MARKER, "path": str(paths["host"] / "host"),
+    manifest = {"name": HOST, "description": MANIFEST_DESCRIPTION, "path": str(paths["host"] / "host"),
                 "type": "stdio", "allowed_origins": [ORIGIN]}
     _write(paths["manifest"], json.dumps(manifest, indent=2))
     if bundled is not None:
@@ -120,7 +123,7 @@ PYINSTALLER_RESET_ENVIRONMENT=1 exec {shlex.quote(str(bundled))} "$@" 2>/dev/nul
 fail() {{
   printf '%s\\n' "$1" >&2
   if [ "${{MORGAN_LAUNCHER_NO_DIALOG:-}}" != 1 ]; then
-    /usr/bin/osascript -e 'display alert "Morgan Media Downloader Dev" message "Connect the external drive and check the project Python environment. This development launcher needs the original project; see its companion setup documentation."' >/dev/null 2>&1
+    /usr/bin/osascript -e 'display alert "{DISPLAY_NAME} Dev" message "Connect the external drive and check the project Python environment. This development launcher needs the original project; see its companion setup documentation."' >/dev/null 2>&1
   fi
   exit 1
 }}
@@ -129,8 +132,8 @@ fail() {{
 cd {shlex.quote(str(repository))} || fail 'Project unavailable: connect the external drive.'
 PYTHONPATH={shlex.quote(str(repository / "src"))} {shlex.quote(str(python))} -m morgan_media_downloader >/dev/null 2>&1 || fail 'The development application could not start. Check the project environment.'
 '''
-        info = {"CFBundleIdentifier": BUNDLE_ID, "CFBundleName": "Morgan Media Downloader Dev",
-                "CFBundleDisplayName": "Morgan Media Downloader Dev", "CFBundleExecutable": "launch",
+        info = {"CFBundleIdentifier": BUNDLE_ID, "CFBundleName": f"{DISPLAY_NAME} Dev",
+                "CFBundleDisplayName": f"{DISPLAY_NAME} Dev", "CFBundleExecutable": "launch",
                 "CFBundlePackageType": "APPL", "CFBundleVersion": "1", "LSMinimumSystemVersion": "12.0",
                 "NSHighResolutionCapable": True}
         _write(paths["launcher"] / "Contents/Info.plist", plistlib.dumps(info))
