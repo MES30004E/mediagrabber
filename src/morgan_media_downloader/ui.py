@@ -1359,12 +1359,36 @@ class MainWindow(QMainWindow):
     def _archive_review_finished(self, _task_id):
         self._archive_review_busy = False
 
+    def _archive_review_choice(self, summary: str, ready: int, existing: int) -> str:
+        if not ready and not existing:
+            QMessageBox.information(self, "Download archive review", summary)
+            return "cancel"
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Download archive review")
+        box.setText(summary)
+        box.setStandardButtons(QMessageBox.StandardButton.Cancel)
+        queue = box.addButton("Queue Ready Items", QMessageBox.ButtonRole.AcceptRole) if ready else None
+        force = (box.addButton("Force Re-download Verified Copies", QMessageBox.ButtonRole.ActionRole)
+                 if existing else None)
+        if force is not None:
+            box.setInformativeText("Force also queues the ready items, if any. Verified copies are kept; new downloads use separate folders.")
+        box.setDefaultButton(queue or box.button(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        clicked = box.clickedButton()
+        if queue is not None and clicked == queue:
+            return "queue"
+        if force is not None and clicked == force:
+            return "force"
+        return "cancel"
+
     def _archive_review_ready(self, result):
         queued, decisions = result
         if self._closing or decisions is None or len(queued) != len(decisions):
             return
         allowed = {Admission.NEW, Admission.MISSING, Admission.IDENTITY_UNKNOWN}
         selected = [job for job, decision in zip(queued, decisions) if decision in allowed]
+        force = False
         if any(decision not in {Admission.NEW, Admission.IDENTITY_UNKNOWN} for decision in decisions):
             counts = Counter(decisions)
             summary = (
@@ -1375,21 +1399,19 @@ class MainWindow(QMainWindow):
                 f"Needs verification: {counts[Admission.NEEDS_VERIFICATION]}\n"
                 f"Already queued or repeated: {counts[Admission.ALREADY_QUEUED] + counts[Admission.REPEATED]}"
             )
-            if not selected:
-                QMessageBox.information(self, "Download archive review", summary)
+            choice = self._archive_review_choice(summary, len(selected), counts[Admission.EXISTING])
+            if choice == "cancel":
                 return
-            if QMessageBox.question(self, "Download archive review", summary + "\n\nQueue only the ready items?",
-                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
-                return
+            force = choice == "force"
         if self._closing:
             return
         current = self._queued_media_identities()
         ready = []
         for job, decision in zip(queued, decisions):
-            if decision not in allowed or verified_media_key(job.item.media_identity) in current:
+            forced = force and decision == Admission.EXISTING
+            if (decision not in allowed and not forced) or verified_media_key(job.item.media_identity) in current:
                 continue
-            if decision == Admission.MISSING:
+            if forced or decision == Admission.MISSING:
                 # A new, unshared destination prevents replacing a file that
                 # reappeared after confirmation. The engine creates it on use.
                 target = Path(job.options.download_dir) / f"MediaGrabber-{uuid4()}"

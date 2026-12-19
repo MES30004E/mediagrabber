@@ -203,8 +203,6 @@ def test_only_owned_terminal_result_can_record_archive_candidate(dispatch, monke
 
 
 def test_archive_review_confirms_once_and_does_not_queue_verified_or_offline_items(dispatch, monkeypatch, tmp_path):
-    from PySide6.QtWidgets import QMessageBox
-
     jobs = populate(dispatch, ["media"] * 4)
     for index, job in enumerate(jobs):
         job.item.media_identity = f"v1:youtube:{index:011d}"
@@ -212,23 +210,60 @@ def test_archive_review_confirms_once_and_does_not_queue_verified_or_offline_ite
     dispatch.window.jobs = {}
     admitted, confirmations = [], []
 
-    def confirm(_self, title, message, *_):
-        confirmations.append((title, message))
-        return QMessageBox.StandardButton.Yes
+    def confirm(message, ready, existing):
+        confirmations.append((message, ready, existing))
+        return "queue"
 
-    monkeypatch.setattr(QMessageBox, "question", confirm)
+    monkeypatch.setattr(dispatch.window, "_archive_review_choice", confirm)
     monkeypatch.setattr(dispatch.window, "_persist_queued_jobs", admitted.extend)
     dispatch.window._archive_review_ready((
         jobs, (Admission.EXISTING, Admission.STORAGE_UNAVAILABLE, Admission.MISSING, Admission.NEW),
     ))
     assert admitted == jobs[2:]
     assert len(confirmations) == 1
-    assert "Verified existing: 1" in confirmations[0][1]
-    assert "Storage unavailable: 1" in confirmations[0][1]
-    assert "file missing: 1" in confirmations[0][1]
+    assert "Verified existing: 1" in confirmations[0][0]
+    assert "Storage unavailable: 1" in confirmations[0][0]
+    assert "file missing: 1" in confirmations[0][0]
     assert Path(jobs[2].options.download_dir).parent == tmp_path
     assert Path(jobs[2].options.download_dir).name.startswith("MediaGrabber-")
     assert str(tmp_path) == jobs[3].options.download_dir
+
+
+def test_force_review_only_requeues_verified_copies_without_reusing_a_destination(dispatch, monkeypatch, tmp_path):
+    jobs = populate(dispatch, ["media"] * 4)
+    for index, job in enumerate(jobs):
+        job.item.media_identity = f"v1:youtube:{index:011d}"
+        job.options.download_dir = str(tmp_path)
+    dispatch.window.jobs = {}
+    admitted = []
+    monkeypatch.setattr(dispatch.window, "_archive_review_choice", lambda *args: "force")
+    monkeypatch.setattr(dispatch.window, "_persist_queued_jobs", admitted.extend)
+    dispatch.window._archive_review_ready((
+        jobs, (Admission.EXISTING, Admission.STORAGE_UNAVAILABLE, Admission.NEEDS_VERIFICATION, Admission.NEW),
+    ))
+    assert admitted == [jobs[0], jobs[3]]
+    assert jobs[0].fresh_archive_destination
+    assert jobs[0].options.protect_distinct_output
+    assert Path(jobs[0].options.download_dir).parent == tmp_path
+    assert not Path(jobs[0].options.download_dir).exists()
+
+
+def test_archive_dialog_force_is_not_the_default_action(dispatch, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    snapshots = []
+
+    def cancel(box):
+        snapshots.append((box.defaultButton().text(), [button.text() for button in box.buttons()]))
+        box.reject()
+        return 0
+
+    monkeypatch.setattr(QMessageBox, "exec", cancel)
+    assert dispatch.window._archive_review_choice("Fixture", 1, 1) == "cancel"
+    assert dispatch.window._archive_review_choice("Fixture", 0, 1) == "cancel"
+    assert snapshots[0][0] == "Queue Ready Items"
+    assert snapshots[1][0] != "Force Re-download Verified Copies"
+    assert all("Force Re-download Verified Copies" in buttons for _, buttons in snapshots)
 
 
 def test_rejected_media_route_does_not_snapshot_or_starve_torrent(dispatch, monkeypatch):

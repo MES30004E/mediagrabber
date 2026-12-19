@@ -654,8 +654,10 @@ files skip; confirmed missing files stay eligible; offline or unknown
 evidence remains held. Missing-file retries reserve a fresh attempt folder
 exclusively in their worker; an unexpected existing folder is never adopted.
 The queue owner rechecks current queued identities
-after the summary. Native playlist admission, fallback Force Re-download
-with safe destination reservation, and full-scale storage checks remain open.
+after the summary. The same dialog offers explicit **Force Re-download
+Verified Copies**. Those copies use the exclusive fresh-destination path;
+offline, uncertain and already-queued items remain held. Native playlist
+admission and full-scale storage checks remain open.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The
