@@ -813,7 +813,8 @@ exercise the frozen worker's conversion command with a generated MPEG-4
 fixture and verify that it leaves the original intact. That same hosted run
 also exercises the native Swift conversion service inside the preview app,
 checks that AVKit can play and seek in the resulting MP4, verifies selection
-of its two alternate audio streams and embedded subtitle, adds it to Library
+of its two alternate audio streams and embedded subtitle, checks the
+selection state displayed by the track menus, adds it to Library
 by reference, and captures the Convert workspace at both sizes and
 appearances. In regular use, Add to Library is explicit and never moves or
 copies the output. Library Actions can also prepare a selected local video

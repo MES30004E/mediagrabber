@@ -129,12 +129,14 @@ enum NativeWindowSmoke {
         }
         guard item.status == .readyToPlay else { throw Failure.conversion }
         player.pause()
-        for option in audio.options {
+        for (index, option) in audio.options.enumerated() {
             try await verifySelection(option, in: audio.source, item: item)
+            guard audio.selection(in: item) == .track(index) else { throw Failure.conversion }
         }
         try await verifySelection(caption, in: subtitles.source, item: item)
         if subtitles.source.allowsEmptySelection {
             try await verifySelection(nil, in: subtitles.source, item: item)
+            guard subtitles.selection(in: item) == .off else { throw Failure.conversion }
         }
     }
 

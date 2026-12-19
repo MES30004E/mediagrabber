@@ -223,6 +223,7 @@ struct LocalPlaybackWorkspace: View {
             if hasPlayerItem && !failed {
                 if let tracks, let item = player.currentItem {
                     PlaybackTrackMenus(tracks: tracks, player: player, item: item)
+                        .id(ObjectIdentifier(item))
                 }
                 NativePlayerView(player: player)
                     .frame(minHeight: 220)
