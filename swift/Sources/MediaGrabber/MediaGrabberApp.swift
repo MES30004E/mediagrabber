@@ -6,6 +6,9 @@ struct MediaGrabberApp: App {
     var body: some Scene {
         WindowGroup("MediaGrabber") {
             PreviewWorkspace(service: developmentService())
+                #if DEBUG
+                .task { await NativeWindowSmoke.runIfRequested() }
+                #endif
         }
     }
 

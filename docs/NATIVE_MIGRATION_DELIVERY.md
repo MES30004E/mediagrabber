@@ -94,5 +94,14 @@ with verified worker/resource discovery.
   succeeded on exact `4bdd018`. The packaged Python job emitted the four
   100/800/1000/5000 queue reports and replacement/source-unchanged evidence.
   This does not validate the new Swift frontend.
-- New Swift sources and integration test are not yet hosted-qualified; no
-  visual or release claim is made.
+- First Swift preview commit `c462d67`, [run 50498793577](https://github.com/MES30004E/mediagrabber/actions/runs/50498793577):
+  macOS Swift build and 29 tests passed (including four preview tests and real
+  worker interoperability), 60 backend and 288 Cocoa fallback tests passed,
+  and nine protocol fixtures matched. Linux: 1,160 Python and 10 JavaScript
+  tests passed, with zero JavaScript skips. The packaging job is separate and
+  does not qualify a native Swift bundle.
+- Next commit adds a hosted debug launch gate: exercise the actual SwiftUI
+  window, verify four own-content captures in Light and Dark at two requested
+  sizes, and report actual geometry. No backend, personal data, screen-wide
+  capture or image upload. Five portable verifier tests pass. This gate still
+  requires hosted execution and is not itself a human visual review.

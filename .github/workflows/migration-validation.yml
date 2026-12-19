@@ -111,6 +111,17 @@ jobs:
           export MORGAN_CACHE_DIR="$test_root/cache"
           swift test
 
+      - name: Launch native MediaGrabber window in Light and Dark
+        if: github.ref == 'refs/heads/codex/native-mediagrabber'
+        working-directory: swift
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MEDIAGRABBER_SMOKE_OUTPUT
+          MEDIAGRABBER_SMOKE_OUTPUT=$(mktemp -d "$RUNNER_TEMP/mediagrabber-window.XXXXXX")
+          executable="$(swift build --show-bin-path)/MediaGrabber"
+          python ../scripts/check_native_window.py "$executable"
+
   packaged-companion:
     name: Packaged runtime integration (not release qualification)
     needs: [python-tests, swift-tests]
