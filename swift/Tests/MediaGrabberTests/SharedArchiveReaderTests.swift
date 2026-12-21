@@ -292,6 +292,19 @@ final class SharedArchiveReaderTests: XCTestCase {
         let nativeEvidence = try XCTUnwrap(destination.captureEvidence(for: [nativeFile.path]))
         let attemptID = try XCTUnwrap(UUID(uuidString: attempt))
         try await journal.complete(nativeID, files: [nativeFile.path], fileEvidence: nativeEvidence, archiveAttempt: attemptID)
+        // The original fallback copy is on disconnected storage. A verified
+        // native copy still counts as existing for a multi-item review.
+        let nativeFolder = destination.directory.path
+        let onlyNativeOnline: @Sendable (URL) -> UUID? = { folder in
+            folder.path == nativeFolder ? originalVolume : nil
+        }
+        XCTAssertEqual(try archive.snapshot(key).admission(force: false, volumeAt: onlyNativeOnline), .storageUnavailable)
+        let nativeAdmission = try await journal.admission(for: key, force: false, volumeAt: onlyNativeOnline)
+        let mixedReview = try await journal.reviewBatch([key, "v1:youtube:BBCDEFGHIJK"], volumeAt: onlyNativeOnline)
+        XCTAssertEqual(nativeAdmission, .existing)
+        XCTAssertEqual(mixedReview.decisions, [.existing, .ready])
+        XCTAssertEqual(mixedReview.unavailable, 0)
+
         try sql(db, "UPDATE archive_candidates_v1 SET path = \(quote(nativeFile.path)); DELETE FROM archive_relinks_v1;")
         try FileManager.default.moveItem(at: nativeFile, to: moved)
         try await journal.relink(nativeID, to: moved, volumeAt: volumes)
