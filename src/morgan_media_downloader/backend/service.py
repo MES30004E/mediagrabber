@@ -294,7 +294,7 @@ class BackendService:
             runtime = self.runtime_factory()
             def progress(job):
                 with self.lock:
-                    if op.stop.is_set(): return
+                    if op.finished or op.stop.is_set(): return
                     op.revision += 1
                     if job.active_transfer_task and job.formats_playable and not op.started:
                         op.started = True
@@ -304,8 +304,10 @@ class BackendService:
                     self._event(op, kind, progress_payload(job))
             def diagnostic(category, message, level):
                 # Third-party strings stay out of IPC; no paths, headers or exceptions.
-                self._event(op, EventType.DIAGNOSTIC, {'category': safe_text(category, 32), 'level': safe_text(level, 16),
-                                                     'safe_message': 'Backend engine diagnostic.'})
+                with self.lock:
+                    if not op.finished:
+                        self._event(op, EventType.DIAGNOSTIC, {'category': safe_text(category, 32), 'level': safe_text(level, 16),
+                                                              'safe_message': 'Backend engine diagnostic.'})
             result = download_job(op.job, config.proxy_url, config.provider_url, config.provider_home,
                                   progress, op.stop, runtime, diagnostic)
             archive = self._native_archive_evidence(op, result)
@@ -328,12 +330,19 @@ class BackendService:
                         'final_files': [safe_text(v, 8192) for v in result.final_files[:100]],
                         'warnings': [safe_text(v) for v in result.warnings[:100]],
                         'verification_performed': bool(result.verification)})
+                # Keep the operation for job-budget accounting and thread
+                # joining, but release the mutable download data after the
+                # final correlated event. Replay uses the cached response.
                 op.finished = True
+                op.job = None
         except Exception:
             with self.lock:
-                self._event(op, EventType.JOB_CANCELLED if op.stop.is_set() else EventType.DOWNLOAD_FAILED,
-                            {'error': error_payload('download.failed', 'transfer', 'download')})
-                op.finished = True
+                try:
+                    self._event(op, EventType.JOB_CANCELLED if op.stop.is_set() else EventType.DOWNLOAD_FAILED,
+                                {'error': error_payload('download.failed', 'transfer', 'download')})
+                finally:
+                    op.finished = True
+                    op.job = None
 
     def _native_archive_evidence(self, op, result) -> tuple[ArchiveFileBaseline | None] | None:
         if (self.shared_archive is None or op.stop.is_set() or not Database.archive_candidate_eligible(result)

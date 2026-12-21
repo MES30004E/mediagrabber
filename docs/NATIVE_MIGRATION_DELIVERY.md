@@ -1062,6 +1062,13 @@ guard still applies to the entire worker session. The fallback does not pass
 this limit. This bounds application-side mapping, not the amount of data a
 site extractor may fetch or assemble before returning.
 
+The worker releases each transfer's mutable job and metadata after its
+terminal event, across success, failure and cancellation. It keeps the
+operation record for the session budget and shutdown joining, preserves
+cached request acknowledgements, and ignores late progress and diagnostic
+callbacks. Weak-reference tests show that the completed payloads are
+collectible; that is not a long-running process memory benchmark.
+
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The
 signed preview exercised real muted PCM playback and seeking, synthetic

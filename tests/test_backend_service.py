@@ -314,6 +314,56 @@ def test_full_playlist_budget_still_rejects_a_fifth_active_download(service, mon
     assert len(events(messages, 'download.completed')) == 4
 
 
+@pytest.mark.parametrize(('outcome', 'terminal'), [
+    ('complete', 'download.completed'), ('error', 'download.failed'), ('cancel', 'job.cancelled'),
+])
+def test_terminal_download_releases_job_payload_without_losing_request_replay(
+        service, monkeypatch, tmp_path, outcome, terminal):
+    import weakref
+
+    worker, messages = service
+    analysis = send(worker, 'analysis.start', {'inputs': ['one result']})
+    assert worker.wait_idle(5)
+    source, = events(messages, 'analysis.item')
+    payload_refs = []
+    late_callbacks = []
+
+    def download(job, _proxy, _provider, _home, progress, stop, _runtime, diagnostic):
+        payload_refs.append(weakref.ref(job))
+        late_callbacks.append((progress, diagnostic))
+        if outcome == 'error':
+            raise RuntimeError('synthetic engine exception')
+        if outcome == 'cancel':
+            stop.set()
+        job.status = JobStatus.COMPLETED
+        return job
+
+    monkeypatch.setattr('morgan_media_downloader.backend.service.download_job', download)
+    raw = command('jobs.enqueue', {'analysis_request_id': analysis, 'source_ids': [source['source_id']],
+                                   'options': {'download_dir': str(tmp_path)}}, worker.session_id)
+    request = parse_command(json.dumps(raw).encode())
+    worker.handle(request)
+    assert worker.wait_idle(5)
+    accepted, = [m for m in messages if m['request_id'] == request.request_id and m['kind'] == 'response']
+    job_id = accepted['payload']['result']['jobs'][0]['job_id']
+    finished, = events(messages, terminal)
+    assert finished['job_id'] == job_id and finished['request_id'] == request.request_id
+    assert len(payload_refs) == 1 and payload_refs[0]() is None
+
+    progress, diagnostic = late_callbacks.pop()
+    count = len(messages)
+    progress(DownloadJob(MediaItem('https://example.test/late', 'Late fixture'), DownloadOptions()))
+    diagnostic('test', 'Late fixture event', 'warning')
+    assert len(messages) == count
+
+    worker.handle(request)
+    assert messages[-1]['payload'] == accepted['payload']
+    assert len(payload_refs) == 1 and len(events(messages, terminal)) == 1
+    cancel = send(worker, 'jobs.cancel', {'expected_job_revision': finished['job_revision']}, job_id=job_id)
+    assert messages[-1]['request_id'] == cancel
+    assert messages[-1]['payload']['error']['code'] == 'operation.not_active'
+
+
 def test_private_auth_proxy_provider_preserved_by_real_policy(service):
     worker, messages = service; FixtureYDL.private = True
     # Ordinary private inputs still exercise Auto's public-first retry policy.
