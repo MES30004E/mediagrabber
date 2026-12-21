@@ -9,6 +9,14 @@ The native SwiftUI frontend is the product target. Python/PySide6 remains
 the validated fallback, and the native app retains the isolated Python
 worker for extraction and conversion.
 
+- [Run 50792868084](https://github.com/MES30004E/mediagrabber/actions/runs/50792868084)
+  passed all jobs on exact `b888a9b281a0b63e4db58e7baf3b4af2145098d1`.
+  The Swift suite passed all 144 tests, including the 5,000-row worker bridge
+  review and rejection of a 5,001-row overflow. The signed media-enabled
+  bundle mounted Convert in hosted smoke without the experimental download
+  opt-in. Normal Finder launch was not tested. The isolated loopback and
+  frozen fallback checks also passed. This does not qualify native queue
+  durability or a live site.
 - [Run 50530845106](https://github.com/MES30004E/mediagrabber/actions/runs/50530845106)
   passed all jobs on exact `929a6c286bde5851dc556810353df97eeaa785ec`.
   The ad-hoc-signed, archive-extracted media-enabled app used its frozen

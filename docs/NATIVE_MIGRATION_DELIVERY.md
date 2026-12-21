@@ -1053,7 +1053,18 @@ responsiveness and memory use with a live playlist.
 built native Swift on `75fc4b9`, but the two new playlist tests did not
 compile: their explicit inactivity timeout belongs to `withReviewedPreview`,
 not `analyse`. The tests now call the existing scoped API with the same
-timeout and assertions; the corrected Swift tests still require a hosted run.
+timeout and assertions.
+[Run 50792868084](https://github.com/MES30004E/mediagrabber/actions/runs/50792868084)
+passed every job on `b888a9b281a0b63e4db58e7baf3b4af2145098d1`: 1,345
+Linux Python tests, 10 Companion tests, 144 Swift tests and nine shared
+protocol fixtures. The 5,000-row test preserved order and selection across
+the Swift/Python pipe; the 5,001-row review remained non-transferable. The
+signed analysis-only bundle hid Convert; the signed media-enabled bundle
+mounted it without the download opt-in, passed conversion and track
+selection, and repeated the loopback download-to-Library check. The
+packaged fallback passed its queue, replacement and archive gates. These are
+hosted synthetic checks; live playlist responsiveness and normal Finder
+workflows still need qualification.
 Before mapping a source's extractor results, the worker passes the remaining
 session budget into the shared mapper. It stops at the first extra nonempty
 entry and avoids further Spotify match searches once overflow is known. An
