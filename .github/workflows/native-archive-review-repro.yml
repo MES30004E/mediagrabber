@@ -1,0 +1,20 @@
+name: Native archive mixed-history reproduction
+
+on:
+  push:
+    branches: [codex/native-archive-review-repro]
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run the targeted mixed-history regression
+        working-directory: swift
+        run: swift test --filter SharedArchiveReaderTests/testNativeAdmissionUsesFallbackRelinkAndHoldsOfflineStorage
