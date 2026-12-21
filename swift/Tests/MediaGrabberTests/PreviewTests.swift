@@ -7,8 +7,10 @@ import XCTest
 final class PreviewTests: XCTestCase {
     func testLargePlaylistCrossesRealWorkerPipeWithoutDroppingReviewRows() async throws {
         let service = try largePlaylistService()
-        var state = try await service.analyse(["https://example.test/playlist-5000"],
-                                               inactivityNanoseconds: 10_000_000_000)
+        var state = try await service.withReviewedPreview(["https://example.test/playlist-5000"],
+                                                          inactivityNanoseconds: 10_000_000_000) { preview, _ in
+            preview.state
+        }
         XCTAssertEqual(state.stage, .ready)
         XCTAssertEqual(state.tableRows.map { $0.item.title }, (0..<5000).map { "Playlist clip \($0)" })
         XCTAssertEqual(state.selected.count, 5000)
@@ -20,8 +22,10 @@ final class PreviewTests: XCTestCase {
     }
 
     func testOverCapacityPlaylistNeverBecomesTransferableInSwiftReview() async throws {
-        let state = try await largePlaylistService().analyse(["https://example.test/playlist-5001"],
-                                                              inactivityNanoseconds: 10_000_000_000)
+        let state = try await largePlaylistService().withReviewedPreview(["https://example.test/playlist-5001"],
+                                                                        inactivityNanoseconds: 10_000_000_000) { preview, _ in
+            preview.state
+        }
         XCTAssertEqual(state.stage, .failed)
         XCTAssertEqual(state.failure, .operationFailed("analysis.capacity"))
         XCTAssertTrue(state.tableRows.isEmpty)

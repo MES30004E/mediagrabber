@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 from ..archive_file import capture_completion_baseline
 from ..auth import requires_authentication
 from ..database import ArchiveFileBaseline, Database
-from ..downloader import analyse_with_authentication, download_job
+from ..downloader import AnalysisCapacityExceeded, analyse_with_authentication, download_job
 from ..models import DownloadJob, JobStatus
 from ..paths import find_binary
 from ..parsing import split_input
@@ -30,10 +30,6 @@ _runtime_lock = threading.Lock()
 _bundled_snapshot = None
 MAX_SESSION_ITEMS = 5_000
 MAX_SESSION_JOBS = 5_000
-
-
-class AnalysisCapacityExceeded(Exception):
-    """The current analysis cannot be reviewed within the session budget."""
 
 
 def bundled_runtime() -> RuntimeSnapshot:
@@ -214,10 +210,12 @@ class BackendService:
                     def status(message):
                         if 'Authentication required' in message:
                             self._event(op, EventType.AUTH_REQUIRED, {'mode': config.authentication_mode})
+                    with self.lock:
+                        remaining_items = max(0, MAX_SESSION_ITEMS - len(self.sources))
                     items, effective = analyse_with_authentication(
                         value, config.proxy_url, config.provider_url, config.provider_home,
                         config.authentication_mode, config.cookies_browser, config.browser_profile,
-                        config.cookies_file, runtime, status)
+                        config.cookies_file, runtime, status, max_items=remaining_items)
                     for item in items:
                         with self.lock:
                             if op.stop.is_set(): break

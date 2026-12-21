@@ -183,12 +183,13 @@ def test_large_playlist_fixture_drains_real_worker_jsonl(size, terminal):
         assert all(message['request_id'] == analysis['request_id'] for message in messages)
         assert [message['type'] for message in messages[:2]] == ['analysis.start', 'analysis.started']
         items = messages[2:-1]
-        assert len(items) == 5000 and all(item['type'] == 'analysis.item' for item in items)
-        assert [item['payload']['item']['title'] for item in items] == [f'Playlist clip {i}' for i in range(5000)]
         assert messages[-1]['type'] == terminal
         if size == 5000:
+            assert len(items) == 5000 and all(item['type'] == 'analysis.item' for item in items)
+            assert [item['payload']['item']['title'] for item in items] == [f'Playlist clip {i}' for i in range(5000)]
             assert messages[-1]['payload']['count'] == 5000
         else:
+            assert not items
             assert messages[-1]['payload']['error']['code'] == 'analysis.capacity'
         shutdown = command('session.shutdown', {}, ready['session_id'])
         write(proc, shutdown)

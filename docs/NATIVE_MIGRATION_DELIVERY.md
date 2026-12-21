@@ -69,7 +69,8 @@ Hosted qualification checkpoints (development only):
   the media-enabled preview archive. This is a development packaging check, not
   a substitute for the release source and notices review.
 - [Run 50530845106](https://github.com/MES30004E/mediagrabber/actions/runs/50530845106)
-  on `929a6c286bde5851dc556810353df97eeaa785ec` passed Linux (1,334
+  on `929a6c286bde5851dc556810353df97eeaa785ec` passed all three jobs:
+  Linux (1,334
   Python and 10 Companion tests), macOS backend (110 tests), Cocoa
   regressions (300 tests), Swift build, all 141 Swift tests, and the nine
   protocol fixtures. The signed analysis-only preview built and ran with
@@ -78,8 +79,9 @@ Hosted qualification checkpoints (development only):
   separate hosted `Verify signed native preview with packaged media tools`
   step also passed: its gate required the relocated bundle, frozen worker,
   real loopback download, playable output, verified History-to-Library import,
-  conversion/track selection, and all 24 own-window captures. Legacy fallback
-  packaging was still running at this checkpoint. This is not human visual
+  conversion/track selection, and all 24 own-window captures. The packaged
+  fallback passed 100/800/1,000/5,000-item queue checks plus replacement,
+  archive round trip and signature verification. This is not human visual
   review, a live-site download test, or release qualification.
 
 Playback direction: use AVFoundation and an
@@ -1047,6 +1049,18 @@ subprocess. The hosted Swift regression uses that same offline extractor
 fixture to check ordering, pagination, selections and overflow across the
 actual bridge. This is not a frozen-app 5,000-download run or evidence of
 responsiveness and memory use with a live playlist.
+[Run 50791725865](https://github.com/MES30004E/mediagrabber/actions/runs/50791725865)
+built native Swift on `75fc4b9`, but the two new playlist tests did not
+compile: their explicit inactivity timeout belongs to `withReviewedPreview`,
+not `analyse`. The tests now call the existing scoped API with the same
+timeout and assertions; the corrected Swift tests still require a hosted run.
+Before mapping a source's extractor results, the worker passes the remaining
+session budget into the shared mapper. It stops at the first extra nonempty
+entry and avoids further Spotify match searches once overflow is known. An
+overflowing source publishes no partial rows, and the transfer-selection
+guard still applies to the entire worker session. The fallback does not pass
+this limit. This bounds application-side mapping, not the amount of data a
+site extractor may fetch or assemble before returning.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

@@ -162,7 +162,7 @@ def test_analysis_capacity_releases_only_failed_preview_sources(service, monkeyp
     first_id = events(messages, 'analysis.item')[0]['source_id']
     assert set(worker.sources) == {first_id}
     monkeypatch.setattr('morgan_media_downloader.backend.service.analyse_with_authentication',
-                        lambda *args: ([MediaItem('https://example.test/item', 'Synthetic')] * 2, 'None'))
+                        lambda *args, **kwargs: ([MediaItem('https://example.test/item', 'Synthetic')] * 2, 'None'))
     request = send(worker, 'analysis.start', {'inputs': ['too many results']})
     assert worker.wait_idle(5)
     failures = events(messages, 'analysis.failed')
@@ -175,11 +175,69 @@ def test_analysis_capacity_releases_only_failed_preview_sources(service, monkeyp
         'analysis.start', 'analysis.started', 'analysis.item', 'analysis.failed']
 
 
+def test_oversized_extractor_output_stops_mapping_at_remaining_worker_budget(service, monkeypatch):
+    from morgan_media_downloader.downloader import analyse_target
+
+    worker, messages = service
+    monkeypatch.setattr('morgan_media_downloader.backend.service.MAX_SESSION_ITEMS', 3)
+    baseline = send(worker, 'analysis.start', {'inputs': ['one prior result']})
+    assert worker.wait_idle(5)
+    first, = events(messages, 'analysis.item')
+    consumed = []
+
+    def extract(self, target, download=False):
+        def entries():
+            for index in range(10):
+                consumed.append(index)
+                yield None if index == 1 else {'title': f'Clip {index}', 'url': f'https://example.test/{index}'}
+        return {'title': 'Synthetic playlist', 'entries': entries()}
+
+    monkeypatch.setattr(FixtureYDL, 'extract_info', extract)
+    request = send(worker, 'analysis.start', {'inputs': ['https://example.test/playlist']})
+    assert worker.wait_idle(5)
+    assert consumed == [0, 1, 2, 3]
+    assert set(worker.sources) == {first['source_id']}
+    assert worker.completed_analyses == {baseline}
+    assert not [m for m in events(messages, 'analysis.item') if m['request_id'] == request]
+    failed, = events(messages, 'analysis.failed')
+    assert failed['request_id'] == request and failed['payload']['error']['code'] == 'analysis.capacity'
+
+    # The Python fallback calls the same mapper without a worker budget.
+    consumed.clear()
+    fallback = analyse_target('https://example.test/playlist',
+                              runtime=RuntimeSnapshot('fixture', 'Bundled', FixtureYDL))
+    assert len(fallback) == 9 and consumed == list(range(10))
+
+
+def test_spotify_mapping_stops_before_searching_more_tracks_after_overflow(service, monkeypatch):
+    from morgan_media_downloader import downloader
+    from morgan_media_downloader.spotify import SpotifyMetadata
+
+    worker, messages = service
+    monkeypatch.setattr('morgan_media_downloader.backend.service.MAX_SESSION_ITEMS', 1)
+    monkeypatch.setattr(FixtureYDL, 'urlopen', lambda *args: None, raising=False)
+    monkeypatch.setattr(downloader, 'fetch_public_metadata',
+                        lambda *args, **kwargs: (SpotifyMetadata(f'Track {i}', 'Artist') for i in range(3)))
+    searched = []
+
+    def extract(self, target, download=False):
+        searched.append(target)
+        return {'entries': [{'title': 'First result'}, {'title': 'Overflow result'}]}
+
+    monkeypatch.setattr(FixtureYDL, 'extract_info', extract)
+    request = send(worker, 'analysis.start', {'inputs': ['https://open.spotify.com/playlist/fixture']})
+    assert worker.wait_idle(5)
+    assert searched == ['ytsearch10:Artist Track 0']
+    assert not worker.sources and not events(messages, 'analysis.item')
+    failed, = events(messages, 'analysis.failed')
+    assert failed['request_id'] == request and failed['payload']['error']['code'] == 'analysis.capacity'
+
+
 @pytest.mark.parametrize('size', [5000, 5001])
 def test_worker_completes_full_native_playlist_or_rejects_overflow(service, monkeypatch, size):
     worker, messages = service
     monkeypatch.setattr('morgan_media_downloader.backend.service.analyse_with_authentication',
-                        lambda *args: ((MediaItem(f'https://example.test/{i}', f'Clip {i}') for i in range(size)), 'None'))
+                        lambda *args, **kwargs: ((MediaItem(f'https://example.test/{i}', f'Clip {i}') for i in range(size)), 'None'))
     request = send(worker, 'analysis.start', {'inputs': ['https://example.test/playlist']})
     assert worker.wait_idle(10)
     items = events(messages, 'analysis.item')
@@ -231,7 +289,7 @@ def test_sequential_download_budget_can_finish_a_full_native_playlist(service, m
 def test_full_playlist_budget_still_rejects_a_fifth_active_download(service, monkeypatch, tmp_path):
     worker, messages = service
     monkeypatch.setattr('morgan_media_downloader.backend.service.analyse_with_authentication',
-                        lambda *args: ([MediaItem(f'https://example.test/{i}', f'Clip {i}') for i in range(5)], 'None'))
+                        lambda *args, **kwargs: ([MediaItem(f'https://example.test/{i}', f'Clip {i}') for i in range(5)], 'None'))
     analysis = send(worker, 'analysis.start', {'inputs': ['https://example.test/playlist']})
     assert worker.wait_idle(5)
     sources = [item['source_id'] for item in events(messages, 'analysis.item')]
@@ -319,7 +377,7 @@ def test_analysis_cancellation_releases_sources_already_emitted(service, monkeyp
     entered, release = threading.Event(), threading.Event()
     calls = 0
 
-    def analyse(*args):
+    def analyse(*args, **kwargs):
         nonlocal calls
         calls += 1
         if calls == 2:

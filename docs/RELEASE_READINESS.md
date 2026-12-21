@@ -9,6 +9,15 @@ The native SwiftUI frontend is the product target. Python/PySide6 remains
 the validated fallback, and the native app retains the isolated Python
 worker for extraction and conversion.
 
+- [Run 50530845106](https://github.com/MES30004E/mediagrabber/actions/runs/50530845106)
+  passed all jobs on exact `929a6c286bde5851dc556810353df97eeaa785ec`.
+  The ad-hoc-signed, archive-extracted media-enabled app used its frozen
+  worker to download a generated loopback video. The app verified and played
+  the output and added it to Library through History without copying it.
+  Local conversion, alternate audio and caption selection, and 24 automated
+  captures also passed. The fallback passed its four queue sizes, isolated
+  replacement, archive round trip, and signature checks. This does not
+  validate live sites, human visual review, or a production release.
 - [Run 50522219189](https://github.com/MES30004E/mediagrabber/actions/runs/50522219189)
   on exact `cb549661809025cf4805ebcaee9c80eeaeb1d418` passed Linux (1,306
   Python tests and 10 Companion tests) and hosted macOS source/preview
@@ -28,11 +37,10 @@ worker for extraction and conversion.
   including the frozen Python fallback queue checks through 5,000 items,
   replacement, archive round-trip and signature. It does not cover the
   later bundled native converter.
-- Still needed: requalification of the newer exact tip, especially the
-  relocated native bundle, multi-track playback and audio/caption switching;
-  review of rendered native windows and manual
-  keyboard/fullscreen/playback acceptance; authorized real transfers,
-  large native queue and recovery checks. See
+- Still needed: qualification of the latest development commit; visual
+  review of the native windows and manual keyboard/fullscreen/playback
+  acceptance; authorized live-site transfers; and large native queue and
+  recovery checks. See
   [Native migration delivery](NATIVE_MIGRATION_DELIVERY.md) for the roadmap.
 
 ## Historical Python fallback qualification

@@ -38,6 +38,10 @@ class DownloadInterrupted(Exception):
     pass
 
 
+class AnalysisCapacityExceeded(Exception):
+    """The current analysis cannot be reviewed within its item budget."""
+
+
 def configure_provider_plugin() -> None:
     frozen_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
     candidates = [
@@ -83,7 +87,8 @@ def _media_from_info(info: dict[str, Any], original: str, confidence: float | No
 
 def analyse_target(value: str, proxy: str | None = None, provider_url: str = "http://127.0.0.1:4416",
                    provider_home: str = "", auth_options: dict[str, Any] | None = None,
-                   runtime: RuntimeSnapshot | None = None, *, single_video: bool = False) -> list[MediaItem]:
+                   runtime: RuntimeSnapshot | None = None, *, single_video: bool = False,
+                   max_items: int | None = None) -> list[MediaItem]:
     ydl_class = _ydl_class(runtime) if runtime is not None else _ydl_class()
     common = {
         "quiet": True,
@@ -95,15 +100,23 @@ def analyse_target(value: str, proxy: str | None = None, provider_url: str = "ht
     common.update(fresh_authentication_options(auth_options or {}))
     common.update(yt_dlp_javascript_options())
     if single_video: common.update(noplaylist=True, extract_flat=False, socket_timeout=20, extractor_retries=1)
+    results: list[MediaItem] = []
+
+    def append(entry, *, confidence_source=None, title="", kind=""):
+        if not entry:
+            return
+        if max_items is not None and len(results) >= max_items:
+            raise AnalysisCapacityExceeded
+        confidence = match_confidence(confidence_source, entry) if confidence_source is not None else None
+        results.append(_media_from_info(entry, value, confidence, title, kind))
+
     if input_kind(value) == "spotify":
-        results: list[MediaItem] = []
         with ydl_class(common) as ydl:
             for metadata in fetch_public_metadata(value, opener=ydl.urlopen):
                 found = ydl.extract_info(f"ytsearch10:{metadata.search_query}", download=False)
                 entries = (found or {}).get("entries") or []
                 for entry in entries:
-                    if entry:
-                        results.append(_media_from_info(entry, value, match_confidence(metadata, entry)))
+                    append(entry, confidence_source=metadata)
         return sorted(results, key=lambda item: item.confidence or 0, reverse=True)
     with ydl_class(common) as ydl:
         info = ydl.extract_info(as_yt_dlp_target(value), download=False)
@@ -114,18 +127,24 @@ def analyse_target(value: str, proxy: str | None = None, provider_url: str = "ht
         info = dict(info, formats=[info] if info.get("format_id") else [])
     if entries is not None:
         collection_title = str((info or {}).get("title") or (info or {}).get("playlist_title") or "")
-        return [_media_from_info(entry, value, collection_title=collection_title, collection_type="Playlist")
-                for entry in entries if entry]
-    return [_media_from_info(info, value)] if info else []
+        for entry in entries:
+            append(entry, title=collection_title, kind="Playlist")
+    else:
+        append(info)
+    return results
 
 
 def analyse_with_authentication(value: str, proxy: str | None, provider_url: str, provider_home: str,
                                 mode: str, browser: str, profile: str, cookies_file: str,
                                 runtime: RuntimeSnapshot | None = None,
-                                status: Callable[[str], None] | None = None, *, single_video: bool = False) -> tuple[list[MediaItem], str]:
+                                status: Callable[[str], None] | None = None, *, single_video: bool = False,
+                                max_items: int | None = None) -> tuple[list[MediaItem], str]:
+    options = {}
+    if single_video: options["single_video"] = True
+    if max_items is not None: options["max_items"] = max_items
+
     def analyse(auth):
-        return analyse_target(value, proxy, provider_url, provider_home, auth, runtime,
-                              **({"single_video": True} if single_video else {}))
+        return analyse_target(value, proxy, provider_url, provider_home, auth, runtime, **options)
     mode = normalise_authentication_mode(mode)
     if mode == "Auto":
         if is_watch_later(value):
