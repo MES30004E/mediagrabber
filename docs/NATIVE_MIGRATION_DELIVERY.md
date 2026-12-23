@@ -115,13 +115,19 @@ with verified worker/resource discovery.
 
 ## Rebrand inventory and compatibility boundary
 
-- Native product/window: the new executable and scene use MediaGrabber.
-  Add the real bundle display name, About/menu metadata and original icon when
-  the hosted native packaging path is added; a SwiftPM executable is not a
-  shipping bundle.
-- Python fallback: `ui.py`, UI components and help/diagnostic copy still have old
-  visible strings. Inventory these separately from `paths.py`'s existing support
-  directory and environment overrides. A global rename would hide old data.
+- Native product/window: the executable, scene and development bundle are
+  named MediaGrabber. The preview stager sets the display name and bundles
+  the original icon; the analysis-only hosted job compares the icon bytes
+  and signs and verifies that bundle. The media-enabled archive verifier now
+  checks the final bundle name, display name, executable/icon references and
+  original icon bytes before archiving and after extraction. This stricter
+  check has local fixture coverage; hosted execution is pending. About/menu
+  appearance and final installer identity still need qualification.
+- Python fallback: visible application and Companion names were updated on
+  `93352f7`. The fallback bundle filename and executable in the packaging
+  workflow still have the old name. Keep those distinct from the support
+  directory, Keychain service and native-messaging registration. A global
+  rename would hide old data or break an existing browser connection.
 - Distribution: `MorganMediaDownloader.spec`, `build_macos.sh`,
   `app_archives.py` and `app_updates.py` form a coupled archive/update boundary.
   Preserve old archive validation for existing clients; introduce the new bundle
@@ -1079,6 +1085,34 @@ operation record for the session budget and shutdown joining, preserves
 cached request acknowledgements, and ignores late progress and diagnostic
 callbacks. Weak-reference tests show that the completed payloads are
 collectible; that is not a long-running process memory benchmark.
+[Run 50814254027](https://github.com/MES30004E/mediagrabber/actions/runs/50814254027)
+on `86918fabd92a4b32eb9f3672edfd50afdc075d23` passed the hosted source
+jobs: 1,348 Linux Python tests, 10 Companion tests, 122 macOS Python backend
+tests, 300 Cocoa fallback tests, all 144 Swift tests, and nine shared
+protocol fixtures. Both signed native preview variants passed, including the
+relocated media-enabled bundle's loopback transfer, verified
+History-to-Library import, and conversion check. The frozen fallback passed
+the 100/800/1,000/5,000-item queue checks, replacement, archive round trip and
+strict signature verification. The hosted capture checks do not constitute
+human visual review.
+
+Native batch review has a separate mixed-history regression at `eb0266b`:
+one verified native copy should be skipped even if an older fallback copy
+is on unavailable storage. [Focused hosted reproduction 50815729173](https://github.com/MES30004E/mediagrabber/actions/runs/50815729173)
+uses a test-only workflow on `codex/native-archive-review-repro`. The
+workflow is not part of the native development branch. Attempt 1 never
+received a hosted macOS runner and executed no tests. Attempt 2 was queued at
+this checkpoint; production classification is unchanged pending the
+assertion result.
+
+Local offscreen Python verification at `eb0266b` plus the branding checks,
+with disposable state: 1,330 passed and 21 failed. The synthetic native Keychain round trip
+reported a write failure; the failures in `test_queue_check.py`,
+`test_queue_scale_probe.py` and `test_startup_check.py` hit the local
+sandbox denial of `/bin/ps` for resident-memory sampling. The same 21 cases
+failed before adding the branding checks. All 38 targeted preview-bundle and
+capture-validator tests passed separately. Neither result exercises the
+Swift duplicate regression.
 
 [Run 50513980181](https://github.com/MES30004E/mediagrabber/actions/runs/50513980181)
 on exact `d880446` passed hosted Swift build and all 81 Swift tests. The

@@ -2,7 +2,7 @@
 
 MediaGrabber is a local macOS app for downloading media you are authorised to save. The Python fallback uses the **yt-dlp Python API**, SQLite for queue and history, and PySide6 for its interface. The SwiftUI app is in active development and is not yet a replacement for the fallback.
 
-The main window includes Download, adaptive Queue, History, live Console, and Settings in a keyboard-accessible sidebar (Command-1–5). Media failures retain extractor, stage, playable-format, authentication, connection, and retry context; optional subtitle or thumbnail failures complete with persistent, visible warnings instead of hiding the usable media result.
+The Python fallback includes Download, adaptive Queue, History, live Console, and Settings in a keyboard-accessible sidebar (Command-1–5). Media failures retain extractor, stage, playable-format, authentication, connection, and retry context; optional subtitle or thumbnail failures complete with persistent, visible warnings instead of hiding the usable media result.
 
 The default `macOS / QuickTime` compatibility profile prefers H.264/avc1 plus AAC/mp4a sources before download, then uses bundled ffmpeg only when a stream needs conversion. Final MP4 output is fast-started and checked with bundled ffprobe for container, codecs, pixel format, subtitles, artwork disposition, and unintended streams. `Universal` uses the same broadly compatible baseline; `Original / Best Available` preserves source formats such as VP9, AV1, Opus, WebM, or MKV.
 
@@ -12,11 +12,26 @@ Managed Tor uses an isolated app-owned data directory, OS-assigned localhost SOC
 
 The application does not decrypt DRM, bypass account permissions, or download Spotify's encrypted streams. Authenticated YouTube access uses only yt-dlp's supported cookie mechanisms. Spotify links are resolved as public metadata where available, converted to `artist + title` searches, and shown as ranked YouTube candidates for explicit user selection.
 
-## Build and launch
+## Native SwiftUI preview
+
+The native app is in [swift/](swift/) on the native development branch. It
+has Download, Library and History workspaces; Convert appears when the
+preview is packaged with the media tools. It uses the existing Python
+worker for extraction and transfer rather than duplicating yt-dlp in Swift.
+Hosted macOS CI stages disposable `MediaGrabber.app` bundles with the
+original icon. These previews have passed synthetic download, playback and
+conversion checks, but are not an installation or a stable release.
+See the [native delivery ledger](docs/NATIVE_MIGRATION_DELIVERY.md) for
+verified commits, feature coverage, and what remains to be qualified.
+
+## Python fallback: build and launch
 
 Source requirements: macOS 12 or newer and a user-local Python environment. No administrator password, Homebrew, or global Python packages are needed for source launch. Packaging has additional Apple-tool requirements: on this owner's Mac, PyInstaller's `lipo` step is licence-gated, so the build commands below are **not currently usable locally**. Do not accept the Xcode licence or retry them to validate UI changes; use source launch instead. See [local validation notes](docs/LOCAL_AUTH_UI_REFRESH.md#local-validation-and-commands).
 
-This repository is the existing Python/PySide6 baseline, not a Swift rewrite. Start with [docs/CODEX_CONTEXT.md](docs/CODEX_CONTEXT.md) and [docs/CURRENT_ARCHITECTURE.md](docs/CURRENT_ARCHITECTURE.md) before changing it. Initialise the pinned provider submodule after cloning:
+The commands below build the Python/PySide6 fallback, not the SwiftUI preview.
+See [docs/CODEX_CONTEXT.md](docs/CODEX_CONTEXT.md) and
+[docs/CURRENT_ARCHITECTURE.md](docs/CURRENT_ARCHITECTURE.md) for that baseline.
+Initialise the pinned provider submodule after cloning:
 
 ```sh
 git submodule update --init --recursive
@@ -41,7 +56,7 @@ Native media binaries and distribution bundles are deliberately not committed. T
 
 The local development Mac cannot accept the Xcode licence. Do not run Xcode, `xcodebuild`, `xcrun`, sudo, or licence acceptance there. Source development is not blocked by that restriction. The packaging script is not a prerequisite for development, and a passing test suite is not proof of a current packaged build.
 
-## Features
+## Python fallback features
 
 - URLs, multi-line input, playlists/collections, YouTube Music, text search, and drag/drop
 - One-click Download/Download All with internal independent analysis, plus optional cancellable Analyse/Analyse All previews

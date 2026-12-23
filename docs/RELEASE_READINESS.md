@@ -1,6 +1,6 @@
 # Release readiness
 
-Updated 2026-12-19. **Not ready for stable public release.** No release, uploaded
+Updated 2026-12-23. **Not ready for stable public release.** No release, uploaded
 asset, user installation or notarisation is implied by CI success.
 
 ## Native Swift development evidence
@@ -9,6 +9,16 @@ The native SwiftUI frontend is the product target. Python/PySide6 remains
 the validated fallback, and the native app retains the isolated Python
 worker for extraction and conversion.
 
+- [Run 50814254027](https://github.com/MES30004E/mediagrabber/actions/runs/50814254027)
+  passed all jobs on exact `86918fabd92a4b32eb9f3672edfd50afdc075d23`.
+  The relocated media-enabled preview passed the loopback download, verified
+  History-to-Library import, playback, and conversion with alternate audio and
+  captions. Its 24 capture checks covered Download, Library, History and
+  Convert under Light and Dark, including 720×520; the requested 1180×820
+  windows rendered at 1180×684. The captures were checked inside CI, not
+  published or visually reviewed. The frozen fallback passed all four queue
+  sizes, replacement, archive round trip and signature checks. The worker
+  tests check collection of completed job payloads, not long-run app memory.
 - [Run 50792868084](https://github.com/MES30004E/mediagrabber/actions/runs/50792868084)
   passed all jobs on exact `b888a9b281a0b63e4db58e7baf3b4af2145098d1`.
   The Swift suite passed all 144 tests, including the 5,000-row worker bridge

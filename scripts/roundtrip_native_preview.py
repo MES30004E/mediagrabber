@@ -4,11 +4,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 from pathlib import Path, PurePosixPath
+import plistlib
 import stat
 import tarfile
 
 
 APP_NAME = "MediaGrabber.app"
+ORIGINAL_ICON = Path(__file__).resolve().parents[1] / "resources/AppIcon.icns"
 MAX_ENTRIES = 10_000
 MAX_BYTES = 1_000_000_000
 
@@ -34,6 +36,31 @@ def fingerprint(app: Path):
     return entries
 
 
+def verify_branding(app: Path, entries: dict) -> None:
+    contents = app / "Contents"
+    try:
+        plist = contents / "Info.plist"
+        if entries.get("Contents/Info.plist", (None,))[0] != "file" or plist.stat().st_size > 64_000:
+            raise ValueError("Expected a bounded Info.plist")
+        with plist.open("rb") as stream:
+            metadata = plistlib.load(stream)
+        expected = {
+            "CFBundleName": "MediaGrabber",
+            "CFBundleDisplayName": "MediaGrabber",
+            "CFBundleExecutable": "MediaGrabber",
+            "CFBundleIconFile": "AppIcon.icns",
+        }
+        if not isinstance(metadata, dict) or any(metadata.get(key) != value for key, value in expected.items()):
+            raise ValueError("Unexpected name, executable or icon reference")
+        icon = entries.get("Contents/Resources/AppIcon.icns", ())
+        with ORIGINAL_ICON.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if len(icon) != 3 or icon[0] != "file" or icon[2] != digest:
+            raise ValueError("The bundled icon is not the original icon")
+    except (OSError, ValueError, TypeError) as error:
+        raise ValueError(f"Native preview branding verification failed: {error}") from error
+
+
 def roundtrip(app: Path, destination: Path) -> Path:
     if app.name != APP_NAME or app.is_symlink() or not app.is_dir():
         raise ValueError("Expected a direct native preview bundle")
@@ -44,6 +71,7 @@ def roundtrip(app: Path, destination: Path) -> Path:
     before = fingerprint(app)
     if not before:
         raise ValueError("Native preview is empty")
+    verify_branding(app, before)
     archive_path = destination / "native-preview.tar.gz"
     with tarfile.open(archive_path, "x:gz", dereference=True) as archive:
         archive.add(app, arcname=APP_NAME)
@@ -63,8 +91,10 @@ def roundtrip(app: Path, destination: Path) -> Path:
             names.add(path)
         archive.extractall(output, members=members, filter="data")
     restored = output / APP_NAME
-    if fingerprint(restored) != before or fingerprint(app) != before:
+    after = fingerprint(restored)
+    if after != before or fingerprint(app) != before:
         raise ValueError("Native preview changed during archive round trip")
+    verify_branding(restored, after)
     return restored
 
 

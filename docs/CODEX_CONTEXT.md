@@ -2,6 +2,13 @@
 
 Prepared: 1 October 2026. Repository: `MES30004E/mediagrabber`.
 
+This document records the historical Stage 1 baseline. For active SwiftUI
+development, start with [Native migration delivery](NATIVE_MIGRATION_DELIVERY.md)
+and [Release readiness](RELEASE_READINESS.md). Those documents track current
+work, hosted validation and publication limits. Stage 1 instructions below
+describe that earlier handoff; the local tooling and privacy constraints
+still apply.
+
 ## Scope and safety
 
 This is the existing Morgan Media Downloader Python/PySide6 implementation.

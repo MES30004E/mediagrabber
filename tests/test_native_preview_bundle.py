@@ -148,6 +148,28 @@ def test_native_preview_archive_preserves_files_and_executable_bits(tmp_path):
         roundtrip(app, destination)
 
 
+@pytest.mark.parametrize("changed", ["display-name", "bundle-name", "icon-bytes"])
+def test_native_preview_archive_rejects_misbranded_final_bundle(tmp_path, changed):
+    executable = tmp_path / "built"
+    executable.write_bytes(b"synthetic app binary")
+    original_icon = Path(__file__).resolve().parents[1] / "resources/AppIcon.icns"
+    app = stage(executable, original_icon, tmp_path)
+    contents = app / "Contents"
+    if changed == "icon-bytes":
+        (contents / "Resources/AppIcon.icns").write_bytes(b"icns not the original icon")
+    else:
+        plist = contents / "Info.plist"
+        metadata = plistlib.loads(plist.read_bytes())
+        key = "CFBundleDisplayName" if changed == "display-name" else "CFBundleName"
+        metadata[key] = "Legacy Downloader"
+        plist.write_bytes(plistlib.dumps(metadata))
+    destination = tmp_path / "archive"
+    destination.mkdir()
+    with pytest.raises(ValueError, match="Native preview branding"):
+        roundtrip(app, destination)
+    assert not list(destination.iterdir())
+
+
 def test_provider_license_from_pinned_checkout_survives_preview_archive(tmp_path):
     root = Path(__file__).resolve().parents[1]
     executable = tmp_path / "built"
