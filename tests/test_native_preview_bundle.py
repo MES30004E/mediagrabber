@@ -83,11 +83,18 @@ def test_stage_embeds_only_verified_media_binary_pair_with_notices(tmp_path):
     metadata = plistlib.loads((embedded_contents / "Info.plist").read_bytes())
     assert metadata["LSMinimumSystemVersion"] == "15.0"
     assert metadata["MediaGrabberMediaPackaging"] == "embedded-worker"
-    assert plistlib.loads((app / "Contents" / "Info.plist").read_bytes())["MediaGrabberMediaPackaging"] == "adjacent-tools"
+    assert metadata["MediaGrabberReviewedDownloads"] is True
+    adjacent_metadata = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    assert adjacent_metadata["MediaGrabberMediaPackaging"] == "adjacent-tools"
+    assert adjacent_metadata.get("MediaGrabberReviewedDownloads", False) is False
+    analysis_only = stage(executable, icon, tmp_path, media_in_worker=True)
+    analysis_metadata = plistlib.loads((analysis_only / "Contents" / "Info.plist").read_bytes())
+    assert analysis_metadata["MediaGrabberMediaPackaging"] == "none"
+    assert analysis_metadata.get("MediaGrabberReviewedDownloads", False) is False
     (media / "bin" / "ffprobe").write_bytes(b"replacement")
     with pytest.raises(ValueError, match="does not match"):
         stage(executable, icon, tmp_path, media_stage=media)
-    assert len(list(tmp_path.glob("native-preview-*"))) == 2
+    assert len(list(tmp_path.glob("native-preview-*"))) == 3
 
 
 def test_stage_preserves_original_icon_and_never_overwrites_an_existing_bundle(tmp_path):

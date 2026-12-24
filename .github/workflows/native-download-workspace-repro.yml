@@ -1,4 +1,4 @@
-name: Native Download workspace compile check
+name: Native Download workspace source checks
 
 on:
   push:
@@ -21,3 +21,6 @@ jobs:
           set -euo pipefail
           swift --version
           swift build
+      - name: Check packaged versus analysis-only transfer policy
+        working-directory: swift
+        run: swift test --filter BundledWorkerTests/testReviewedDownloadsRequireTheExplicitEmbeddedWorkerCapability

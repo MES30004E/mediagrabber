@@ -67,8 +67,12 @@ struct MediaGrabberApp: App {
 
     var body: some Scene {
         WindowGroup("MediaGrabber") {
-            MainWorkspace(service: previewService(), library: library, journal: journal,
-                          allowsTransfers: Self.experimentalState() != nil || Self.workspaceSmokeEnabled)
+            let service = previewService()
+            let packaging = Bundle.main.object(forInfoDictionaryKey: "MediaGrabberMediaPackaging") as? String
+            let downloadsEnabled = Bundle.main.object(forInfoDictionaryKey: "MediaGrabberReviewedDownloads") as? Bool == true
+            let allowsTransfers = BundledWorker.permitsReviewedDownloads(service?.configuration,
+                packaging: packaging, enabled: downloadsEnabled) || Self.experimentalState() != nil
+            MainWorkspace(service: service, library: library, journal: journal, allowsTransfers: allowsTransfers)
         }
     }
 
