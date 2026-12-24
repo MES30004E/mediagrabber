@@ -252,6 +252,9 @@ actor TransferJournal {
                     return volumeAt(url)
                 }
                 let native: Admission = records.isEmpty ? .new : Self.classify(records, force: false, volumeAt: boundedVolume)
+                if DispatchTime.now() >= deadline { return nil }
+                // A verified copy makes other locations irrelevant to this review.
+                if native == .existing { return .existing }
                 let fallback = evidence?.admission(force: false, volumeAt: boundedVolume) ?? .new
                 if DispatchTime.now() >= deadline { return nil }
                 let outcome = Self.mergeAdmission(native, fallback)

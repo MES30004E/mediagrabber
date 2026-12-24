@@ -1100,10 +1100,18 @@ Native batch review has a separate mixed-history regression at `eb0266b`:
 one verified native copy should be skipped even if an older fallback copy
 is on unavailable storage. [Focused hosted reproduction 50815729173](https://github.com/MES30004E/mediagrabber/actions/runs/50815729173)
 uses a test-only workflow on `codex/native-archive-review-repro`. The
-workflow is not part of the native development branch. Attempt 1 never
-received a hosted macOS runner and executed no tests. Attempt 2 was queued at
-this checkpoint; production classification is unchanged pending the
-assertion result.
+workflow is not part of the native development branch. Neither Apple
+Silicon attempt received a runner or executed the test.
+[Intel macOS run 51361961438](https://github.com/MES30004E/mediagrabber/actions/runs/51361961438)
+ran the unchanged test and reproduced both assertions: it classified the
+verified copy as held and reported one unavailable item instead of zero.
+Batch review now stops once it verifies a native copy within the file-check
+deadline, without probing an older fallback location. The
+[isolated retest 51362683042](https://github.com/MES30004E/mediagrabber/actions/runs/51362683042)
+at `82f0402` rebuilt on Intel macOS and passed the unchanged regression
+(one test, zero failures). The native development checkout's implementation
+and test matched the tested files byte for byte. Final qualification also
+requires the normal Apple Silicon suite and packaged preview.
 
 Local offscreen Python verification at `eb0266b` plus the branding checks,
 with disposable state: 1,330 passed and 21 failed. The synthetic native Keychain round trip
