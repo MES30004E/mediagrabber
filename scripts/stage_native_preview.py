@@ -94,6 +94,8 @@ def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path 
         }
         if source_revision is not None:
             metadata["MediaGrabberSourceRevision"] = source_revision
+        if media_stage is not None and media_in_worker:
+            metadata["MediaGrabberReviewedDownloads"] = True
         plistlib.dump(metadata, handle)
     return app
 

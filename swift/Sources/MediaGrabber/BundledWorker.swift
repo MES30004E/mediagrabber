@@ -2,6 +2,11 @@ import Foundation
 import MorganBackendClient
 
 enum BundledWorker {
+    static func permitsReviewedDownloads(_ worker: WorkerConfiguration?, packaging: String?, enabled: Bool) -> Bool {
+        guard enabled, packaging == "embedded-worker", let worker else { return false }
+        return worker.arguments.isEmpty && worker.executable.lastPathComponent == "MediaGrabberWorker"
+    }
+
     /// Local conversion has no download or authentication authority. Do not
     /// expose controls on source or analysis-only previews that lack media tools.
     static func conversionConfiguration(_ worker: WorkerConfiguration?, packaging: String?) -> WorkerConfiguration? {

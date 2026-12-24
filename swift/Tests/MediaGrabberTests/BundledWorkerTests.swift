@@ -63,6 +63,21 @@ final class BundledWorkerTests: XCTestCase {
         }
     }
 
+    func testReviewedDownloadsRequireTheExplicitEmbeddedWorkerCapability() {
+        let file = URL(fileURLWithPath: "/fixture/MediaGrabberWorker")
+        let frozen = WorkerConfiguration(executable: file, arguments: [])
+        let source = WorkerConfiguration(executable: file, arguments: ["-m", "worker"])
+        let unrelated = WorkerConfiguration(executable: URL(fileURLWithPath: "/fixture/python"), arguments: [])
+        XCTAssertTrue(BundledWorker.permitsReviewedDownloads(frozen, packaging: "embedded-worker", enabled: true))
+        XCTAssertFalse(BundledWorker.permitsReviewedDownloads(frozen, packaging: "embedded-worker", enabled: false))
+        for mode in [nil, "none", "adjacent-tools", "unrecognized"] as [String?] {
+            XCTAssertFalse(BundledWorker.permitsReviewedDownloads(frozen, packaging: mode, enabled: true))
+        }
+        for worker in [nil, source, unrelated] as [WorkerConfiguration?] {
+            XCTAssertFalse(BundledWorker.permitsReviewedDownloads(worker, packaging: "embedded-worker", enabled: true))
+        }
+    }
+
     func testOnlyDirectExecutableInAuxiliaryDirectoryIsSelected() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

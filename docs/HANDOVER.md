@@ -4,21 +4,36 @@
 
 - Product target: native SwiftUI MediaGrabber. Keep the validated Python
   application as the fallback. The older handover below is historical.
-- Published development HEAD: `424d7ef71a74c934893885434fcb1bde90437478`
-  on `codex/native-mediagrabber`. The code and regression test matched the
-  files tested in [Intel macOS run 51362683042](https://github.com/MES30004E/mediagrabber/actions/runs/51362683042).
-  [Full validation run 51617247873](https://github.com/MES30004E/mediagrabber/actions/runs/51617247873)
-  is against that SHA; check actual job results before claiming qualification.
+- Published development HEAD: `60013bfdf7c239afae2745497b443655bbd9ffbd`
+  on `codex/native-mediagrabber`.
+  [Full validation run 51619841039](https://github.com/MES30004E/mediagrabber/actions/runs/51619841039)
+  is against that SHA: 1,352 Linux Python tests and 10 Companion tests
+  passed. Check actual Apple Silicon and packaging results before claiming
+  qualification.
+- Previous commit `424d7ef`: the mixed-history regression passed on
+  [Intel macOS](https://github.com/MES30004E/mediagrabber/actions/runs/51362683042).
+  [Run 51617247873](https://github.com/MES30004E/mediagrabber/actions/runs/51617247873)
+  passed 1,351 Linux Python tests and 10 Companion tests. GitHub never
+  assigned an Apple Silicon runner, so the Swift and package checks did not
+  execute. This is not a failing Swift assertion or a green full run.
 - Current gaps and acceptance are in [Feature backlog](FEATURE_BACKLOG.md),
   [Native migration delivery](NATIVE_MIGRATION_DELIVERY.md), and
   [Release readiness](RELEASE_READINESS.md). First prove the actual Download
   workspace can complete an isolated transfer through its selection and
-  confirmation path. The local hosted-smoke changes exercise its handlers
+  confirmation path. The published hosted-smoke changes exercise its handlers
   with a generated loopback fixture. The exact Swift files built on
   [hosted Intel macOS run 51619065767](https://github.com/MES30004E/mediagrabber/actions/runs/51619065767).
   The signed Apple Silicon packaged run still needs to exercise the new
-  transfer path. These changes do not enable transfers for a normal Finder
-  launch.
+  transfer path. The marker requires journal recovery and verified Library
+  import; it does not assert that the matching row is visible in the History
+  table. Published `60013bf` does not enable transfers for a normal Finder
+  launch. The local follow-up enables reviewed downloads for a staged
+  embedded-worker bundle that declares the capability, and removes the
+  smoke-only permission bypass.
+  [Intel run 51620399009](https://github.com/MES30004E/mediagrabber/actions/runs/51620399009)
+  built the app and passed the focused policy test (one test, zero failures).
+  Local packaging/backend checks passed 161 tests and nine protocol
+  fixtures. This is not a signed-package transfer or Finder-launch result.
 - Preserve unrelated untracked native screen review and October plan drafts.
   No local Apple build tools, real accounts, install, main merge, or release.
 
