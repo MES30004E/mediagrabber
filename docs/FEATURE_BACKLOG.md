@@ -16,6 +16,31 @@ Qt component pointers describe existing evidence, not a mandate to build two
 frontends. In particular, playback V02 now evaluates AVFoundation/AVKit rather
 than Qt as the primary native player.
 
+### Native checkpoints and open acceptance
+
+- **Q08:** Hosted Intel macOS reproduced and then passed the mixed-history
+  regression: a verified native copy is skipped even when an older fallback
+  copy is on unavailable storage. This covers native batch review, not
+  external-drive or large-archive qualification. The normal workflow for
+  `424d7ef` is [run 51617247873](https://github.com/MES30004E/mediagrabber/actions/runs/51617247873).
+- **D01 / F01 / R03:** The signed bundle has verified the transfer service
+  with synthetic loopback media. That smoke invokes the reviewed-transfer
+  service directly. The normal Download workspace cannot start a transfer
+  without the debug opt-in, even in the media-enabled bundle. Acceptance
+  requires the actual Download workspace to analyse, select, confirm a
+  destination, finish a safe synthetic transfer, and show its retained
+  History entry from isolated state without development environment options.
+  Keep the analysis-only bundle non-transferring and the Python fallback intact.
+  Pending hosted verification: the packaging workflow now requires a
+  distinct result from the mounted workspace in its debug smoke mode. The
+  fixture supplies a loopback input and picker result; normal workspace
+  handlers perform analysis, selection, confirmation and the transfer.
+  This does not exercise OS picker gestures or enable normal-launch transfers.
+- **RB01 / U02:** Bundled metadata and icon checks are not a visual inspection
+  of the Dock, window, About panel, or fullscreen interface. Automated
+  captures do not qualify human interaction or layout. See the
+  [release evidence](RELEASE_READINESS.md) for the rendered sizes and scope.
+
 ## Historical mission — 7 November 2026
 
 The Full Product Completion Mission supersedes the earlier execution order, not
@@ -401,7 +426,7 @@ Paths below are repository-relative; each row retains its own remaining QA.
 | U01 In Progress | `docs/UI_DESIGN_SYSTEM.md` defines navigation, type, spacing/density, light/dark tokens, contrast/focus, controls/tables/progress/menus, states, resizing/fullscreen and destructive patterns | `theme.py`, `ui_components.py`, `ui.py`, `settings_window.py` | Research Stacher 7/ClipGrab interactions and Apple/Qt authoritative guidance; create actual mockups/screenshots before large redesign; user design approval | Q01 |
 | U02 In Progress | Real compact/standard/large/fullscreen screenshots in light/dark show readable, aligned unclipped UI; retain icon/native PySide6 | UI_CORRECTNESS.md; actual Cocoa theme/queue/default-column/caption/paint regressions and synthetic screenshots | UI correctness e2f/run42378146636attempt2 and72actual native frames qualified; History clipping and professional design/other screens still open. Actual System-dark sidebar fix newly exposed by recapture; no blanket display/Qt-version acceptance | U01 |
 | U06 QA Pending | Direct Clear Completed, discoverable advanced bulk actions, concise counted dialogs, precise known/unknown progress and human-readable messages | Collection controls, More actions, real counted expandable-dialog and scoped batch tests | Direct control/More/keep-default dialogs implemented; final review fixes and exact e2f hosted QA pass. Broader UI jargon and release/live interactions remain | Q05, Q06 |
-| RB01 Not Started | Visible MediaGrabber name everywhere, original icon retained, no data/session/extension identity loss | Existing branding/constants/specs/native host/companion/archive names | Inventory all user-visible names separately from compatible internal IDs; migration/preservation tests; hosted bundle/Dock/Finder/extension verification; exFAT install unresolved, no launcher/install now | U01, R03 |
+| RB01 In Progress | Visible MediaGrabber name everywhere, original icon retained, no data/session/extension identity loss | Native `stage_native_preview.py` / `roundtrip_native_preview.py`; fallback and Companion display names; legacy storage/extension identifiers unchanged | Finish the installer/archive naming transition and verify About/menu, Dock/Finder and existing-state compatibility. Destination unresolved; no launcher/install now | U01, R03 |
 | U03 QA Pending | Large analysed playlist has resizable remembered panels, collapsible options/preview, search, visible/all/none/invert, counts, keyboard/multi-selection | `ui.py`, `settings.py`; `test_playlist_workspace.py`; `docs/PLAYLIST_WORKSPACE.md` | 800–5,000 scale qualification and visual QA; current playlist table is still item-based | Q01, U01 |
 | U04 QA Pending | Lazy playlist thumbnails and real duration reflect current selected video, avoid N requests and route fallback | `thumbnail_cache.py`, `ui.py`; `test_thumbnail_cache.py`, `test_playlist_workspace.py` | Distinct from viewer: real rendered thumbnail/duration QA, scrolling/large-list responsiveness, missing/slow/cancelled responses | U03 |
 | U05 QA Pending | On-demand per-video format/audio/language and manual/automatic subtitle metadata; only available controls; safe overrides | `media_details.py`, `media_details_dialog.py`, `formats.py`, `subtitle_mux.py`; media-details/formats/subtitle tests | Real authorised media and batch language/subtitle outputs with explicit user participation; no invented Original/default identity or 800 automatic inspections | D02 |
