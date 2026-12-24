@@ -139,7 +139,9 @@ jobs:
 
   packaged-companion:
     name: Packaged runtime integration (not release qualification)
-    needs: [python-tests, swift-tests]
+    # This disposable build has its own checkout and dependency setup. Queue
+    # it independently so source-runner capacity cannot prevent package
+    # evidence. All three jobs still count toward the workflow result.
     runs-on: macos-15
     timeout-minutes: 60
     env:

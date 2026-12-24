@@ -34,6 +34,20 @@
   built the app and passed the focused policy test (one test, zero failures).
   Local packaging/backend checks passed 161 tests and nine protocol
   fixtures. This is not a signed-package transfer or Finder-launch result.
+- The local History smoke follow-up matches the transfer by its recovered
+  attempt ID and waits for the completed row to mount in both capture
+  appearances. The packaging verifier rejects missing or duplicate
+  History evidence. [Intel build 51621146243](https://github.com/MES30004E/mediagrabber/actions/runs/51621146243)
+  is for the follow-up; it does not execute the packaged GUI smoke.
+  The full local Python suite on this follow-up ran 1,352 tests: 1,331
+  passed and the same 21 previously recorded Keychain and `/bin/ps`
+  permission cases failed. No failures were skipped or reclassified.
+- The next validation workflow queues the disposable package job
+  independently from the source jobs. Repeated Apple Silicon acquisition
+  failures previously prevented packaging from entering the queue at all.
+  The package job still checks out the exact commit and runs the same
+  signature, app runtime and fallback checks. All three jobs must pass
+  for qualification; no release or upload is added.
 - Preserve unrelated untracked native screen review and October plan drafts.
   No local Apple build tools, real accounts, install, main merge, or release.
 
