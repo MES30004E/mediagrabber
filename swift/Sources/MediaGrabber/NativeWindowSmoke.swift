@@ -15,7 +15,44 @@ enum NativeWindowSmoke {
     private static var libraryPlayerReady = false
     private static var downloadPageReady = false
     private static var conversionWorkspaceReady = false
+    struct WorkspaceDownload {
+        let input: String
+        let parent: URL
+    }
+    private static var workspaceDownload: WorkspaceDownload?
+    private static var workspaceDownloadResult: DownloadCompleted?
+    private static var workspaceDownloadFinished = false
     static let downloadFixtureCount = 240
+
+    static var workspaceDownloadEnabled: Bool {
+        guard fixtureDirectory() != nil, loopbackPort != nil else { return false }
+        let packaging = Bundle.main.object(forInfoDictionaryKey: "MediaGrabberMediaPackaging") as? String
+        let purpose = Bundle.main.object(forInfoDictionaryKey: "MediaGrabberBuildPurpose") as? String
+        return packaging == "embedded-worker" && purpose == "development-preview"
+    }
+
+    private static var loopbackPort: UInt16? {
+        guard let raw = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_DOWNLOAD_PORT"],
+              let port = UInt16(raw), port > 0, String(port) == raw else { return nil }
+        return port
+    }
+
+    static func nextWorkspaceDownload() async -> WorkspaceDownload? {
+        for _ in 0..<450 {
+            if let request = workspaceDownload {
+                workspaceDownload = nil
+                return request
+            }
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return nil }
+        }
+        return nil
+    }
+
+    static func finishWorkspaceDownload(_ result: DownloadCompleted?) {
+        guard workspaceDownloadEnabled, !workspaceDownloadFinished else { return }
+        workspaceDownloadResult = result
+        workspaceDownloadFinished = true
+    }
 
     static func recordDownloadPage(visibleCount: Int, totalCount: Int) {
         guard fixtureDirectory() != nil, visibleCount == PreviewRow.pageSize,
@@ -131,7 +168,7 @@ enum NativeWindowSmoke {
             var libraryPlayback = fixture
             if let source = conversionFixture() {
                 guard let worker = conversionWorker else { throw Failure.worker }
-                try await verifyLoopbackDownload(state: state, worker: worker, journal: journal, library: library)
+                try await verifyLoopbackDownload(state: state, journal: journal, library: library)
                 do {
                     let original = try Data(contentsOf: source)
                     let output = try await NativeLocalConversion.convert(source, in: state, worker: worker)
@@ -192,26 +229,19 @@ enum NativeWindowSmoke {
         }
     }
 
-    private static func verifyLoopbackDownload(state: URL, worker: WorkerConfiguration, journal: TransferJournal,
+    private static func verifyLoopbackDownload(state: URL, journal: TransferJournal,
                                                library: LibraryStore) async throws {
-        guard let rawPort = ProcessInfo.processInfo.environment["MEDIAGRABBER_SMOKE_DOWNLOAD_PORT"],
-              let port = UInt16(rawPort), port > 0, String(port) == rawPort else { throw Failure.downloadAnalysis }
+        guard let port = loopbackPort else { throw Failure.downloadAnalysis }
         let input = "http://127.0.0.1:\(port)/synthetic-download.mp4"
         let original = state.appendingPathComponent("Synthetic Conversion Result/Converted.mp4")
         let bytes = try Data(contentsOf: original)
-        let service = PreviewService(configuration: worker).using(.init(mode: "Direct"))
-        let completed: DownloadCompleted
-        do {
-            completed = try await service.withReviewedPreview([input], inactivityNanoseconds: 15_000_000_000) { preview, owner in
-                guard preview.state.stage == .ready, preview.state.tableRows.count == 1,
-                      let id = preview.state.selected.first else { throw Failure.downloadAnalysis }
-                do {
-                    return try await ReviewedTransfer.one(selection: preview.state, sourceID: id, preview: preview, owner: owner,
-                        parent: state, journal: journal, timeoutNanoseconds: 15_000_000_000)
-                } catch { throw Failure.downloadTransfer }
-            }
-        } catch let failure as Failure { throw failure }
-        catch { throw Failure.downloadAnalysis }
+        guard workspaceDownloadEnabled else { throw Failure.downloadAnalysis }
+        workspaceDownload = WorkspaceDownload(input: input, parent: state)
+        for _ in 0..<550 {
+            if workspaceDownloadFinished { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard let completed = workspaceDownloadResult else { throw Failure.downloadTransfer }
         guard completed.finalFiles.count == 1, let path = completed.finalFiles.first,
               try Data(contentsOf: original) == bytes else { throw Failure.downloadTransfer }
         let downloaded = URL(fileURLWithPath: path)
@@ -233,6 +263,7 @@ enum NativeWindowSmoke {
                   library.catalog.entries.contains(where: { $0.url == downloaded }) else { throw Failure.downloadHistory }
         } catch { throw Failure.downloadHistory }
         print("NATIVE_DOWNLOAD loopback media verified through packaged worker and History")
+        print("NATIVE_DOWNLOAD workspace confirmed transfer retained in History")
     }
 
     private static func verifyTrackSelection(_ asset: AVAsset) async throws {

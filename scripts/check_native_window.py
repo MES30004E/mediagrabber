@@ -59,6 +59,7 @@ REQUIRED_CONVERSION_CHECKS = {
     "NATIVE_CONVERSION Library reference verified",
 }
 REQUIRED_DOWNLOAD_CHECK = "NATIVE_DOWNLOAD loopback media verified through packaged worker and History"
+WORKSPACE_DOWNLOAD_CHECK = "NATIVE_DOWNLOAD workspace confirmed transfer retained in History"
 CONVERT_AVAILABILITY = {
     False: "NATIVE_CONVERT workspace unavailable",
     True: "NATIVE_CONVERT workspace available",
@@ -116,15 +117,18 @@ def serve_download_fixture(source: Path):
             thread.join()
 
 
-def verify_runtime(stdout: str, *, media_tools: bool, expected_revision: str | None = None) -> None:
+def verify_runtime(stdout: str, *, media_tools: bool, expected_revision: str | None = None,
+                   require_download_workspace: bool = False) -> None:
     required = (REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS | {REQUIRED_DOWNLOAD_CHECK}
                 if media_tools else REQUIRED_NATIVE_CHECKS)
     lines = stdout.splitlines()
     for marker in sorted(required):
         if lines.count(marker) != 1:
             raise ValueError(f"Expected exactly one runtime result: {marker}")
-    if not media_tools and REQUIRED_DOWNLOAD_CHECK in lines:
+    if not media_tools and (REQUIRED_DOWNLOAD_CHECK in lines or WORKSPACE_DOWNLOAD_CHECK in lines):
         raise ValueError("Analysis-only smoke reported a packaged download")
+    if require_download_workspace and (not media_tools or lines.count(WORKSPACE_DOWNLOAD_CHECK) != 1):
+        raise ValueError("Expected exactly one Download workspace completion")
     reported = [line for line in lines if line.startswith("NATIVE_CONVERT ")]
     if reported != [CONVERT_AVAILABILITY[media_tools]]:
         raise ValueError("The launched native app did not report the expected Convert workspace availability")
@@ -157,7 +161,9 @@ def verify_captures(output: Path, *, media_tools: bool = False) -> None:
                 raise ValueError(f"{theme} {size}: native workspace captures are not distinct")
 
 
-def main(executable: str, *, media_tools: bool = False) -> None:
+def main(executable: str, *, media_tools: bool = False, require_download_workspace: bool = False) -> None:
+    if require_download_workspace and not media_tools:
+        raise ValueError("Download workspace completion requires the media-enabled bundle")
     output = Path(os.environ["MEDIAGRABBER_SMOKE_OUTPUT"])
     if not output.is_absolute() or output.is_symlink() or not output.is_dir() or any(output.iterdir()):
         raise ValueError("Expected a fresh absolute capture directory")
@@ -177,7 +183,7 @@ def main(executable: str, *, media_tools: bool = False) -> None:
                                 stdout=subprocess.PIPE, text=True)
     # Retain only the app's known diagnostic strata, never arbitrary stdout.
     safe_results = REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS | {
-        REQUIRED_DOWNLOAD_CHECK, *CONVERT_AVAILABILITY.values(),
+        REQUIRED_DOWNLOAD_CHECK, WORKSPACE_DOWNLOAD_CHECK, *CONVERT_AVAILABILITY.values(),
     }
     for line in result.stdout.splitlines():
         if line in safe_results or line.startswith(
@@ -187,7 +193,8 @@ def main(executable: str, *, media_tools: bool = False) -> None:
         ):
             print(line)
     result.check_returncode()
-    verify_runtime(result.stdout, media_tools=media_tools, expected_revision=expected_revision)
+    verify_runtime(result.stdout, media_tools=media_tools, expected_revision=expected_revision,
+                   require_download_workspace=require_download_workspace)
     verify_captures(output, media_tools=media_tools)
 
 
@@ -272,5 +279,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable")
     parser.add_argument("--media-tools", action="store_true")
+    parser.add_argument("--require-download-workspace", action="store_true")
     args = parser.parse_args()
-    main(args.executable, media_tools=args.media_tools)
+    main(args.executable, media_tools=args.media_tools, require_download_workspace=args.require_download_workspace)

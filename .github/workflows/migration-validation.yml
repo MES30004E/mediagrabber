@@ -199,7 +199,7 @@ jobs:
           export MEDIAGRABBER_SMOKE_OUTPUT MEDIAGRABBER_SMOKE_STATE
           MEDIAGRABBER_SMOKE_OUTPUT=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-window.XXXXXX")
           MEDIAGRABBER_SMOKE_STATE=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-state.XXXXXX")
-          python scripts/check_native_window.py "$bundle/Contents/MacOS/MediaGrabber" --media-tools
+          python scripts/check_native_window.py "$bundle/Contents/MacOS/MediaGrabber" --media-tools --require-download-workspace
       - name: Build GUI bundle with separate console native host
         # This runs only on the hosted runner, never through the local build
         # script that would replace the user's existing dist installation.

@@ -83,6 +83,10 @@ signing or notarisation. No artefact was published or installed.
 - U/RB/V: professional design, full visible rebrand and genuine local playback.
 - D/AU/M/F: user-participating authenticated downloads, safe scoped lifetimes,
   first-run setup and route/privacy acceptance; never request raw credentials.
+  Regular launch does not expose native Download controls yet: the app only
+  supplies a transfer journal to that workspace after the explicit debug
+  opt-in. The signed loopback smoke exercises the service directly, not the
+  normal workspace's selection and confirmation path.
 - R02/R05/R06: qualified component activation, stop-coordinated app replacement,
   durable failure recovery/rollback and data/session preservation.
 - R07/R08: application licence/source-offer/third-party notices, supported native

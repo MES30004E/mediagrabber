@@ -68,13 +68,27 @@ struct MediaGrabberApp: App {
     var body: some Scene {
         WindowGroup("MediaGrabber") {
             MainWorkspace(service: previewService(), library: library, journal: journal,
-                          allowsTransfers: Self.experimentalState() != nil)
+                          allowsTransfers: Self.experimentalState() != nil || Self.workspaceSmokeEnabled)
         }
+    }
+
+    private static var workspaceSmokeEnabled: Bool {
+        #if DEBUG
+        return NativeWindowSmoke.workspaceDownloadEnabled
+        #else
+        return false
+        #endif
     }
 
     private func previewService() -> PreviewService? {
         #if DEBUG
-        if CommandLine.arguments.contains("--native-window-smoke") { return nil }
+        if CommandLine.arguments.contains("--native-window-smoke") {
+            guard Self.workspaceSmokeEnabled, let state = NativeWindowSmoke.fixtureDirectory(),
+                  let configuration = BundledWorker.configuration(
+                    auxiliaryDirectory: Bundle.main.executableURL?.deletingLastPathComponent(), state: state
+                  ) else { return nil }
+            return PreviewService(configuration: configuration)
+        }
         #endif
         if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
            let configuration = BundledWorker.configuration(
@@ -255,6 +269,10 @@ private struct PreviewWorkspace: View {
     @State private var overrideTarget: UUID?
     @State private var overrideDraft = TransferPreferences()
     @FocusState private var inputFocused: Bool
+    #if DEBUG
+    @State private var smokeDownloadResult: DownloadCompleted?
+    @State private var smokeFolderControlMounted = false
+    #endif
 
     private struct TransferIntent: Sendable {
         let source: UUID
@@ -474,9 +492,7 @@ private struct PreviewWorkspace: View {
                             set: {
                                 guard key == filterKey, requestID == preview.completedRequestID,
                                       displayedPage == previewPage else { return }
-                                preview.selectVisible($0, visible: pageIDs)
-                                forceCandidate = nil
-                                clearBatchReview()
+                                selectDownloadRows($0, onPage: pageIDs)
                             }
                         )) {
                             TableColumn("Title", value: \.item.title)
@@ -634,42 +650,21 @@ private struct PreviewWorkspace: View {
                         .disabled(preview.selected.isEmpty || transferring || batchReviewTask != nil || !preferences.subtitlesAreValid ||
                                   (selectionNeedsMediaTools && (preview.selected.count == 1 || batchReview != nil)) ||
                                   !canActOnVisibleSelection(preview.selected))
+                        #if DEBUG
+                        .onAppear {
+                            if NativeWindowSmoke.workspaceDownloadEnabled { smokeFolderControlMounted = true }
+                        }
+                        #endif
                 }
             }
             .padding(16)
         }
         .frame(minWidth: 540, minHeight: 440)
-        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
-            guard review != nil, !transferring, preferences.subtitlesAreValid, !selectionNeedsMediaTools else { return }
-            switch result {
-            case .success(let parent):
-                let selected = preview.selected
-                guard let id = selected.first,
-                      canActOnVisibleSelection(selected),
-                      let item = preview.item(withID: id) else { return }
-                if selected.count > 1 {
-                    guard let batchReview, batchReview.review.readyCount > 0,
-                          Set(batchReview.sources) == selected else { return }
-                    let overrides = preferencesBySource.filter { selected.contains($0.key) }
-                    proposed = TransferIntent(source: id, name: "\(selected.count) selected items", parent: parent, batch: batchReview,
-                                              preferences: preferences, overrides: overrides,
-                                              hiddenSelectionCount: visiblePreview.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0)
-                } else {
-                    proposed = TransferIntent(source: id, name: item.title, parent: parent, preferences: preferencesBySource[id] ?? preferences)
-                }
-                confirming = true
-            case .failure: status = "The download folder couldn’t be opened."
-            }
-        }
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { receiveDownloadFolder($0) }
         .confirmationDialog("Start reviewed downloads?", isPresented: $confirming, titleVisibility: .visible,
                             presenting: proposed) { intent in
             Button(intent.force ? "Force Re-download" : (intent.batch == nil ? "Download One Item" : "Download Eligible Items")) {
-                let hiddenNow = visiblePreview.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0
-                guard let review, preview.selected == intent.selection,
-                      canActOnVisibleSelection(intent.selection), hiddenNow == intent.hiddenSelectionCount else { return }
-                transferring = true
-                runningBatch = intent.batch != nil
-                review.yield(intent)
+                confirmDownload(intent)
             }
             Button("Cancel", role: .cancel) { proposed = nil }
         } message: { intent in
@@ -684,9 +679,9 @@ private struct PreviewWorkspace: View {
         .onAppear {
             inputFocused = isVisible
             #if DEBUG
-            if NativeWindowSmoke.fixtureDirectory() != nil, let fixture = try? NativeWindowSmoke.makeDownloadReview() {
-                preview = fixture
-                status = "Synthetic review results. Downloads are disabled for this check."
+            if NativeWindowSmoke.fixtureDirectory() != nil {
+                if !NativeWindowSmoke.workspaceDownloadEnabled { showSmokeReview() }
+                return
             }
             #endif
             if !loadedPreferences {
@@ -694,7 +689,13 @@ private struct PreviewWorkspace: View {
                 loadedPreferences = true
             }
         }
+        #if DEBUG
+        .task { await runDownloadWorkspaceSmoke() }
+        #endif
         .onChange(of: preferences) { value in
+            #if DEBUG
+            if NativeWindowSmoke.fixtureDirectory() != nil { return }
+            #endif
             guard loadedPreferences, journal != nil, let data = value.savedData(), data != savedPreferences else { return }
             savedPreferences = data
         }
@@ -750,6 +751,93 @@ private struct PreviewWorkspace: View {
         }
         .onDisappear { work?.cancel(); runtimeCheck?.cancel(); clearBatchReview() }
     }
+
+    private func selectDownloadRows(_ selected: Set<UUID>, onPage page: Set<UUID>) {
+        preview.selectVisible(selected, visible: page)
+        forceCandidate = nil
+        clearBatchReview()
+    }
+
+    private func receiveDownloadFolder(_ result: Result<URL, Error>) {
+        guard review != nil, !transferring, preferences.subtitlesAreValid, !selectionNeedsMediaTools else { return }
+        switch result {
+        case .success(let parent):
+            let selected = preview.selected
+            guard let id = selected.first, canActOnVisibleSelection(selected),
+                  let item = preview.item(withID: id) else { return }
+            if selected.count > 1 {
+                guard let batchReview, batchReview.review.readyCount > 0,
+                      Set(batchReview.sources) == selected else { return }
+                proposed = TransferIntent(source: id, name: "\(selected.count) selected items", parent: parent,
+                    batch: batchReview, preferences: preferences,
+                    overrides: preferencesBySource.filter { selected.contains($0.key) },
+                    hiddenSelectionCount: visiblePreview.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0)
+            } else {
+                proposed = TransferIntent(source: id, name: item.title, parent: parent,
+                                          preferences: preferencesBySource[id] ?? preferences)
+            }
+            confirming = true
+        case .failure: status = "The download folder couldn’t be opened."
+        }
+    }
+
+    private func confirmDownload(_ intent: TransferIntent) {
+        let hiddenNow = visiblePreview.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0
+        guard let review, preview.selected == intent.selection,
+              canActOnVisibleSelection(intent.selection), hiddenNow == intent.hiddenSelectionCount else { return }
+        transferring = true
+        runningBatch = intent.batch != nil
+        review.yield(intent)
+    }
+
+    #if DEBUG
+    private func showSmokeReview() {
+        if let fixture = try? NativeWindowSmoke.makeDownloadReview() {
+            preview = fixture
+            status = "Synthetic review results."
+        }
+    }
+
+    @MainActor
+    private func runDownloadWorkspaceSmoke() async {
+        guard NativeWindowSmoke.workspaceDownloadEnabled,
+              let request = await NativeWindowSmoke.nextWorkspaceDownload() else { return }
+        // The hosted fixture supplies the picker result; the workspace still
+        // runs Analysis and its normal selection, confirmation and transfer code.
+        input = request.input
+        updateInputs(request.input)
+        analyse()
+        for _ in 0..<200 {
+            if (smokeFolderControlMounted && review != nil) || work == nil || Task.isCancelled { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard !Task.isCancelled, smokeFolderControlMounted, review != nil, preview.tableRows.count == 1,
+              let id = preview.tableRows.first?.id else {
+            work?.cancel()
+            NativeWindowSmoke.finishWorkspaceDownload(nil)
+            return
+        }
+        selectDownloadRows([id], onPage: [id])
+        receiveDownloadFolder(.success(request.parent))
+        guard confirming, let intent = proposed, intent.source == id, !transferring else {
+            NativeWindowSmoke.finishWorkspaceDownload(nil)
+            return
+        }
+        confirming = false
+        confirmDownload(intent)
+        for _ in 0..<300 {
+            if work == nil || Task.isCancelled { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard !Task.isCancelled, work == nil else {
+            work?.cancel()
+            NativeWindowSmoke.finishWorkspaceDownload(nil)
+            return
+        }
+        showSmokeReview()
+        NativeWindowSmoke.finishWorkspaceDownload(smokeDownloadResult)
+    }
+    #endif
 
     private func updateInputs(_ value: String) {
         canSplitFailedGroup = false
@@ -905,6 +993,9 @@ private struct PreviewWorkspace: View {
                                 )
                                 status = result.warnings.isEmpty ? "Download complete. See History." :
                                     "Download complete with warnings. See History."
+                                #if DEBUG
+                                if NativeWindowSmoke.workspaceDownloadEnabled { smokeDownloadResult = result }
+                                #endif
                                 break
                             } catch let held as ReviewedTransfer.Held {
                                 switch held.reason {

@@ -1,5 +1,26 @@
 # Durable development handover
 
+## Active native branch — 24 December 2026
+
+- Product target: native SwiftUI MediaGrabber. Keep the validated Python
+  application as the fallback. The older handover below is historical.
+- Published development HEAD: `424d7ef71a74c934893885434fcb1bde90437478`
+  on `codex/native-mediagrabber`. The code and regression test matched the
+  files tested in [Intel macOS run 51362683042](https://github.com/MES30004E/mediagrabber/actions/runs/51362683042).
+  [Full validation run 51617247873](https://github.com/MES30004E/mediagrabber/actions/runs/51617247873)
+  is against that SHA; check actual job results before claiming qualification.
+- Current gaps and acceptance are in [Feature backlog](FEATURE_BACKLOG.md),
+  [Native migration delivery](NATIVE_MIGRATION_DELIVERY.md), and
+  [Release readiness](RELEASE_READINESS.md). First prove the actual Download
+  workspace can complete an isolated transfer through its selection and
+  confirmation path. The local hosted-smoke changes exercise its handlers
+  with a generated loopback fixture; verify them on hosted macOS. They do
+  not enable transfers for a normal Finder launch.
+- Preserve unrelated untracked native screen review and October plan drafts.
+  No local Apple build tools, real accounts, install, main merge, or release.
+
+## Historical fallback handover — 7 December 2026
+
 Updated 2026-12-07. Active programme: Full Product Completion Mission; scope and
 approval limits in PRODUCT_SPEC/FEATURE_BACKLOG/RELEASE_READINESS.
 
