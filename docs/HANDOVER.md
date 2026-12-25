@@ -141,6 +141,12 @@
   management and Disconnect are not qualified by this check.
   Local: 99 focused tests and nine protocol fixtures passed; full suite:
   1,375 passed and the same 21 local permission failures, no skips.
+- Native Disconnect uses the shared storage path after explicit confirmation.
+  Synthetic storage tests cover success, denial and a busy writer; no real
+  Keychain session or Chrome registration was removed. Hosted UI and real
+  Keychain acceptance remain outstanding. Local: 74 focused tests and nine
+  protocol fixtures passed. Full suite: 1,377 passed and the same 21 local
+  permission failures, no skips.
 - Preserve unrelated untracked native screen review and October plan drafts.
   No local Apple build tools, real accounts, install, main merge, or release.
 

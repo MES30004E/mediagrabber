@@ -19,6 +19,30 @@ class MemoryStore:
     def delete(self): self.data = None
 
 
+@pytest.mark.parametrize("deny_delete", [False, True])
+def test_native_disconnect_clears_saved_session_and_capture_only_after_storage_success(tmp_path, deny_delete):
+    from morgan_media_downloader.youtube_companion.bridge import CompanionController
+    from morgan_media_downloader.youtube_companion.capture_commands import capture_command
+
+    class Storage(MemoryStore):
+        def delete(self):
+            if deny_delete:
+                raise ValueError("synthetic storage denial")
+            super().delete()
+
+    store = Storage()
+    store.save({"cookies": [sample()]})
+    controller = CompanionController(tmp_path, store)
+    operation = controller.begin()
+    with controller._lock():
+        assert capture_command(controller, "disconnect") == ("busy", None)
+    assert capture_command(controller, "disconnect", operation) == ("failed", None)
+    assert store.data is not None
+    assert capture_command(controller, "disconnect") == (("failed" if deny_delete else "disconnected"), None)
+    assert (store.data is not None) == deny_delete
+    assert capture_command(controller, "status", operation) == (("waiting" if deny_delete else "expired"), None)
+
+
 def test_native_capture_commands_leave_active_capture_untouched_and_return_only_status(tmp_path):
     from uuid import UUID
     from morgan_media_downloader.youtube_companion.bridge import CompanionController, ORIGIN

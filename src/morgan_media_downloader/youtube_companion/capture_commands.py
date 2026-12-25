@@ -12,6 +12,9 @@ def capture_command(controller, action, operation=None):
     try:
         if action == "begin" and operation is None:
             return "started", controller.begin(replace=False)
+        if action == "disconnect" and operation is None:
+            controller.disconnect()
+            return "disconnected", None
         if action not in ("status", "cancel") or not isinstance(operation, str) or str(UUID(operation)) != operation:
             return "failed", None
         result = controller.poll_status(operation, cancel=action == "cancel")

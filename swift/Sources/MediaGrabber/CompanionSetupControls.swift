@@ -8,6 +8,7 @@ struct CompanionSetupControls: View {
     @State private var registering = false
     @State private var status: String?
     @State private var confirmingCapture = false
+    @State private var confirmingDisconnect = false
     @State private var captureBusy = false
     @State private var captureID: UUID?
 
@@ -50,6 +51,14 @@ struct CompanionSetupControls: View {
                         Text("You have five minutes to approve capture in the Companion extension in Chrome Incognito. An approved session is saved in Keychain.")
                     }
             }
+            Button("Disconnect Saved Session…") { confirmingDisconnect = true }
+                .disabled(captureBusy || registering)
+                .confirmationDialog("Disconnect the saved YouTube session?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
+                    Button("Disconnect Session", role: .destructive) { disconnect() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This removes the saved session used by both MediaGrabber versions and ends any pending capture. It does not sign you out in Chrome or remove the extension.")
+                }
             if let status { Text(status).foregroundColor(.secondary) }
         }
         .confirmationDialog("Register the Companion helper for this account?", isPresented: $confirming, titleVisibility: .visible) {
@@ -97,6 +106,24 @@ struct CompanionSetupControls: View {
             let result = await captureCommand("cancel", id: id)
             guard captureID == id else { return }
             applyCaptureResult(result?.status, cancelling: true)
+        }
+    }
+
+    private func disconnect() {
+        guard !captureBusy, !registering else { return }
+        captureBusy = true
+        Task { @MainActor in
+            defer { captureBusy = false }
+            let result = await captureCommand("disconnect")
+            switch result?.status {
+            case "disconnected":
+                captureID = nil
+                status = "Saved session removed. Chrome and its extension were not changed."
+            case "busy":
+                status = "Companion is busy. Finish any pending Keychain prompt and try again."
+            default:
+                status = "Couldn’t confirm that the saved session was removed. Check Keychain access and try again."
+            }
         }
     }
 

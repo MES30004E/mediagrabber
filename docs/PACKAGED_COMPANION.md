@@ -64,9 +64,11 @@ manually approve Incognito. Registration does not start a capture or verify
 a session. Choose Start YouTube Capture to authorize one capture, then open
 YouTube in Chrome Incognito and consent in the extension. The native app
 can cancel its own pending capture and distinguishes a saved session from
-verified account access. Native disconnect and session management remain
-open. After moving the app, register the helper again so Chrome points to
-the new location.
+verified account access. Disconnect Saved Session asks for confirmation
+before removing the shared Keychain session and clearing pending capture
+state. It does not sign out Chrome or unregister the extension. A storage
+failure is not reported as a successful disconnect. After moving the app,
+register the helper again so Chrome points to the new location.
 See [Chrome's native messaging documentation](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
 for the browser's registration and origin rules.
 
