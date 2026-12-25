@@ -66,7 +66,11 @@ jobs:
 
   swift-tests:
     runs-on: macos-15
-    timeout-minutes: 20
+    # Native qualification reuses this runner for the signed app, so a second
+    # arm64 allocation cannot prevent its end-to-end check from executing.
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -137,11 +141,55 @@ jobs:
           codesign --verify --deep --strict "$bundle"
           python ../scripts/check_native_window.py "$bundle/Contents/MacOS/MediaGrabber"
 
+      - name: Prepare verified dependencies for signed native packaging
+        if: github.ref == 'refs/heads/codex/native-mediagrabber'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m PyInstaller --version
+          test "$(uname -m)" = arm64
+          provider_stage="$RUNNER_TEMP/mediagrabber-native-provider"
+          media_stage="$RUNNER_TEMP/mediagrabber-native-media"
+          brew install pkgconf cairo pango nasm aom lame opus libvpx x264 x265
+          python scripts/prepare_provider_bundle.py "$provider_stage"
+          python scripts/prepare_media_bundle.py "$media_stage"
+          echo "MORGAN_PROVIDER_STAGE=$provider_stage" >> "$GITHUB_ENV"
+          echo "MORGAN_MEDIA_STAGE=$media_stage" >> "$GITHUB_ENV"
+      - name: Verify signed native preview with packaged media tools
+        if: github.ref == 'refs/heads/codex/native-mediagrabber'
+        shell: bash
+        run: |
+          set -euo pipefail
+          executable="$(swift build --package-path swift --show-bin-path)/MediaGrabber"
+          provider="$GITHUB_WORKSPACE/bgutil-ytdlp-pot-provider"
+          bundle="$(python scripts/stage_native_preview.py "$executable" resources/AppIcon.icns "$RUNNER_TEMP" --media-stage "$MORGAN_MEDIA_STAGE" --media-in-worker --source-revision "$GITHUB_SHA" --provider-license "$provider/LICENSE")"
+          install -m 644 "$MORGAN_PROVIDER_STAGE/licenses/NODE_LICENSE" "$bundle/Contents/Resources/licenses/NODE_LICENSE"
+          worker_stage=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-worker.XXXXXX")
+          python -m PyInstaller --noconfirm --clean --onefile --console --name MediaGrabberWorker \
+            --paths src --collect-all yt_dlp --distpath "$worker_stage/dist" \
+            --add-data "$provider/plugin/yt_dlp_plugins:provider_plugin/yt_dlp_plugins" \
+            --add-binary "$MORGAN_MEDIA_STAGE/bin/ffmpeg:bin" \
+            --add-binary "$MORGAN_MEDIA_STAGE/bin/ffprobe:bin" \
+            --add-binary "$MORGAN_PROVIDER_STAGE/bin/node:bin" \
+            --workpath "$worker_stage/work" --specpath "$worker_stage" backend_worker_launcher.py
+          install -m 755 "$worker_stage/dist/MediaGrabberWorker" "$bundle/Contents/MacOS/MediaGrabberWorker"
+          codesign --verify --strict "$bundle/Contents/MacOS/MediaGrabberWorker"
+          codesign --force --sign - "$bundle"
+          codesign --verify --deep --strict "$bundle"
+          relocated=$(mktemp -d "$RUNNER_TEMP/Relocated Native Preview.XXXXXX")
+          bundle="$(python scripts/roundtrip_native_preview.py "$bundle" "$relocated")"
+          cmp "$provider/LICENSE" "$bundle/Contents/Resources/licenses/bgutil-ytdlp-pot-provider/LICENSE"
+          cmp "$MORGAN_PROVIDER_STAGE/licenses/NODE_LICENSE" "$bundle/Contents/Resources/licenses/NODE_LICENSE"
+          codesign --verify --deep --strict "$bundle"
+          env -i PATH=/usr/bin:/bin HOME="$relocated" TMPDIR="$RUNNER_TEMP" MEDIAGRABBER_BUNDLE_PROBE=1 \
+            "$bundle/Contents/MacOS/MediaGrabberWorker" --check-bundled-javascript
+          export MEDIAGRABBER_SMOKE_OUTPUT MEDIAGRABBER_SMOKE_STATE
+          MEDIAGRABBER_SMOKE_OUTPUT=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-window.XXXXXX")
+          MEDIAGRABBER_SMOKE_STATE=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-state.XXXXXX")
+          python scripts/check_native_window.py "$bundle/Contents/MacOS/MediaGrabber" --media-tools --require-download-workspace
+
   packaged-companion:
-    name: Packaged runtime integration (not release qualification)
-    # This disposable build has its own checkout and dependency setup. Queue
-    # it independently so source-runner capacity cannot prevent package
-    # evidence. All three jobs still count toward the workflow result.
+    name: Packaged fallback runtime integration (not release qualification)
     runs-on: macos-15
     timeout-minutes: 60
     env:
@@ -174,39 +222,6 @@ jobs:
         run: |
           brew install pkgconf nasm aom lame opus libvpx x264 x265
           python scripts/prepare_media_bundle.py "$MORGAN_MEDIA_STAGE"
-      - name: Verify signed native preview with packaged media tools
-        if: github.ref == 'refs/heads/codex/native-mediagrabber'
-        shell: bash
-        run: |
-          set -euo pipefail
-          swift build --package-path swift
-          executable="$(swift build --package-path swift --show-bin-path)/MediaGrabber"
-          provider="$GITHUB_WORKSPACE/bgutil-ytdlp-pot-provider"
-          bundle="$(python scripts/stage_native_preview.py "$executable" resources/AppIcon.icns "$RUNNER_TEMP" --media-stage "$MORGAN_MEDIA_STAGE" --media-in-worker --source-revision "$GITHUB_SHA" --provider-license "$provider/LICENSE")"
-          install -m 644 "$MORGAN_PROVIDER_STAGE/licenses/NODE_LICENSE" "$bundle/Contents/Resources/licenses/NODE_LICENSE"
-          worker_stage=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-worker.XXXXXX")
-          python -m PyInstaller --noconfirm --clean --onefile --console --name MediaGrabberWorker \
-            --paths src --collect-all yt_dlp --distpath "$worker_stage/dist" \
-            --add-data "$provider/plugin/yt_dlp_plugins:provider_plugin/yt_dlp_plugins" \
-            --add-binary "$MORGAN_MEDIA_STAGE/bin/ffmpeg:bin" \
-            --add-binary "$MORGAN_MEDIA_STAGE/bin/ffprobe:bin" \
-            --add-binary "$MORGAN_PROVIDER_STAGE/bin/node:bin" \
-            --workpath "$worker_stage/work" --specpath "$worker_stage" backend_worker_launcher.py
-          install -m 755 "$worker_stage/dist/MediaGrabberWorker" "$bundle/Contents/MacOS/MediaGrabberWorker"
-          codesign --verify --strict "$bundle/Contents/MacOS/MediaGrabberWorker"
-          codesign --force --sign - "$bundle"
-          codesign --verify --deep --strict "$bundle"
-          relocated=$(mktemp -d "$RUNNER_TEMP/Relocated Native Preview.XXXXXX")
-          bundle="$(python scripts/roundtrip_native_preview.py "$bundle" "$relocated")"
-          cmp "$provider/LICENSE" "$bundle/Contents/Resources/licenses/bgutil-ytdlp-pot-provider/LICENSE"
-          cmp "$MORGAN_PROVIDER_STAGE/licenses/NODE_LICENSE" "$bundle/Contents/Resources/licenses/NODE_LICENSE"
-          codesign --verify --deep --strict "$bundle"
-          env -i PATH=/usr/bin:/bin HOME="$relocated" TMPDIR="$RUNNER_TEMP" MEDIAGRABBER_BUNDLE_PROBE=1 \
-            "$bundle/Contents/MacOS/MediaGrabberWorker" --check-bundled-javascript
-          export MEDIAGRABBER_SMOKE_OUTPUT MEDIAGRABBER_SMOKE_STATE
-          MEDIAGRABBER_SMOKE_OUTPUT=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-window.XXXXXX")
-          MEDIAGRABBER_SMOKE_STATE=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-state.XXXXXX")
-          python scripts/check_native_window.py "$bundle/Contents/MacOS/MediaGrabber" --media-tools --require-download-workspace
       - name: Build GUI bundle with separate console native host
         # This runs only on the hosted runner, never through the local build
         # script that would replace the user's existing dist installation.

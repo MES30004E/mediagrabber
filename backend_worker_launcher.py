@@ -15,17 +15,31 @@ from morgan_media_downloader.paths import bundle_root, find_binary
 
 def report_bundled_javascript() -> int:
     """Exercise the frozen worker's embedded player runtime without network I/O."""
-    node = bundle_root() / "bin" / "node"
+    root = bundle_root()
+    node = root / "bin" / "node"
+    frozen = getattr(sys, "frozen", False)
     available = False
-    if getattr(sys, "frozen", False) and node.is_file() and not node.is_symlink() and os.access(node, os.X_OK):
+    if frozen and node.is_file() and not node.is_symlink() and os.access(node, os.X_OK):
         try:
             version = subprocess.run([str(node), "--version"], capture_output=True, text=True, timeout=5,
                                      check=True, env={"PATH": "/usr/bin:/bin"}).stdout.strip()
             available = version == "v24.22.0"
         except (OSError, subprocess.SubprocessError, UnicodeError):
             pass
-    print(json.dumps({"node": available}))
-    return 0 if available else 1
+    assets = False
+    if frozen:
+        try:
+            from yt_dlp_ejs.yt import solver
+
+            # Use the same package resource readers as yt-dlp. A host Python
+            # installation must not satisfy a missing frozen dependency.
+            solver_path = root / "yt_dlp_ejs/yt/solver"
+            assets = (Path(solver.__file__).parent == solver_path
+                      and bool(solver.core().strip()) and bool(solver.lib().strip()))
+        except (ImportError, OSError, UnicodeError):
+            pass
+    print(json.dumps({"node": available, "solver_assets": assets}))
+    return 0 if available and assets else 1
 
 
 def report_media_tools() -> int:

@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -16,9 +17,16 @@ from test_backend_protocol import command
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("bundled", [False, True])
-def test_bundled_javascript_probe_does_not_accept_a_path_runtime(tmp_path, monkeypatch, capsys, bundled):
-    import backend_worker_launcher as launcher
+@pytest.mark.parametrize(("bundled", "missing", "expected"), [
+    (False, None, {"node": False, "solver_assets": True}),
+    (True, "core.min.js", {"node": True, "solver_assets": False}),
+    (True, "lib.min.js", {"node": True, "solver_assets": False}),
+    (True, None, {"node": True, "solver_assets": True}),
+])
+def test_bundled_javascript_probe_requires_embedded_node_and_both_solver_assets(
+    tmp_path, bundled, missing, expected,
+):
+    import yt_dlp_ejs
 
     fake_bin = tmp_path / "outside"
     fake_bin.mkdir()
@@ -27,15 +35,24 @@ def test_bundled_javascript_probe_does_not_accept_a_path_runtime(tmp_path, monke
     node.chmod(0o700)
     extraction = tmp_path / "extracted"
     (extraction / "bin").mkdir(parents=True)
+    omitted = ("__pycache__", missing) if missing else ("__pycache__",)
+    shutil.copytree(Path(yt_dlp_ejs.__file__).parent, extraction / "yt_dlp_ejs",
+                    ignore=shutil.ignore_patterns(*omitted))
     if bundled:
         embedded = extraction / "bin/node"
         embedded.write_bytes(node.read_bytes())
         embedded.chmod(0o700)
-    monkeypatch.setattr(launcher.sys, "frozen", True, raising=False)
-    monkeypatch.setattr(launcher.sys, "_MEIPASS", str(extraction), raising=False)
-    monkeypatch.setenv("PATH", str(fake_bin))
-    assert launcher.report_bundled_javascript() == (0 if bundled else 1)
-    assert json.loads(capsys.readouterr().out) == {"node": bundled}
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", """
+import sys
+sys.path[:0] = sys.argv[1:]
+import backend_worker_launcher
+sys.frozen = True
+sys._MEIPASS = sys.argv[1]
+raise SystemExit(backend_worker_launcher.report_bundled_javascript())
+""", str(extraction), str(ROOT), str(ROOT / "src")], env={**os.environ, "PATH": str(fake_bin)},
+        capture_output=True, text=True, timeout=15)
+    assert result.returncode == (0 if all(expected.values()) else 1), result.stderr
+    assert json.loads(result.stdout) == expected
 
 
 def test_packaging_probe_uses_worker_resolver_and_reports_no_paths(tmp_path, monkeypatch, capsys):
