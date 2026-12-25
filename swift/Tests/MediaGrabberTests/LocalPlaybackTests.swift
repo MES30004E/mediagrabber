@@ -3,6 +3,24 @@ import XCTest
 @testable import MediaGrabber
 
 final class LocalPlaybackTests: XCTestCase {
+    func testLibraryAvailabilityRechecksReferencesAndDoesNotClaimPlayableMedia() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let clip = directory.appendingPathComponent("clip.mp4")
+        let initial = try await LocalPlayback.referenceAvailability(at: clip)
+        XCTAssertEqual(initial, .unavailable)
+        try Data([0]).write(to: clip)
+        let restored = try await LocalPlayback.referenceAvailability(at: clip)
+        XCTAssertEqual(restored, .readable)
+        try FileManager.default.removeItem(at: clip)
+        let missing = try await LocalPlayback.referenceAvailability(at: clip)
+        XCTAssertEqual(missing, .unavailable)
+        let remote = try XCTUnwrap(URL(string: "https://example.test/clip.mp4"))
+        let rejected = try await LocalPlayback.referenceAvailability(at: remote)
+        XCTAssertEqual(rejected, .unverified)
+    }
+
     func testDriveNotificationsMatchTheRecordedMountOrTheExactPathBoundary() {
         let file = URL(fileURLWithPath: "/Volumes/Media/clip.mp4")
         let mount = URL(fileURLWithPath: "/Volumes/Media")

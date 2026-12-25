@@ -7,6 +7,9 @@
 - Published development HEAD: `fb39a3eccf4d2408c1e9ec807aa05f9b212a096c`
   on `codex/native-mediagrabber`. Registration, capture and Disconnect are
   in [hosted run 51816605553](https://github.com/MES30004E/mediagrabber/actions/runs/51816605553).
+  Linux passed 1,398 Python and 10 Companion tests. The Swift build, XCTest
+  step and source-preview smoke passed; the media-enabled signed package and
+  fallback packaging were still running when checked.
 - Last all-jobs development checkpoint: `9e2bebbd48482ccf6bf528b11edd2d96abf31a9f`.
   Check
   [run 51813275715](https://github.com/MES30004E/mediagrabber/actions/runs/51813275715)
@@ -163,6 +166,13 @@
   browser registration and Keychain identifiers were not renamed.
   Local: 102 focused tests and nine protocol fixtures passed; full suite:
   1,378 passed and the same 21 local permission failures, no skips.
+- Native Library now checks the selected local reference off the main actor
+  before asking Quick Look for a thumbnail. Availability is separate from
+  verified playback; a changed selection, catalog revision, or mount event
+  invalidates the result. A new XCTest exercises missing, restored and
+  nonlocal files. This Swift follow-up awaits hosted testing. Local packaging
+  and capture checks: 54 passed; nine protocol fixtures matched. Full Python
+  suite: 1,378 passed and the same 21 local permission failures, no skips.
 - Preserve unrelated untracked native screen review and October plan drafts.
   No local Apple build tools, real accounts, install, main merge, or release.
 

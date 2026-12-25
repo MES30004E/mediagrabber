@@ -7,6 +7,29 @@ import UniformTypeIdentifiers
 
 enum LocalPlayback {
     enum Failure: Error, Equatable { case notLocal, unavailable, unsupported }
+    enum ReferenceAvailability: Equatable, Sendable { case readable, unavailable, unverified }
+
+    static func referenceAvailability(at url: URL) async throws -> ReferenceAvailability {
+        let check = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
+            let scoped = url.isFileURL && url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let result: ReferenceAvailability
+            do {
+                try checkReadableFile(at: url)
+                result = .readable
+            } catch {
+                result = isUnavailable(error) ? .unavailable : .unverified
+            }
+            try Task.checkCancellation()
+            return result
+        }
+        return try await withTaskCancellationHandler {
+            try await check.value
+        } onCancel: {
+            check.cancel()
+        }
+    }
 
     static func isUnavailable(_ error: Error) -> Bool {
         if (error as? Failure) == .unavailable { return true }
@@ -127,6 +150,8 @@ struct LocalPlaybackWorkspace: View {
     @State private var replacement: Replacement?
     @State private var removingReference = false
     @State private var removalTarget: URL?
+    @State private var referenceRefresh = UUID()
+    @State private var referenceCheck: (ReferenceRequest, LocalPlayback.ReferenceAvailability)?
 
     private struct Replacement {
         let previous: URL
@@ -140,6 +165,12 @@ struct LocalPlaybackWorkspace: View {
         let order: LocalMediaCatalog.Order
     }
 
+    private struct ReferenceRequest: Hashable {
+        let url: URL
+        let catalogRevision: UUID
+        let refresh: UUID
+    }
+
     var body: some View {
         let catalog = library.catalog
         let request = SearchRequest(revision: catalog.revision, query: query, filter: filter, order: order)
@@ -147,6 +178,9 @@ struct LocalPlaybackWorkspace: View {
         let markedEntry = marked.flatMap { id in
             currentSearch?.page(containing: id) == page ? currentSearch?.byID[id] : nil
         }
+        let reference = !hasPlayerItem ? markedEntry.map {
+            ReferenceRequest(url: $0.url, catalogRevision: catalog.revision, refresh: referenceRefresh)
+        } : nil
         VStack(alignment: .leading, spacing: 12) {
             Text("Library").font(.title2.bold())
             HStack {
@@ -226,10 +260,18 @@ struct LocalPlaybackWorkspace: View {
                     ProgressView("Updating Library…")
                         .frame(minHeight: 110)
                 }
-                if !hasPlayerItem, let entry = markedEntry {
+                if let entry = markedEntry, let reference {
+                    let availability = referenceCheck.flatMap { $0.0 == reference ? $0.1 : nil }
                     HStack(spacing: 12) {
-                        LibraryThumbnail(url: entry.url).id(entry.id)
-                        Text(entry.title).lineLimit(2)
+                        if availability == .readable { LibraryThumbnail(url: entry.url).id(reference) }
+                        VStack(alignment: .leading) {
+                            Text(entry.title).lineLimit(2)
+                            Text(referenceStatus(availability)).font(.callout).foregroundColor(.secondary)
+                                .accessibilityIdentifier("library-file-availability")
+                        }
+                        if availability == .unavailable || availability == .unverified {
+                            Button("Check File Again") { referenceRefresh = UUID() }
+                        }
                     }
                 }
             }
@@ -276,6 +318,14 @@ struct LocalPlaybackWorkspace: View {
             } else {
                 Spacer()
             }
+        }
+        .task(id: reference) { @MainActor in
+            guard let reference else { referenceCheck = nil; return }
+            do {
+                let availability = try await LocalPlayback.referenceAvailability(at: reference.url)
+                try Task.checkCancellation()
+                referenceCheck = (reference, availability)
+            } catch { /* A newer selection or navigation owns the display. */ }
         }
         .task(id: request) { @MainActor in
             do {
@@ -330,14 +380,18 @@ struct LocalPlaybackWorkspace: View {
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)
             .receive(on: RunLoop.main)) { note in
-            guard let selection = selected, let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
+            guard let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+            if let marked, LocalPlayback.contains(marked, on: volume) { referenceRefresh = UUID() }
+            guard let selection = selected,
                   LocalPlayback.driveEvent(for: selection, observedVolume: mountedVolume,
                                            eventVolume: volume, mounted: false) == .disconnected else { return }
             showFailure(unavailable: true)
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)
             .receive(on: RunLoop.main)) { note in
-            guard unavailable, let selection = selected, let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
+            guard let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+            if let marked, LocalPlayback.contains(marked, on: volume) { referenceRefresh = UUID() }
+            guard unavailable, let selection = selected,
                   LocalPlayback.driveEvent(for: selection, observedVolume: mountedVolume,
                                            eventVolume: volume, mounted: true) == .reconnected else { return }
             status = "Storage appeared at this location. Choose Check Again to verify the file before playing."
@@ -355,6 +409,15 @@ struct LocalPlaybackWorkspace: View {
         .onDisappear {
             importWork?.cancel()
             clear()
+        }
+    }
+
+    private func referenceStatus(_ availability: LocalPlayback.ReferenceAvailability?) -> String {
+        switch availability {
+        case nil: return "Checking file…"
+        case .readable: return "File is readable. Playback has not been checked."
+        case .unavailable: return "File unavailable. Reconnect its drive or open the entry to locate the file."
+        case .unverified: return "Couldn’t verify access to this file."
         }
     }
 
