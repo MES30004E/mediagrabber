@@ -40,6 +40,17 @@ existing feature rows and evidence remain authoritative for the Python fallback.
 
 Hosted qualification checkpoints (development only):
 
+- [Run 51813275715](https://github.com/MES30004E/mediagrabber/actions/runs/51813275715)
+  passed every job at `9e2bebbd48482ccf6bf528b11edd2d96abf31a9f`.
+  Linux passed 1,388 Python and 10 Companion tests; Apple Silicon passed
+  146 Swift and 141 backend Python tests. In the relocated signed app, the
+  mounted Download workspace completed the generated loopback transfer;
+  the output was playable, imported to Library, and represented in mounted
+  History. The follow-up 200-of-240 Download page and all 24 captures passed
+  the automated gate. The frozen worker ran bundled Node and read both solver
+  assets. The packed Companion helper passed five framing cases, and the
+  fallback passed its independent package job. This does not qualify live
+  Chrome capture, the later registration UI, human visual review or release.
 - [Run 50526207387](https://github.com/MES30004E/mediagrabber/actions/runs/50526207387)
   passed every job on `456c2e9bb9757be2e725230c0f728b9387e74b0d`:
   Python and Swift validation, both signed native preview variants, and the

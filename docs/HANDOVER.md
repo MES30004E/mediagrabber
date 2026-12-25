@@ -7,8 +7,15 @@
 - Published development HEAD: `9e2bebbd48482ccf6bf528b11edd2d96abf31a9f`
   on `codex/native-mediagrabber`. Check
   [run 51813275715](https://github.com/MES30004E/mediagrabber/actions/runs/51813275715)
-  for the Download page and Companion package follow-ups. Linux passed
-  1,388 Python tests and 10 Companion tests; macOS was still running.
+  for the Download page and Companion package follow-ups. All three jobs
+  passed: Linux 1,388 Python tests and 10 Companion tests; Apple Silicon
+  146 Swift tests and 141 backend Python tests; frozen fallback packaging.
+  The signed native preview passed Node/solver and Companion framing checks,
+  completed the mounted loopback transfer, verified playback and Library
+  import, showed the completed History row and populated 200-of-240 Download
+  page, and passed automated verification of its 24 own-window captures.
+  This is a development checkpoint, not live authentication, human visual
+  approval, notarization or release qualification.
 - Previous `9d3566fb12fbebeb8003545d2d93faee0ae34b68`:
   [run 51768317010](https://github.com/MES30004E/mediagrabber/actions/runs/51768317010)
   for the Swift and signed native package results on the same runner.
@@ -25,7 +32,7 @@
   gate rejects missing, duplicate or wrong counts and still requires the
   completed History row. A 132-test focused package/worker suite passed;
   full local suite: 1,367 passed and the same 21 permission failures,
-  with no skips. The restored window needs exact-commit hosted verification.
+  with no skips. The mounted and restored-window gate passed in run 51813275715.
 - Previous `538478c81643554ecb8797026be137d44cb946ed`:
   [run 51765855649](https://github.com/MES30004E/mediagrabber/actions/runs/51765855649)
   for exact-source and signed-package results before claiming qualification.
