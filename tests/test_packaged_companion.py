@@ -1,13 +1,32 @@
 import json
 from pathlib import Path
 import plistlib
+import shlex
+import shutil
 import subprocess
 import sys
 
 import pytest
 
-from scripts.check_packaged_companion import verify_bundle, verify_protocol
+from scripts.check_packaged_companion import verify_bundle, verify_native_registration, verify_protocol
 from scripts.stage_native_preview import stage
+
+
+def test_native_registration_probe_exercises_shared_registrar_and_registered_wrapper(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    host = tmp_path / "Contents/MacOS/MediaGrabberCompanionHost"
+    host.parent.mkdir(parents=True)
+    extension = tmp_path / "Contents/Resources/companion"
+    extension.mkdir(parents=True)
+    # Only the bootloader is simulated; this program runs the real launcher
+    # for registration and framing from the wrapper in a disposable home.
+    shutil.copytree(root / "companion/chrome", extension / "chrome")
+    boot = ("import runpy,sys; sys.frozen=True; sys.executable=sys.argv.pop(1);"
+            f"sys.path.insert(0,{str(root / 'src')!r});"
+            f"runpy.run_path({str(root / 'native_host_launcher.py')!r}, run_name='__main__')")
+    host.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -B -I -c {shlex.quote(boot)} "$0" "$@"\n')
+    host.chmod(0o700)
+    assert verify_native_registration(host) == 5
 
 
 @pytest.mark.parametrize("changed", ["identity", "extension"])

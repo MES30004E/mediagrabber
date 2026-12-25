@@ -1,5 +1,7 @@
 """User-level installation only; never install/enable Chrome extensions silently."""
 import argparse
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,7 +9,7 @@ import plistlib
 import shlex
 import sys
 
-from .bridge import HOST, ORIGIN
+from .bridge import EXTENSION_ID, HOST, ORIGIN
 from .. import DISPLAY_NAME
 from ..paths import bundle_root
 
@@ -15,6 +17,7 @@ from ..paths import bundle_root
 MARKER = "Morgan Media Downloader development companion v1"
 MANIFEST_DESCRIPTION = f"{DISPLAY_NAME} YouTube Cookie Companion"
 BUNDLE_ID = "com.morgan.media-downloader.dev"
+NATIVE_HELPER = "MediaGrabberCompanionHost"
 
 
 def extension_directory():
@@ -23,13 +26,29 @@ def extension_directory():
 
 def packaged_host():
     if not getattr(sys, "frozen", False): return None
-    host = Path(sys.executable).resolve().with_name("MorganNativeHost")
+    executable = Path(sys.executable)
+    native = executable.name == NATIVE_HELPER
+    if native:
+        host = executable
+        extension = host.parent.parent / "Resources/companion/chrome"
+        _safe_path(extension)
+    else:
+        host = executable.resolve().with_name("MorganNativeHost")
+        extension = extension_directory()
     _safe_path(host)
-    extension = extension_directory()
+    assets = [extension / name for name in ("manifest.json", "core.mjs", "popup.js", "popup.html", "popup.css")]
     if (not host.is_file() or not os.access(host, os.X_OK) or
-            any(not (extension / name).is_file() for name in
-                ("manifest.json", "core.mjs", "popup.js", "popup.html", "popup.css"))):
+            any(not asset.is_file() or (native and asset.is_symlink()) for asset in assets)):
         raise ValueError("setup.bundle_incomplete")
+    if native:
+        manifest = assets[0]
+        if manifest.stat().st_size > 64_000:
+            raise ValueError("setup.bundle_incomplete")
+        key = base64.b64decode(json.loads(manifest.read_bytes())["key"], validate=True)
+        digest = hashlib.sha256(key).hexdigest()[:32]
+        extension_id = "".join(chr(ord("a") + int(digit, 16)) for digit in digest)
+        if extension_id != EXTENSION_ID:
+            raise ValueError("setup.extension_identity")
     return host
 
 
@@ -153,6 +172,17 @@ def remove(*, home=None, launcher=None):
     if launcher: directories += [paths["launcher"] / "Contents/MacOS", paths["launcher"] / "Contents", paths["launcher"]]
     for path in directories:
         if path.exists(): path.rmdir()
+
+
+def register_native_companion():
+    """Called only by the packaged helper after explicit app confirmation."""
+    if not getattr(sys, "frozen", False) or Path(sys.executable).name != NATIVE_HELPER:
+        return 1
+    try:
+        install()
+    except (OSError, ValueError, TypeError, KeyError):
+        return 1
+    return 0
 
 
 def main():

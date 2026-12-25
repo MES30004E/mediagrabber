@@ -4,8 +4,12 @@
 
 - Product target: native SwiftUI MediaGrabber. Keep the validated Python
   application as the fallback. The older handover below is historical.
-- Published development HEAD: `9d3566fb12fbebeb8003545d2d93faee0ae34b68`
+- Published development HEAD: `9e2bebbd48482ccf6bf528b11edd2d96abf31a9f`
   on `codex/native-mediagrabber`. Check
+  [run 51813275715](https://github.com/MES30004E/mediagrabber/actions/runs/51813275715)
+  for the Download page and Companion package follow-ups. Linux passed
+  1,388 Python tests and 10 Companion tests; macOS was still running.
+- Previous `9d3566fb12fbebeb8003545d2d93faee0ae34b68`:
   [run 51768317010](https://github.com/MES30004E/mediagrabber/actions/runs/51768317010)
   for the Swift and signed native package results on the same runner.
   Linux passed 1,363 Python tests and 10 Companion tests; frozen fallback
@@ -119,6 +123,15 @@
   toward native onboarding, not a completed Connect/capture workflow.
   Local: 56 focused tests and nine protocol fixtures passed. Full suite:
   1,363 passed and the same 21 local permission failures, with no skips.
+- The native Authentication panel can explicitly register the bundled
+  Chrome helper and reveal the Companion folder. The registrar validates
+  the extension's existing identity and reuses the fallback ownership
+  checks. The package gate exercises the wrapper in a temporary home.
+  Chrome extension install, capture consent and session management stay
+  separate; no real browser or Keychain was accessed for registration tests.
+  Local verification: 97 focused tests and nine protocol fixtures passed;
+  the full suite reported 1,373 passed and the same 21 local permission
+  failures. The registration UI and frozen wrapper require hosted validation.
 - Preserve unrelated untracked native screen review and October plan drafts.
   No local Apple build tools, real accounts, install, main merge, or release.
 

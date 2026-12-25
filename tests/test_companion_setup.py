@@ -155,3 +155,51 @@ def test_source_to_frozen_registration_migration_removes_only_owned_bootstrap(tm
     assert not (result["host"] / "bootstrap.py").exists()
     assert str(helper) in (result["host"] / "host").read_text()
     assert not result["launcher"].exists()
+
+
+@pytest.mark.parametrize("problem", [None, "missing asset", "wrong extension", "foreign manifest", "source process"])
+def test_native_setup_registers_only_complete_bundle_with_existing_extension_identity(tmp_path, monkeypatch, capsys, problem):
+    import shutil
+    from morgan_media_downloader.youtube_companion import setup
+    from morgan_media_downloader.youtube_companion.bridge import ORIGIN
+
+    root = Path(__file__).resolve().parents[1]
+    app = tmp_path / "Relocated MediaGrabber.app/Contents"
+    helper = app / "MacOS/MediaGrabberCompanionHost"
+    helper.parent.mkdir(parents=True)
+    helper.write_text('#!/bin/sh\nprintf "%s\\n" "$PYINSTALLER_RESET_ENVIRONMENT" "$1"\n')
+    helper.chmod(0o700)
+    extension = app / "Resources/companion/chrome"
+    shutil.copytree(root / "companion/chrome", extension)
+    monkeypatch.setattr(sys, "frozen", problem != "source process", raising=False)
+    monkeypatch.setattr(sys, "executable", str(helper))
+    home = tmp_path / "test home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    paths = setup.locations(home)
+    if problem == "missing asset":
+        (extension / "popup.js").unlink()
+    elif problem == "wrong extension":
+        manifest = extension / "manifest.json"
+        contents = json.loads(manifest.read_bytes())
+        contents["key"] = "YWJj"
+        manifest.write_text(json.dumps(contents))
+    elif problem == "foreign manifest":
+        paths["manifest"].parent.mkdir(parents=True)
+        paths["manifest"].write_text('{"description":"keep this unrelated registration"}')
+    assert setup.register_native_companion() == (1 if problem else 0)
+    assert not capsys.readouterr().out
+    assert not paths["launcher"].exists()
+    if problem:
+        assert not paths["host"].exists()
+        if problem == "foreign manifest":
+            assert paths["manifest"].read_text() == '{"description":"keep this unrelated registration"}'
+        else:
+            assert not paths["manifest"].exists()
+    else:
+        assert not (paths["host"] / "bootstrap.py").exists()
+        manifest = json.loads(paths["manifest"].read_text())
+        assert manifest["allowed_origins"] == [ORIGIN]
+        result = subprocess.run([manifest["path"], ORIGIN], capture_output=True, timeout=5, check=True)
+        assert result.stdout.decode().splitlines() == ["1", ORIGIN]
+        assert result.stderr == b""

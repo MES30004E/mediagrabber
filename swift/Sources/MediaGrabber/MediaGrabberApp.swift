@@ -427,6 +427,7 @@ private struct PreviewWorkspace: View {
                         Text("For this review only. Use HTTPS YouTube links or Watch Later. This uses an existing secure session; it does not set up Companion or sign you in.")
                             .foregroundColor(.secondary)
                     }
+                    if let setup = CompanionSetupControls.bundled() { setup }
                     if connection.usesProxy && authentication.usesAuthentication {
                         Text("Signing in can identify you to the site even when you use a proxy.")
                             .foregroundColor(.secondary)

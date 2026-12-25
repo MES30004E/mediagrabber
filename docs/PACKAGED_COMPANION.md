@@ -46,10 +46,21 @@ helper runs; inspect the actual hosted job before declaring that result.
 The media-enabled native preview stages the same extension assets and a separate
 `MediaGrabberCompanionHost` built from the same Python entry point. The app,
 helper and extension remain together after signed archive extraction. The
-`--native-preview` verifier checks the native bundle identity, the same pinned
-extension ID, and all five framing cases with a temporary home. It does not
-register the host, change Chrome, or access the user's Keychain. Native Connect
-and guided capture remain separate from the packaged helper check.
+`--native-preview` verifies the native bundle and pinned extension identity,
+registers the relocated helper in a temporary home, and runs all five framing
+cases through the resulting wrapper. It does not touch the runner's actual
+browser settings or Keychain.
+
+In the media-enabled native app, open Download → Authentication → Set Up
+YouTube Companion. Register Chrome Helper asks for confirmation and sets up
+only the current user's native-message registration. Show Companion Folder
+reveals the bundled extension; use Chrome's extensions page to load it and
+manually approve Incognito. This does not start a capture or verify a session.
+The native Connect/capture and session-management flows are still separate
+work; the existing fallback can manage a saved session meanwhile. After moving
+the app, register the helper again so Chrome points to the new location.
+See [Chrome's native messaging documentation](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
+for the browser's registration and origin rules.
 
 ## Still not a release
 

@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 
 ORIGIN = "chrome-extension://cplbbpknliffempndiphmhaolpgipdgn/"
+HOST = "com.morgan.media_downloader.youtube"
 
 
 def verify_protocol(command: list[str]) -> int:
@@ -39,6 +40,26 @@ def verify_protocol(command: list[str]) -> int:
             if response.get("status") != expected or (expected == "ready" and response.get("protocol") != 1):
                 raise RuntimeError("Native host protocol result did not match the request")
     return len(cases)
+
+
+def verify_native_registration(helper: Path) -> int:
+    with tempfile.TemporaryDirectory(prefix="mediagrabber-registration-") as temporary:
+        home = Path(temporary).resolve(strict=True)
+        result = subprocess.run([str(helper), "--register-native-companion"], stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=30, cwd=home,
+                                env={"HOME": str(home), "PATH": "/usr/bin:/bin", "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+        if result.returncode or result.stdout or result.stderr:
+            raise RuntimeError("Native Companion did not register cleanly in a disposable home")
+        support = home / "Library/Application Support"
+        manifest = support / f"Google/Chrome/NativeMessagingHosts/{HOST}.json"
+        wrapper = support / "Morgan Media Downloader/companion-host/host"
+        expected = {"name": HOST, "type": "stdio", "allowed_origins": [ORIGIN], "path": str(wrapper)}
+        data = json.loads(manifest.read_bytes())
+        if (any(data.get(key) != value for key, value in expected.items()) or wrapper.is_symlink()
+                or not wrapper.is_file() or not os.access(wrapper, os.X_OK)
+                or {path.name for path in wrapper.parent.iterdir()} != {"host"} or (home / "Desktop").exists()):
+            raise RuntimeError("Unexpected user-level Companion registration")
+        return verify_protocol([str(wrapper)])
 
 
 def verify_bundle(app: Path, *, native_preview: bool = False) -> dict:
@@ -71,7 +92,7 @@ def verify_bundle(app: Path, *, native_preview: bool = False) -> dict:
     extension_id = "".join(chr(ord("a") + int(char, 16)) for char in digest)
     if ORIGIN != f"chrome-extension://{extension_id}/":
         raise RuntimeError("Shipped extension identity does not match the native host")
-    count = verify_protocol([str(helper)])
+    count = verify_native_registration(helper) if native_preview else verify_protocol([str(helper)])
     return {"app_version": info.get("CFBundleShortVersionString"), "extension_version": manifest["version"],
             "native_protocol_cases": count, "scope": "Companion only; not full app/media/release qualification"}
 
