@@ -13,7 +13,7 @@ enum NativeWindowSmoke {
     private static var currentLibraryPreview: URL?
     private static var expectsTracks = false
     private static var libraryPlayerReady = false
-    private static var downloadPageReady = false
+    private static var downloadPage: (visible: Int, total: Int)?
     private static var conversionWorkspaceReady = false
     struct WorkspaceDownload {
         let input: String
@@ -65,7 +65,7 @@ enum NativeWindowSmoke {
     static func recordDownloadPage(visibleCount: Int, totalCount: Int) {
         guard fixtureDirectory() != nil, visibleCount == PreviewRow.pageSize,
               totalCount == downloadFixtureCount else { return }
-        downloadPageReady = true
+        downloadPage = (visibleCount, totalCount)
     }
 
     static func recordConversionWorkspace() {
@@ -208,6 +208,13 @@ enum NativeWindowSmoke {
                     libraryPlayerReady = false
                     if screen == .history { historyAttemptMounted = false }
                     show(screen, screen == .library ? libraryPlayback : nil)
+                    if screen == .download {
+                        for _ in 0..<60 {
+                            if downloadPage != nil { break }
+                            try await Task.sleep(nanoseconds: 50_000_000)
+                        }
+                        guard downloadPage != nil else { throw Failure.downloadPage }
+                    }
                     if screen == .library {
                         for _ in 0..<60 {
                             if libraryPlayerReady { break }
@@ -230,12 +237,13 @@ enum NativeWindowSmoke {
                     }
                 }
             }
-            guard downloadPageReady else { throw Failure.geometry }
+            guard let downloadPage else { throw Failure.downloadPage }
             guard conversionWorkspaceReady == (conversionWorker != nil) else { throw Failure.conversion }
             if expectedHistoryAttempt != nil {
                 print("NATIVE_HISTORY completed loopback transfer reached the mounted table")
             }
             print("NATIVE_CONVERT workspace \(conversionWorkspaceReady ? "available" : "unavailable")")
+            print("NATIVE_DOWNLOAD table page=\(downloadPage.visible) total=\(downloadPage.total)")
             print("NATIVE_DOWNLOAD populated preview rendered a bounded results page")
             print("NATIVE_LIBRARY embedded playback workspace verified")
             fflush(stdout)
@@ -400,7 +408,7 @@ enum NativeWindowSmoke {
 
     private enum Failure: String, Error {
         case window, geometry, appearance, image, worker, library, history, conversion
-        case downloadAnalysis, downloadTransfer, downloadPlayback, downloadHistory
+        case downloadAnalysis, downloadTransfer, downloadPlayback, downloadHistory, downloadPage
     }
 }
 #endif

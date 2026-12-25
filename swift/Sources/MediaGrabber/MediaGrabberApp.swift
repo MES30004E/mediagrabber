@@ -522,7 +522,10 @@ private struct PreviewWorkspace: View {
                         .frame(minHeight: 210, idealHeight: 280, maxHeight: 340)
                         .disabled(transferring)
                         #if DEBUG
-                        .onAppear {
+                        .task(id: requestID) { @MainActor in
+                            // A completed review can replace the rows in an
+                            // already-mounted Table without another onAppear.
+                            guard !Task.isCancelled, preview.completedRequestID == requestID else { return }
                             NativeWindowSmoke.recordDownloadPage(visibleCount: pageRows.count, totalCount: results.count)
                         }
                         #endif

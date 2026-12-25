@@ -13,8 +13,8 @@ from scripts.stage_native_preview import stage
 @pytest.mark.parametrize("changed", ["identity", "extension"])
 def test_native_companion_verifier_rejects_wrong_bundle_or_extension_identity(tmp_path, changed, monkeypatch):
     root = Path(__file__).resolve().parents[1]
-    app = stage(Path(sys.executable), root / "resources/AppIcon.icns", tmp_path,
-                companion_host=Path("/bin/sh"), companion_extension=root / "companion/chrome")
+    app = stage(Path(sys.executable).resolve(), root / "resources/AppIcon.icns", tmp_path,
+                companion_host=Path("/bin/sh").resolve(), companion_extension=root / "companion/chrome")
     contents = app / "Contents"
     info = contents / "Info.plist"
     manifest = contents / "Resources/companion/chrome/manifest.json"

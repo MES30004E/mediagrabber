@@ -244,12 +244,13 @@ def test_native_download_workspace_gate_cannot_be_satisfied_by_direct_service_sm
 
     marker = "NATIVE_DOWNLOAD workspace confirmed transfer retained in History"
     history = "NATIVE_HISTORY completed loopback transfer reached the mounted table"
+    page = "NATIVE_DOWNLOAD table page=200 total=240"
     with pytest.raises(ValueError, match="completed transfer in the History table"):
         check_native_window.verify_runtime(
             f"{service_only}\n{marker}", media_tools=True, require_download_workspace=True,
         )
     check_native_window.verify_runtime(
-        f"{service_only}\n{marker}\n{history}", media_tools=True, require_download_workspace=True,
+        f"{service_only}\n{marker}\n{history}\n{page}", media_tools=True, require_download_workspace=True,
     )
     with pytest.raises(ValueError, match="Download workspace completion"):
         check_native_window.verify_runtime(
@@ -266,3 +267,18 @@ def test_native_download_workspace_gate_cannot_be_satisfied_by_direct_service_sm
         check_native_window.verify_runtime(f"{analysis_only}\n{marker}", media_tools=False)
     with pytest.raises(ValueError, match="Analysis-only smoke"):
         check_native_window.verify_runtime(f"{analysis_only}\n{history}", media_tools=False)
+
+
+@pytest.mark.parametrize("evidence", ["", "NATIVE_DOWNLOAD table page=1 total=1",
+                                      "NATIVE_DOWNLOAD table page=200 total=240\nNATIVE_DOWNLOAD table page=1 total=1",
+                                      "NATIVE_DOWNLOAD table page=200 total=240\nNATIVE_DOWNLOAD table page=200 total=240"])
+def test_packaged_capture_requires_one_mounted_paginated_table_result(evidence):
+    expected = "NATIVE_DOWNLOAD table page=200 total=240"
+    log = "\n".join([
+        *check_native_window.REQUIRED_NATIVE_CHECKS, *check_native_window.REQUIRED_CONVERSION_CHECKS,
+        check_native_window.REQUIRED_DOWNLOAD_CHECK, check_native_window.WORKSPACE_DOWNLOAD_CHECK,
+        check_native_window.WORKSPACE_HISTORY_CHECK, "NATIVE_CONVERT workspace available",
+    ])
+    check_native_window.verify_runtime(f"{log}\n{expected}", media_tools=True, require_download_workspace=True)
+    with pytest.raises(ValueError, match="mounted Download results page"):
+        check_native_window.verify_runtime(f"{log}\n{evidence}", media_tools=True, require_download_workspace=True)

@@ -61,6 +61,7 @@ REQUIRED_CONVERSION_CHECKS = {
 REQUIRED_DOWNLOAD_CHECK = "NATIVE_DOWNLOAD loopback media verified through packaged worker and History"
 WORKSPACE_DOWNLOAD_CHECK = "NATIVE_DOWNLOAD workspace confirmed transfer retained in History"
 WORKSPACE_HISTORY_CHECK = "NATIVE_HISTORY completed loopback transfer reached the mounted table"
+WORKSPACE_PAGE_CHECK = "NATIVE_DOWNLOAD table page=200 total=240"
 CONVERT_AVAILABILITY = {
     False: "NATIVE_CONVERT workspace unavailable",
     True: "NATIVE_CONVERT workspace available",
@@ -134,6 +135,8 @@ def verify_runtime(stdout: str, *, media_tools: bool, expected_revision: str | N
         raise ValueError("Expected exactly one Download workspace completion")
     if require_download_workspace and lines.count(WORKSPACE_HISTORY_CHECK) != 1:
         raise ValueError("Expected exactly one completed transfer in the History table")
+    if require_download_workspace and [line for line in lines if line.startswith("NATIVE_DOWNLOAD table ")] != [WORKSPACE_PAGE_CHECK]:
+        raise ValueError("Expected exactly one mounted Download results page with 200 of 240 rows")
     reported = [line for line in lines if line.startswith("NATIVE_CONVERT ")]
     if reported != [CONVERT_AVAILABILITY[media_tools]]:
         raise ValueError("The launched native app did not report the expected Convert workspace availability")
@@ -188,7 +191,7 @@ def main(executable: str, *, media_tools: bool = False, require_download_workspa
                                 stdout=subprocess.PIPE, text=True)
     # Retain only the app's known diagnostic strata, never arbitrary stdout.
     safe_results = REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS | {
-        REQUIRED_DOWNLOAD_CHECK, WORKSPACE_DOWNLOAD_CHECK, WORKSPACE_HISTORY_CHECK,
+        REQUIRED_DOWNLOAD_CHECK, WORKSPACE_DOWNLOAD_CHECK, WORKSPACE_HISTORY_CHECK, WORKSPACE_PAGE_CHECK,
         *CONVERT_AVAILABILITY.values(),
     }
     for line in result.stdout.splitlines():

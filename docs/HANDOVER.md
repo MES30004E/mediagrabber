@@ -8,8 +8,20 @@
   on `codex/native-mediagrabber`. Check
   [run 51768317010](https://github.com/MES30004E/mediagrabber/actions/runs/51768317010)
   for the Swift and signed native package results on the same runner.
-  Linux passed all 1,363 Python tests and 10 Companion tests. Both macOS
-  jobs acquired runners; the signed check had not yet reported a result.
+  Linux passed 1,363 Python tests and 10 Companion tests; frozen fallback
+  packaging passed. Apple Silicon passed the source build and all 145 Swift
+  tests. The relocated signed native worker passed the Node/solver probe,
+  and the mounted Download workspace completed the loopback transfer,
+  playable-output check, journal lookup, and Library import. The signed
+  window smoke then failed after writing all 24 capture files: its populated
+  Download marker depended on `onAppear` of a table already mounted for the
+  one-row review. This did not qualify the full package or verify the PNGs.
+- The follow-up keys the Download table probe to the current review and
+  waits for mounted 200-of-240 page evidence before capture. The external
+  gate rejects missing, duplicate or wrong counts and still requires the
+  completed History row. A 132-test focused package/worker suite passed;
+  full local suite: 1,367 passed and the same 21 permission failures,
+  with no skips. The restored window needs exact-commit hosted verification.
 - Previous `538478c81643554ecb8797026be137d44cb946ed`:
   [run 51765855649](https://github.com/MES30004E/mediagrabber/actions/runs/51765855649)
   for exact-source and signed-package results before claiming qualification.
