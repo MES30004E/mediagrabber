@@ -16,6 +16,28 @@ from test_backend_protocol import command
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize("bundled", [False, True])
+def test_bundled_javascript_probe_does_not_accept_a_path_runtime(tmp_path, monkeypatch, capsys, bundled):
+    import backend_worker_launcher as launcher
+
+    fake_bin = tmp_path / "outside"
+    fake_bin.mkdir()
+    node = fake_bin / "node"
+    node.write_text("#!/bin/sh\nprintf '%s\\n' v24.22.0\n")
+    node.chmod(0o700)
+    extraction = tmp_path / "extracted"
+    (extraction / "bin").mkdir(parents=True)
+    if bundled:
+        embedded = extraction / "bin/node"
+        embedded.write_bytes(node.read_bytes())
+        embedded.chmod(0o700)
+    monkeypatch.setattr(launcher.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(launcher.sys, "_MEIPASS", str(extraction), raising=False)
+    monkeypatch.setenv("PATH", str(fake_bin))
+    assert launcher.report_bundled_javascript() == (0 if bundled else 1)
+    assert json.loads(capsys.readouterr().out) == {"node": bundled}
+
+
 def test_packaging_probe_uses_worker_resolver_and_reports_no_paths(tmp_path, monkeypatch, capsys):
     import backend_worker_launcher as launcher
 

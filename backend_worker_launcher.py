@@ -13,6 +13,21 @@ from morgan_media_downloader.local_converter import ConversionCancelled, Invalid
 from morgan_media_downloader.paths import bundle_root, find_binary
 
 
+def report_bundled_javascript() -> int:
+    """Exercise the frozen worker's embedded player runtime without network I/O."""
+    node = bundle_root() / "bin" / "node"
+    available = False
+    if getattr(sys, "frozen", False) and node.is_file() and not node.is_symlink() and os.access(node, os.X_OK):
+        try:
+            version = subprocess.run([str(node), "--version"], capture_output=True, text=True, timeout=5,
+                                     check=True, env={"PATH": "/usr/bin:/bin"}).stdout.strip()
+            available = version == "v24.22.0"
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            pass
+    print(json.dumps({"node": available}))
+    return 0 if available else 1
+
+
 def report_media_tools() -> int:
     """Offline packaging probe; do not print any filesystem paths."""
     host = Path(sys.executable).resolve().parent
@@ -85,6 +100,8 @@ def conversion_progress():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--check-bundled-javascript"] and os.environ.get("MEDIAGRABBER_BUNDLE_PROBE") == "1":
+        raise SystemExit(report_bundled_javascript())
     if sys.argv[1:] == ["--check-bundled-media-tools"] and os.environ.get("MEDIAGRABBER_BUNDLE_PROBE") == "1":
         raise SystemExit(report_media_tools())
     if len(sys.argv) in (6, 7, 9, 10) and sys.argv[1] == "--convert-local" and os.environ.get("MEDIAGRABBER_LOCAL_CONVERSION") == "1":

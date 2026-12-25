@@ -8,6 +8,10 @@
   on `codex/native-mediagrabber`. Check
   [run 51765855649](https://github.com/MES30004E/mediagrabber/actions/runs/51765855649)
   for exact-source and signed-package results before claiming qualification.
+  Its Apple Silicon source job passed the Swift build, 145 Swift tests,
+  300 Python backend tests and the source-window smoke. The latter did not
+  exercise the signed package's mounted Download-to-History transfer.
+  The signed-package job was still queued at this checkpoint.
 - Previous `ae740df` [validation run 51622452867](https://github.com/MES30004E/mediagrabber/actions/runs/51622452867)
   queued Apple Silicon source and signed-package jobs independently. Both
   ended without acquiring a runner; Linux passed 1,352 Python tests and
@@ -54,6 +58,16 @@
   macOS signature, actual worker launch, or real transfer checks.
   All 46 focused packaging tests passed. The full local suite reported
   1,338 passed and the same 21 Keychain and `/bin/ps` permission failures.
+- The local native package workflow embeds the existing checksum-verified
+  Node runtime and preserves its license through archive extraction. The
+  extracted worker must run its own Node with a minimal environment; a
+  runtime found only on PATH does not pass. This is an offline prerequisite
+  for player JavaScript, not proof of JS challenge resolution, a bundled
+  provider server, or live extraction. The Python fallback and provider
+  submodule are unchanged. Local checks: 79 focused tests, nine protocol
+  fixtures, and the workflow's shell syntax passed. The full local suite
+  reported 1,340 passed and the same 21 Keychain and `/bin/ps` permission
+  failures; no tests were skipped.
 - The published validation workflow queues the disposable package job
   independently from the source jobs. Repeated Apple Silicon acquisition
   failures previously prevented packaging from entering the queue at all.
