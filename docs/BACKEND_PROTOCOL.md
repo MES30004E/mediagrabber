@@ -194,6 +194,14 @@ media.verification_failed, worker.interrupted. No raw exception/traceback string
 One 403 metadata refresh remains a bounded backend policy, not a frontend retry
 loop. Completed-with-warnings remains distinguishable from Failed.
 
+For Watch Later input with explicit `authentication_mode: "None"`, the
+worker emits `auth.required` followed by terminal `analysis.failed` (code
+`auth.required`, category `auth`) before loading the extractor. This applies
+to the whole analysis request, including mixed public/private inputs: no
+partial results are issued. The user can select an authorized session and
+submit a fresh review, or remove Watch Later and keep the review public.
+The protocol default `Auto` keeps its existing configured-browser behavior.
+
 ## Ordering, idempotency, and backpressure
 
 Mutations are serialized through the state owner. Persist transition before

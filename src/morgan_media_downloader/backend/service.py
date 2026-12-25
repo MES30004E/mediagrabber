@@ -20,7 +20,7 @@ from ..database import ArchiveFileBaseline, Database
 from ..downloader import AnalysisCapacityExceeded, analyse_with_authentication, download_job
 from ..models import DownloadJob, JobStatus
 from ..paths import find_binary
-from ..parsing import split_input
+from ..parsing import is_watch_later, split_input
 from ..yt_runtime import RuntimeSnapshot, YtDlpRuntimeManager
 from .adapters import error_payload, media_payload, options_from_payload, progress_payload, safe_text
 from .protocol import Command, CommandType, Configuration, EventType, MAX_FRAME_BYTES, VERSION, WireMessage
@@ -203,28 +203,38 @@ class BackendService:
         try:
             self._event(op, EventType.ANALYSIS_STARTED, {'operation_id': op.command.request_id})
             config = op.command.payload.config
+            inputs = tuple(value for raw in op.command.payload.inputs for value in split_input(raw))
+            if config.authentication_mode == 'None' and any(map(is_watch_later, inputs)):
+                with self.lock:
+                    if op.stop.is_set():
+                        self._event(op, EventType.ANALYSIS_CANCELLED)
+                    else:
+                        self._event(op, EventType.AUTH_REQUIRED, {'mode': config.authentication_mode})
+                        self._event(op, EventType.ANALYSIS_FAILED, {'error': error_payload(
+                            'auth.required', 'auth', 'analysis', 'Watch Later requires an authorized signed-in session.')})
+                    op.finished = True
+                return
             runtime = self.runtime_factory()
-            for raw in op.command.payload.inputs:
-                for value in split_input(raw):
-                    if op.stop.is_set(): break
-                    def status(message):
-                        if 'Authentication required' in message:
-                            self._event(op, EventType.AUTH_REQUIRED, {'mode': config.authentication_mode})
+            for value in inputs:
+                if op.stop.is_set(): break
+                def status(message):
+                    if 'Authentication required' in message:
+                        self._event(op, EventType.AUTH_REQUIRED, {'mode': config.authentication_mode})
+                with self.lock:
+                    remaining_items = max(0, MAX_SESSION_ITEMS - len(self.sources))
+                items, effective = analyse_with_authentication(
+                    value, config.proxy_url, config.provider_url, config.provider_home,
+                    config.authentication_mode, config.cookies_browser, config.browser_profile,
+                    config.cookies_file, runtime, status, max_items=remaining_items)
+                for item in items:
                     with self.lock:
-                        remaining_items = max(0, MAX_SESSION_ITEMS - len(self.sources))
-                    items, effective = analyse_with_authentication(
-                        value, config.proxy_url, config.provider_url, config.provider_home,
-                        config.authentication_mode, config.cookies_browser, config.browser_profile,
-                        config.cookies_file, runtime, status, max_items=remaining_items)
-                    for item in items:
-                        with self.lock:
-                            if op.stop.is_set(): break
-                            if len(self.sources) >= MAX_SESSION_ITEMS: raise AnalysisCapacityExceeded
-                            source_id = str(uuid4())
-                            self.sources[source_id] = (op.command.request_id, copy.deepcopy(item), config)
-                            allocated.append(source_id)
-                            count += 1
-                            self._event(op, EventType.ANALYSIS_ITEM, {'item': media_payload(item, source_id)}, source_id)
+                        if op.stop.is_set(): break
+                        if len(self.sources) >= MAX_SESSION_ITEMS: raise AnalysisCapacityExceeded
+                        source_id = str(uuid4())
+                        self.sources[source_id] = (op.command.request_id, copy.deepcopy(item), config)
+                        allocated.append(source_id)
+                        count += 1
+                        self._event(op, EventType.ANALYSIS_ITEM, {'item': media_payload(item, source_id)}, source_id)
             with self.lock:
                 if op.stop.is_set():
                     for source_id in allocated:

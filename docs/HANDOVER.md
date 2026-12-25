@@ -4,8 +4,13 @@
 
 - Product target: native SwiftUI MediaGrabber. Keep the validated Python
   application as the fallback. The older handover below is historical.
-- Published development HEAD: `538478c81643554ecb8797026be137d44cb946ed`
+- Published development HEAD: `9d3566fb12fbebeb8003545d2d93faee0ae34b68`
   on `codex/native-mediagrabber`. Check
+  [run 51768317010](https://github.com/MES30004E/mediagrabber/actions/runs/51768317010)
+  for the Swift and signed native package results on the same runner.
+  Linux passed all 1,363 Python tests and 10 Companion tests. Both macOS
+  jobs acquired runners; the signed check had not yet reported a result.
+- Previous `538478c81643554ecb8797026be137d44cb946ed`:
   [run 51765855649](https://github.com/MES30004E/mediagrabber/actions/runs/51765855649)
   for exact-source and signed-package results before claiming qualification.
   Its Apple Silicon source job passed the Swift build, 145 Swift tests,
@@ -77,6 +82,14 @@
   shared protocol fixtures and all workflow shell syntax passed. Full
   local suite: 1,342 passed, 21 previously recorded environment failures,
   no skips. No release or upload is added.
+- Native Watch Later preflight now reports authentication required before
+  extraction in an explicitly public review. The native workspace reuses
+  its existing Authentication disclosure; it does not read or choose a
+  browser on the user's behalf. Python protocol, worker and auth checks:
+  132 passed; the real worker returned correlated authentication-required
+  and terminal failure events before shutting down cleanly. Full local
+  suite: 1,348 passed and the same 21 environment failures. The new Swift
+  review regression awaits hosted verification.
 - Preserve unrelated untracked native screen review and October plan drafts.
   No local Apple build tools, real accounts, install, main merge, or release.
 

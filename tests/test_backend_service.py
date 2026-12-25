@@ -394,6 +394,38 @@ def test_watch_later_worker_uses_configured_auth_before_extraction(service):
     assert events(messages, 'analysis.completed')[0]['payload']['effective_authentication'] == 'Auto -> Browser Cookies'
 
 
+@pytest.mark.parametrize('inputs', [
+    [':ytwatchlater'],
+    ['https://www.youtube.com/feed/watch_later'],
+    ['youtube.com/playlist?list=WL'],
+    ['ordinary text', 'https://www.youtube.com/playlist?list=WL'],
+])
+def test_explicitly_signed_out_watch_later_reports_authentication_before_looking_up_any_input(service, inputs):
+    worker, messages = service
+    request = send(worker, 'analysis.start', {'inputs': inputs, 'config': {'authentication_mode': 'None'}})
+    assert worker.wait_idle(5)
+    assert [(m['kind'], m['type']) for m in messages if m['request_id'] == request] == [
+        ('response', 'analysis.start'), ('event', 'analysis.started'),
+        ('event', 'auth.required'), ('event', 'analysis.failed'),
+    ]
+    terminal, = events(messages, 'analysis.failed')
+    assert terminal['payload']['error']['category'] == 'auth'
+    assert not FixtureYDL.calls
+
+
+@pytest.mark.parametrize('input,target', [
+    ('Watch Later music', 'ytsearch10:Watch Later music'),
+    ('https://www.youtube.com/playlist?list=PLpublicfixture', 'https://www.youtube.com/playlist?list=PLpublicfixture'),
+])
+def test_signed_out_public_inputs_still_reach_extraction(service, input, target):
+    worker, messages = service
+    send(worker, 'analysis.start', {'inputs': [input], 'config': {'authentication_mode': 'None'}})
+    assert worker.wait_idle(5)
+    assert [call[0] for call in FixtureYDL.calls] == [target]
+    assert not events(messages, 'auth.required')
+    assert events(messages, 'analysis.completed')[0]['payload']['effective_authentication'] == 'None'
+
+
 def test_explicit_private_failure_is_safe_and_never_drops_auth(service, monkeypatch):
     worker, messages = service
     def fail(self, target, download=False):

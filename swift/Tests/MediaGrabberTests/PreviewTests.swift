@@ -5,8 +5,21 @@ import XCTest
 @testable import MediaGrabber
 
 final class PreviewTests: XCTestCase {
+    func testPublicWatchLaterIsNotReviewableAndRequestsAuthentication() async throws {
+        let service = try fixtureService()
+        let state = try await service.withReviewedPreview([":ytwatchlater"],
+                                                           inactivityNanoseconds: 10_000_000_000) { preview, _ in
+            preview.state
+        }
+        XCTAssertEqual(state.stage, .failed)
+        XCTAssertEqual(state.failure, .authenticationRequired)
+        XCTAssertTrue(state.tableRows.isEmpty)
+        XCTAssertTrue(state.selected.isEmpty)
+        XCTAssertNil(state.completedRequestID)
+    }
+
     func testLargePlaylistCrossesRealWorkerPipeWithoutDroppingReviewRows() async throws {
-        let service = try largePlaylistService()
+        let service = try fixtureService()
         var state = try await service.withReviewedPreview(["https://example.test/playlist-5000"],
                                                           inactivityNanoseconds: 10_000_000_000) { preview, _ in
             preview.state
@@ -22,7 +35,7 @@ final class PreviewTests: XCTestCase {
     }
 
     func testOverCapacityPlaylistNeverBecomesTransferableInSwiftReview() async throws {
-        let state = try await largePlaylistService().withReviewedPreview(["https://example.test/playlist-5001"],
+        let state = try await fixtureService().withReviewedPreview(["https://example.test/playlist-5001"],
                                                                         inactivityNanoseconds: 10_000_000_000) { preview, _ in
             preview.state
         }
@@ -33,7 +46,7 @@ final class PreviewTests: XCTestCase {
         XCTAssertNil(state.completedRequestID)
     }
 
-    private func largePlaylistService() throws -> PreviewService {
+    private func fixtureService() throws -> PreviewService {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -780,6 +793,7 @@ final class PreviewTests: XCTestCase {
             let service = PreviewService(configuration: WorkerConfiguration(executable: URL(fileURLWithPath: python),
                 arguments: [root.appendingPathComponent("tests/backend_subprocess_fixture.py").path],
                 workingDirectory: root, environment: environment))
+                .using(.init(mode: "Direct"), authentication: .init(allowBrowserSession: true))
             do {
                 let result = try await service.withReviewedPreview(Array(repeating: ":ytwatchlater", count: 4),
                     inactivityNanoseconds: 2_500_000_000) { preview, _ in preview.state }
@@ -803,7 +817,7 @@ final class PreviewTests: XCTestCase {
             executable: URL(fileURLWithPath: python),
             arguments: [root.appendingPathComponent("tests/backend_subprocess_fixture.py").path],
             workingDirectory: root, environment: environment
-        ))
+        )).using(.init(mode: "Direct"), authentication: .init(allowBrowserSession: true))
         let discovery = expectation(description: "Worker discovered a result before review")
         let (state, owner) = try await service.withReviewedPreview([":ytwatchlater"], discovered: { count in
             XCTAssertEqual(count, 1)
@@ -821,6 +835,7 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(closed, .stopped)
         var result = state
         XCTAssertEqual(result.stage, .ready)
+        XCTAssertEqual(result.reviewAccess, .browserSession)
         let item = try XCTUnwrap(result.tableRows.first?.item)
         XCTAssertEqual(item.displayURL, "https://youtube.test/watch")
         XCTAssertEqual(result.selected, [item.sourceID])
