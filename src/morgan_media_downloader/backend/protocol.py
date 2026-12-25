@@ -110,7 +110,8 @@ class Configuration:
         fields = object_fields(value, ('authentication_mode', 'cookies_browser', 'browser_profile',
                                       'cookies_file', 'provider_url', 'provider_home', 'proxy'))
         values = {key: string(val) for key, val in fields.items() if key != 'proxy'}
-        if values.get('authentication_mode', 'Auto') not in ('Auto', 'None', 'Browser Cookies', 'Imported cookies.txt'):
+        if values.get('authentication_mode', 'Auto') not in (
+                'Auto', 'None', 'Browser Cookies', 'Imported cookies.txt', 'YouTube Companion'):
             raise ProtocolError('protocol.invalid_message')
         if values.get('cookies_browser', 'Chrome') not in ('Chrome', 'Chromium', 'Edge', 'Firefox', 'Safari', 'None'):
             raise ProtocolError('protocol.invalid_message')

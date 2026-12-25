@@ -90,6 +90,15 @@
   and terminal failure events before shutting down cleanly. Full local
   suite: 1,348 passed and the same 21 environment failures. The new Swift
   review regression awaits hosted verification.
+- Native Download now offers an explicit one-review choice to reuse an
+  existing YouTube Companion session. Keychain access stays in the worker;
+  it rejects non-YouTube requests before reading storage, does not switch
+  authentication on enqueue, and never falls back when the saved session
+  cannot be used. Synthetic sessions passed the 164 focused worker/auth
+  tests and nine protocol fixtures. Full local suite: 1,357 passed and the
+  same 21 Keychain/`/bin/ps` permission failures, with no skips. Native
+  onboarding, capture, persistent session management and the hosted Swift
+  checks for this change are open.
 - Preserve unrelated untracked native screen review and October plan drafts.
   No local Apple build tools, real accounts, install, main merge, or release.
 

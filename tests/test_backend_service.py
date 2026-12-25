@@ -426,6 +426,87 @@ def test_signed_out_public_inputs_still_reach_extraction(service, input, target)
     assert events(messages, 'analysis.completed')[0]['payload']['effective_authentication'] == 'None'
 
 
+def test_saved_companion_session_is_reused_by_reviewed_youtube_download(service, tmp_path, monkeypatch):
+    from morgan_media_downloader.youtube_companion.storage import KeychainSessionStore
+
+    monkeypatch.setattr(KeychainSessionStore, 'load', lambda _: {'cookies': [{
+        'name': 'SID', 'value': 'synthetic-companion-value', 'domain': '.youtube.com', 'path': '/',
+        'secure': True, 'httpOnly': True, 'hostOnly': False, 'session': False, 'expirationDate': 2147483647,
+        'sameSite': 'lax', 'storeId': 'fixture',
+    }]})
+    original = FixtureYDL.extract_info
+
+    def youtube_fixture(self, target, download=False):
+        result = original(self, target, download)
+        if self.params.get('skip_download'):
+            result['entries'][0]['webpage_url'] = 'https://www.youtube.com/watch?v=synthetic01'
+        return result
+
+    monkeypatch.setattr(FixtureYDL, 'extract_info', youtube_fixture)
+    worker, messages = service
+    analysis = send(worker, 'analysis.start', {'inputs': [':ytwatchlater'], 'config': {
+        'authentication_mode': 'YouTube Companion'}})
+    assert worker.wait_idle(5)
+    assert events(messages, 'analysis.completed')[0]['payload']['effective_authentication'] == 'YouTube Companion'
+    source = events(messages, 'analysis.item')[0]['source_id']
+    send(worker, 'jobs.enqueue', {'analysis_request_id': analysis, 'source_ids': [source],
+        'options': {'download_dir': str(tmp_path), 'compatibility': 'Original / Best Available', 'verify_postprocessing': False}})
+    assert worker.wait_idle(5)
+    assert events(messages, 'download.completed')
+    assert len(FixtureYDL.calls) >= 2
+    assert all('synthetic-companion-value' in options['cookiefile'].getvalue()
+               and 'cookiesfrombrowser' not in options for _, options in FixtureYDL.calls)
+    assert 'synthetic-companion-value' not in json.dumps(messages)
+
+
+@pytest.mark.parametrize('inputs', [
+    ['https://youtube.com.example.test/watch?v=synthetic'],
+    ['http://www.youtube.com/watch?v=synthetic'],
+    ['https://user@www.youtube.com/watch?v=synthetic'],
+    ['https://www.youtube.com:444/watch?v=synthetic'],
+    ['ordinary text'],
+    [':ytwatchlater', 'https://example.test/video'],
+])
+def test_companion_mode_rejects_non_youtube_inputs_without_reading_keychain(service, monkeypatch, inputs):
+    from morgan_media_downloader.youtube_companion.storage import KeychainSessionStore
+
+    reads = []
+    monkeypatch.setattr(KeychainSessionStore, 'load', lambda _: reads.append(True))
+    worker, messages = service
+    request = send(worker, 'analysis.start', {'inputs': inputs, 'config': {'authentication_mode': 'YouTube Companion'}})
+    assert worker.wait_idle(5)
+    terminal, = events(messages, 'analysis.failed')
+    assert terminal['request_id'] == request
+    assert terminal['payload']['error']['code'] == 'auth.companion_scope'
+    assert not reads and not FixtureYDL.calls
+
+
+def test_companion_override_cannot_enqueue_a_non_youtube_result(service, tmp_path):
+    worker, messages = service
+    analysis = send(worker, 'analysis.start', {'inputs': ['https://example.test/video']})
+    assert worker.wait_idle(5)
+    source = events(messages, 'analysis.item')[0]['source_id']
+    request = send(worker, 'jobs.enqueue', {'analysis_request_id': analysis, 'source_ids': [source],
+        'options': {'download_dir': str(tmp_path)}, 'config': {'authentication_mode': 'YouTube Companion'}})
+    assert worker.wait_idle(5)
+    response, = [m for m in messages if m['request_id'] == request]
+    assert response['payload']['status'] == 'rejected'
+    assert response['payload']['error']['code'] == 'auth.companion_scope'
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_missing_companion_does_not_fall_back_to_browser_or_anonymous_extraction(service, monkeypatch):
+    from morgan_media_downloader.youtube_companion.storage import KeychainSessionStore
+
+    monkeypatch.setattr(KeychainSessionStore, 'load', lambda _: None)
+    worker, messages = service
+    send(worker, 'analysis.start', {'inputs': [':ytwatchlater'], 'config': {'authentication_mode': 'YouTube Companion'}})
+    assert worker.wait_idle(5)
+    terminal, = events(messages, 'analysis.failed')
+    assert terminal['payload']['error']['category'] == 'auth'
+    assert not FixtureYDL.calls
+
+
 def test_explicit_private_failure_is_safe_and_never_drops_auth(service, monkeypatch):
     worker, messages = service
     def fail(self, target, download=False):

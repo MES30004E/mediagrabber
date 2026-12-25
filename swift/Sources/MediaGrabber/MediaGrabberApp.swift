@@ -396,8 +396,8 @@ private struct PreviewWorkspace: View {
                     Toggle("Use a signed-in browser for this review", isOn: Binding(
                         get: { authentication.allowBrowserSession },
                         set: { enabled in
+                            if enabled { authentication.clearChoice() }
                             authentication.allowBrowserSession = enabled
-                            if enabled { authentication.importedFile = nil }
                         }))
                     if authentication.allowBrowserSession {
                         Picker("Browser", selection: $authentication.browser) {
@@ -417,15 +417,25 @@ private struct PreviewWorkspace: View {
                         Text("Use only an export from your own authorized session. The worker reads it without changing it.")
                             .foregroundColor(.secondary)
                     }
-                    if connection.usesProxy && (authentication.allowBrowserSession || authentication.importedFile != nil) {
+                    Toggle("Use saved YouTube Companion session", isOn: Binding(
+                        get: { authentication.useSavedCompanion },
+                        set: { enabled in
+                            if enabled { authentication.selectSavedCompanion() }
+                            else { authentication.clearChoice() }
+                        }))
+                    if authentication.useSavedCompanion {
+                        Text("For this review only. Use HTTPS YouTube links or Watch Later. This uses an existing secure session; it does not set up Companion or sign you in.")
+                            .foregroundColor(.secondary)
+                    }
+                    if connection.usesProxy && authentication.usesAuthentication {
                         Text("Signing in can identify you to the site even when you use a proxy.")
                             .foregroundColor(.secondary)
                     }
                 }
                 .fileImporter(isPresented: $choosingCookieExport, allowedContentTypes: [.plainText]) { result in
                     guard work == nil, case .success(let file) = result else { return }
+                    authentication.clearChoice()
                     authentication.importedFile = file
-                    authentication.allowBrowserSession = false
                 }
                 .disabled(work != nil)
                 Text(service == nil ? "The analysis worker is not configured." : status)
@@ -907,8 +917,8 @@ private struct PreviewWorkspace: View {
         canSplitFailedGroup = false
         // Explicit opt-in for one worker scope; a new Analyse starts public.
         let cookieExport = authentication.importedFile
-        authentication.allowBrowserSession = false
-        authentication.importedFile = nil
+        let usedSavedCompanion = authentication.useSavedCompanion
+        authentication.clearChoice()
         let inputs = parsedInputs
         mediaToolNotice = nil
         reviewedMediaTools = nil
@@ -1035,7 +1045,12 @@ private struct PreviewWorkspace: View {
                 default:
                     if result.failure == .authenticationRequired {
                         showingAuthentication = true
-                        status = "This source requires a signed-in session. Choose an authorized browser under Authentication, then analyse again."
+                        status = usedSavedCompanion
+                            ? "The saved YouTube session couldn’t be used. Reconnect Companion in the fallback app, or choose another authorized authentication method, then analyse again."
+                            : "This source requires a signed-in session. Choose an authorized method under Authentication, then analyse again."
+                    } else if result.failure == .operationFailed("auth.companion_scope") {
+                        showingAuthentication = true
+                        status = "Companion is only for HTTPS YouTube links and Watch Later. Separate other inputs or choose another authentication method."
                     } else if result.failure == .operationFailed("analysis.capacity") {
                         status = "Too many results for one preview. Try fewer inputs or a smaller playlist."
                         canSplitFailedGroup = inputs.count > 1
@@ -1052,7 +1067,7 @@ private struct PreviewWorkspace: View {
                 status = "The requested format needs FFmpeg and FFprobe. No download was started."
             } catch BackendError.authenticationRequired {
                 showingAuthentication = true
-                status = "Authentication was not accepted. Choose an authorized signed-in browser and analyse again. Files from any started attempt were kept."
+                status = "Authentication was not accepted. Choose an authorized method and analyse again. Files from any started attempt were kept."
             } catch {
                 if transferring {
                     if Task.isCancelled || (error as? BackendError) == .cancelled {

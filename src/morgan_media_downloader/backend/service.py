@@ -12,6 +12,7 @@ from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from ..archive_file import capture_completion_baseline
@@ -20,7 +21,8 @@ from ..database import ArchiveFileBaseline, Database
 from ..downloader import AnalysisCapacityExceeded, analyse_with_authentication, download_job
 from ..models import DownloadJob, JobStatus
 from ..paths import find_binary
-from ..parsing import is_watch_later, split_input
+from ..parsing import YOUTUBE_HOSTS, is_watch_later, split_input
+from ..youtube_companion.session import MODE as COMPANION_MODE
 from ..yt_runtime import RuntimeSnapshot, YtDlpRuntimeManager
 from .adapters import error_payload, media_payload, options_from_payload, progress_payload, safe_text
 from .protocol import Command, CommandType, Configuration, EventType, MAX_FRAME_BYTES, VERSION, WireMessage
@@ -30,6 +32,18 @@ _runtime_lock = threading.Lock()
 _bundled_snapshot = None
 MAX_SESSION_ITEMS = 5_000
 MAX_SESSION_JOBS = 5_000
+
+
+def _is_companion_target(value: str) -> bool:
+    try:
+        url = urlsplit(value)
+        if url.hostname is None and is_watch_later(value):
+            url = urlsplit('https://' + value)
+        return value == ':ytwatchlater' or (
+            url.scheme == 'https' and url.hostname in (YOUTUBE_HOSTS | {'youtu.be'})
+            and url.username is None and url.password is None and url.port in (None, 443))
+    except ValueError:
+        return False
 
 
 def bundled_runtime() -> RuntimeSnapshot:
@@ -214,6 +228,15 @@ class BackendService:
                             'auth.required', 'auth', 'analysis', 'Watch Later requires an authorized signed-in session.')})
                     op.finished = True
                 return
+            if config.authentication_mode == COMPANION_MODE and not all(map(_is_companion_target, inputs)):
+                with self.lock:
+                    if op.stop.is_set():
+                        self._event(op, EventType.ANALYSIS_CANCELLED)
+                    else:
+                        self._event(op, EventType.ANALYSIS_FAILED, {'error': error_payload(
+                            'auth.companion_scope', 'input', 'analysis', 'Companion requires secure YouTube links.')})
+                    op.finished = True
+                return
             runtime = self.runtime_factory()
             for value in inputs:
                 if op.stop.is_set(): break
@@ -280,6 +303,12 @@ class BackendService:
         if options.destination_inode is not None and len(entries) != 1:
             self._respond(command, 'rejected', code='analysis.selection_invalid')
             return
+        for _, item, analysis_config in entries:
+            mode = (payload.config or analysis_config).authentication_mode
+            if COMPANION_MODE in (mode, analysis_config.authentication_mode) and (
+                    mode != analysis_config.authentication_mode or not _is_companion_target(item.source_url)):
+                self._respond(command, 'rejected', code='auth.companion_scope')
+                return
         ops = []
         for source_id, entry in zip(payload.source_ids, entries):
             _, item, analysis_config = entry

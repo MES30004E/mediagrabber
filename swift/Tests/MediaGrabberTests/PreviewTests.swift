@@ -143,11 +143,24 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(config.authenticationMode, "Imported cookies.txt")
         XCTAssertEqual(config.cookiesFile, file.path)
         XCTAssertNil(config.cookiesBrowser)
+        var companion = NativeAuthentication(allowBrowserSession: true, browser: .firefox, importedFile: file)
+        companion.selectSavedCompanion()
+        companion.apply(to: &config)
+        XCTAssertEqual(config.authenticationMode, "YouTube Companion")
+        XCTAssertTrue(companion.usesAuthentication)
+        XCTAssertFalse(companion.allowBrowserSession)
+        XCTAssertNil(companion.importedFile)
+        XCTAssertNil(config.cookiesBrowser)
+        XCTAssertNil(config.cookiesFile)
+        companion.clearChoice()
+        companion.apply(to: &config)
+        XCTAssertEqual(config.authenticationMode, "None")
+        XCTAssertFalse(companion.usesAuthentication)
     }
 
     func testPreviewAuthenticationDisplaysOnlyRecognizedWorkerModes() throws {
         let modes: [(String, NativeAuthentication.ReviewAccess)] = [
-            ("None", .publicSession), ("Browser Cookies", .browserSession),
+            ("None", .publicSession), ("Browser Cookies", .browserSession), ("YouTube Companion", .savedCompanion),
             ("Imported cookies.txt", .cookieExport), ("untrusted fixture detail", .unknown)
         ]
         for (reported, expected) in modes {

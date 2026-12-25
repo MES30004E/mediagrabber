@@ -31,6 +31,15 @@ are also rejected. No secrets.bind or Keychain credential IPC is implemented;
 that longer-term target command requires redesign to honor the explicit
 no-secret Phase 1 boundary.
 
+`authentication_mode: "YouTube Companion"` is an explicit selection, not a
+credential or token. It may only be used with HTTPS YouTube links and recognized
+Watch Later input. The worker reads the existing Keychain entry through the
+shared Companion storage code and holds cookies in memory; missing or rejected
+sessions do not fall back to browser cookies or public extraction. The reviewed
+source must still be a supported YouTube target when enqueued, and the enqueue
+override cannot switch into or out of Companion authentication. No session
+values, browser paths or Keychain data are returned to Swift.
+
 jobs.enqueue requires a completed analysis_request_id, 1–4 retained source_ids,
 download options (download_dir required), and optional config override; otherwise
 it inherits the analysis config. Response returns worker-generated job UUIDs,
