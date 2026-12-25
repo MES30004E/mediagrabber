@@ -19,6 +19,44 @@ class MemoryStore:
     def delete(self): self.data = None
 
 
+def test_native_capture_commands_leave_active_capture_untouched_and_return_only_status(tmp_path):
+    from uuid import UUID
+    from morgan_media_downloader.youtube_companion.bridge import CompanionController, ORIGIN
+    from morgan_media_downloader.youtube_companion.capture_commands import capture_command
+
+    controller = CompanionController(tmp_path, MemoryStore())
+    state, operation = capture_command(controller, "begin")
+    assert state == "started" and str(UUID(operation)) == operation
+    assert capture_command(controller, "begin") == ("busy", None)
+    assert capture_command(controller, "status", operation) == ("waiting", None)
+    assert capture_command(controller, "cancel", "invalid") == ("failed", None)
+    controller.handle({"type": "ping", "incognito": True, "incognito_allowed": True}, ORIGIN)
+    assert capture_command(controller, "status", operation) == ("extension_ready", None)
+    hello = controller.handle({"type": "hello"}, ORIGIN)
+    controller.handle(dict(type="capture", operation_id=operation, nonce=hello["nonce"], consent=True,
+                           incognito=True, store_id="incognito-store", cookies=[sample()]), ORIGIN)
+    assert capture_command(controller, "status", operation) == ("imported", None)
+    assert capture_command(controller, "cancel", operation) == ("imported", None)
+
+
+def test_native_capture_cancellation_is_scoped_and_expiry_releases_the_slot(tmp_path, monkeypatch):
+    from uuid import uuid4
+    from morgan_media_downloader.youtube_companion import bridge
+    from morgan_media_downloader.youtube_companion.capture_commands import capture_command
+
+    controller = bridge.CompanionController(tmp_path, MemoryStore())
+    first = controller.begin()
+    assert capture_command(controller, "cancel", str(uuid4())) == ("expired", None)
+    assert capture_command(controller, "status", first) == ("waiting", None)
+    assert capture_command(controller, "cancel", first) == ("cancelled", None)
+    assert capture_command(controller, "status", first) == ("expired", None)
+    _, second = capture_command(controller, "begin")
+    now = bridge.time.time()
+    monkeypatch.setattr(bridge.time, "time", lambda: now + 301)
+    assert capture_command(controller, "status", second) == ("expired", None)
+    assert capture_command(controller, "begin")[0] == "started"
+
+
 def test_native_capture_requires_pending_origin_consent_and_is_single_use(tmp_path):
     from morgan_media_downloader.youtube_companion.bridge import CompanionController, ORIGIN
     controller = CompanionController(tmp_path, MemoryStore())

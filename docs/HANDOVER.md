@@ -132,6 +132,15 @@
   Local verification: 97 focused tests and nine protocol fixtures passed;
   the full suite reported 1,373 passed and the same 21 local permission
   failures. The registration UI and frozen wrapper require hosted validation.
+- Native Companion now also arms a five-minute capture with explicit consent
+  and polls or cancels only that operation. An active request is not replaced.
+  Swift sees only a capture ID and status, and distinguishes a saved session
+  from verified account access. The local lifecycle fixture used a synthetic
+  in-memory store; the frozen check arms and cancels in a temporary home
+  without sending cookies. Real Chrome capture, Keychain consent, session
+  management and Disconnect are not qualified by this check.
+  Local: 99 focused tests and nine protocol fixtures passed; full suite:
+  1,375 passed and the same 21 local permission failures, no skips.
 - Preserve unrelated untracked native screen review and October plan drafts.
   No local Apple build tools, real accounts, install, main merge, or release.
 

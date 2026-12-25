@@ -11,6 +11,7 @@ import plistlib
 import struct
 import subprocess
 import tempfile
+from uuid import UUID
 
 ORIGIN = "chrome-extension://cplbbpknliffempndiphmhaolpgipdgn/"
 HOST = "com.morgan.media_downloader.youtube"
@@ -59,6 +60,22 @@ def verify_native_registration(helper: Path) -> int:
                 or not wrapper.is_file() or not os.access(wrapper, os.X_OK)
                 or {path.name for path in wrapper.parent.iterdir()} != {"host"} or (home / "Desktop").exists()):
             raise RuntimeError("Unexpected user-level Companion registration")
+        def capture(*arguments):
+            reply = subprocess.run([str(helper), "--native-capture", *arguments], stdin=subprocess.DEVNULL,
+                                   capture_output=True, timeout=30, cwd=home,
+                                   env={"HOME": str(home), "PATH": "/usr/bin:/bin", "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+            if reply.returncode or reply.stderr or len(reply.stdout) > 256:
+                raise RuntimeError("Invalid Companion capture command result")
+            return json.loads(reply.stdout)
+
+        started = capture("begin")
+        operation = str(UUID(started["operation"]))
+        if (started != {"status": "started", "operation": operation}
+                or capture("begin") != {"status": "busy", "operation": None}
+                or capture("status", operation) != {"status": "waiting", "operation": None}
+                or capture("cancel", operation) != {"status": "cancelled", "operation": None}
+                or capture("status", operation) != {"status": "expired", "operation": None}):
+            raise RuntimeError("Native Companion capture lifecycle did not match the disposable operation")
         return verify_protocol([str(wrapper)])
 
 

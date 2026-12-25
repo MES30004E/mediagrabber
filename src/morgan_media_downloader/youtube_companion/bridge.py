@@ -62,8 +62,12 @@ class CompanionController:
             os.replace(temporary, self.root / name)
         finally: temporary.unlink(missing_ok=True)
 
-    def begin(self):
+    def begin(self, *, replace=True):
         with self._lock():
+            if not replace:
+                pending = self._read("pending.json")
+                if pending and time.time() < pending["expires"]:
+                    raise BlockingIOError("capture.active")
             operation = str(uuid4())
             self._write("pending.json", {"operation_id": operation, "nonce": secrets.token_hex(32), "expires": time.time() + 300})
             return operation
@@ -80,7 +84,7 @@ class CompanionController:
         except BlockingIOError:
             return None  # Native host may be awaiting Keychain approval; don't freeze Qt.
 
-    def poll_status(self, operation_id, *, expire=False):
+    def poll_status(self, operation_id, *, expire=False, cancel=False):
         """Reconcile completion and expiry atomically with the capture writer.
 
         A Keychain prompt can outlive the authorization deadline. While its
@@ -97,6 +101,9 @@ class CompanionController:
                 if expire or time.time() >= pending["expires"]:
                     (self.root / "pending.json").unlink()
                     return {"expired": True}
+                if cancel:
+                    (self.root / "pending.json").unlink()
+                    return {"cancelled": True}
                 return {"operation_id": operation_id, "extension_ready": pending.get("extension_ready"),
                         "reported_at": pending.get("reported_at")}
         except BlockingIOError:
