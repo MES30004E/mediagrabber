@@ -1,12 +1,14 @@
 # Durable development handover
 
-## Active native branch — 24 December 2026
+## Active native branch — 25 December 2026
 
 - Product target: native SwiftUI MediaGrabber. Keep the validated Python
   application as the fallback. The older handover below is historical.
-- Published development HEAD: `ae740df0508c1b343270f96391ce3f7bebb27643`
-  on `codex/native-mediagrabber`.
-  [Full validation run 51622452867](https://github.com/MES30004E/mediagrabber/actions/runs/51622452867)
+- Published development HEAD: `538478c81643554ecb8797026be137d44cb946ed`
+  on `codex/native-mediagrabber`. Check
+  [run 51765855649](https://github.com/MES30004E/mediagrabber/actions/runs/51765855649)
+  for exact-source and signed-package results before claiming qualification.
+- Previous `ae740df` [validation run 51622452867](https://github.com/MES30004E/mediagrabber/actions/runs/51622452867)
   queued Apple Silicon source and signed-package jobs independently. Both
   ended without acquiring a runner; Linux passed 1,352 Python tests and
   all 10 Companion tests. Neither native job ran.
@@ -28,17 +30,16 @@
   with a generated loopback fixture. The exact Swift files built on
   [hosted Intel macOS run 51619065767](https://github.com/MES30004E/mediagrabber/actions/runs/51619065767).
   The signed Apple Silicon packaged run still needs to exercise the new
-  transfer path. The marker requires journal recovery and verified Library
-  import; it does not assert that the matching row is visible in the History
-  table; the independent History follow-up below addresses that.
-  Published `ae740df` enables reviewed downloads for a staged
+  transfer path. The gate requires journal recovery, verified Library
+  import and the completed transfer row in the mounted History table.
+  The published branch enables reviewed downloads for a staged
   embedded-worker bundle that declares the capability, and removes the
   smoke-only permission bypass.
   [Intel run 51620399009](https://github.com/MES30004E/mediagrabber/actions/runs/51620399009)
   built the app and passed the focused policy test (one test, zero failures).
   Local packaging/backend checks passed 161 tests and nine protocol
   fixtures. This is not a signed-package transfer or Finder-launch result.
-- The History smoke follow-up matches the transfer by its recovered
+- The published History smoke matches the transfer by its recovered
   attempt ID and waits for the completed row to mount in both capture
   appearances. The packaging verifier rejects missing or duplicate
   History evidence. [Intel build 51621146243](https://github.com/MES30004E/mediagrabber/actions/runs/51621146243)
@@ -47,6 +48,12 @@
   The full local Python suite on this follow-up ran 1,352 tests: 1,331
   passed and the same 21 previously recorded Keychain and `/bin/ps`
   permission cases failed. No failures were skipped or reclassified.
+- The local archive verifier now checks the boolean Download capability and
+  requires an owner-executable bundled worker for embedded-media previews.
+  It checks the original bundle and extracted copy and does not replace
+  macOS signature, actual worker launch, or real transfer checks.
+  All 46 focused packaging tests passed. The full local suite reported
+  1,338 passed and the same 21 Keychain and `/bin/ps` permission failures.
 - The published validation workflow queues the disposable package job
   independently from the source jobs. Repeated Apple Silicon acquisition
   failures previously prevented packaging from entering the queue at all.

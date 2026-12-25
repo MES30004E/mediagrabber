@@ -155,6 +155,47 @@ def test_native_preview_archive_preserves_files_and_executable_bits(tmp_path):
         roundtrip(app, destination)
 
 
+@pytest.mark.parametrize(("packaging", "capability", "worker_mode"), [
+    ("none", True, 0o755),
+    ("adjacent-tools", True, 0o755),
+    ("embedded-worker", None, 0o755),
+    ("embedded-worker", 1, 0o755),
+    ("embedded-worker", True, None),
+    ("embedded-worker", True, 0o644),
+    ("embedded-worker", True, 0o755),
+])
+def test_native_preview_archive_requires_consistent_download_capability(
+    tmp_path, packaging, capability, worker_mode,
+):
+    executable = tmp_path / "built"
+    executable.write_bytes(b"synthetic app binary")
+    icon = Path(__file__).resolve().parents[1] / "resources/AppIcon.icns"
+    app = stage(executable, icon, tmp_path)
+    contents = app / "Contents"
+    plist = contents / "Info.plist"
+    metadata = plistlib.loads(plist.read_bytes())
+    metadata["MediaGrabberMediaPackaging"] = packaging
+    if capability is not None:
+        metadata["MediaGrabberReviewedDownloads"] = capability
+    plist.write_bytes(plistlib.dumps(metadata))
+    worker = contents / "MacOS/MediaGrabberWorker"
+    if worker_mode is not None:
+        worker.write_bytes(b"synthetic worker")
+        worker.chmod(worker_mode)
+    destination = tmp_path / "archive"
+    destination.mkdir()
+
+    if packaging == "embedded-worker" and capability is True and worker_mode == 0o755:
+        restored = roundtrip(app, destination)
+        saved = plistlib.loads((restored / "Contents/Info.plist").read_bytes())
+        assert saved["MediaGrabberReviewedDownloads"] is True
+        assert (restored / "Contents/MacOS/MediaGrabberWorker").stat().st_mode & stat.S_IXUSR
+    else:
+        with pytest.raises(ValueError, match="Native preview Download capability"):
+            roundtrip(app, destination)
+        assert not list(destination.iterdir())
+
+
 @pytest.mark.parametrize("changed", ["display-name", "bundle-name", "icon-bytes"])
 def test_native_preview_archive_rejects_misbranded_final_bundle(tmp_path, changed):
     executable = tmp_path / "built"

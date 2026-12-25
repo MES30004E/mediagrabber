@@ -36,7 +36,7 @@ def fingerprint(app: Path):
     return entries
 
 
-def verify_branding(app: Path, entries: dict) -> None:
+def verify_branding(app: Path, entries: dict) -> dict:
     contents = app / "Contents"
     try:
         plist = contents / "Info.plist"
@@ -57,8 +57,21 @@ def verify_branding(app: Path, entries: dict) -> None:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         if len(icon) != 3 or icon[0] != "file" or icon[2] != digest:
             raise ValueError("The bundled icon is not the original icon")
+        return metadata
     except (OSError, ValueError, TypeError) as error:
         raise ValueError(f"Native preview branding verification failed: {error}") from error
+
+
+def verify_download_capability(metadata: dict, entries: dict) -> None:
+    packaging = metadata.get("MediaGrabberMediaPackaging")
+    enabled = metadata.get("MediaGrabberReviewedDownloads", False)
+    if (packaging not in ("none", "adjacent-tools", "embedded-worker")
+            or type(enabled) is not bool or enabled != (packaging == "embedded-worker")):
+        raise ValueError("Native preview Download capability does not match its media packaging")
+    if enabled:
+        worker = entries.get("Contents/MacOS/MediaGrabberWorker", ())
+        if len(worker) != 3 or worker[0] != "file" or not worker[1] & stat.S_IXUSR:
+            raise ValueError("Native preview Download capability requires an executable bundled worker")
 
 
 def roundtrip(app: Path, destination: Path) -> Path:
@@ -71,7 +84,7 @@ def roundtrip(app: Path, destination: Path) -> Path:
     before = fingerprint(app)
     if not before:
         raise ValueError("Native preview is empty")
-    verify_branding(app, before)
+    verify_download_capability(verify_branding(app, before), before)
     archive_path = destination / "native-preview.tar.gz"
     with tarfile.open(archive_path, "x:gz", dereference=True) as archive:
         archive.add(app, arcname=APP_NAME)
@@ -94,7 +107,7 @@ def roundtrip(app: Path, destination: Path) -> Path:
     after = fingerprint(restored)
     if after != before or fingerprint(app) != before:
         raise ValueError("Native preview changed during archive round trip")
-    verify_branding(restored, after)
+    verify_download_capability(verify_branding(restored, after), after)
     return restored
 
 
