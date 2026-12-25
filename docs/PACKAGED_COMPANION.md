@@ -25,10 +25,10 @@ it does not indicate that frozen mode uses a development launcher.
 
 ## Qualification
 
-The hosted **Packaged runtime integration (not release qualification)** job runs after the
-full Linux Python/extension suite and macOS backend/Swift checks. It invokes the
-existing spec directly, in runner-temporary build/output folders; it does not run
-the local replacement script or install an app on the developer's Mac.
+The hosted **Packaged fallback runtime integration (not release qualification)**
+job invokes the existing spec directly (in parallel with Linux and Swift jobs),
+in runner-temporary build/output folders. It does not run the local replacement
+script or install an app on the developer's Mac.
 
 `scripts/check_packaged_companion.py` checks GUI bundle identity, an arm64 Mach-O
 helper, shipped extension identity/assets and five real helper subprocess cases:
@@ -42,6 +42,14 @@ The design follows the official [PyInstaller spec/bundle documentation](https://
 Do not run PyInstaller, Apple licence-gated tools or local signing as part of this
 qualification: packaging is hosted. Source tests alone do not prove a frozen
 helper runs; inspect the actual hosted job before declaring that result.
+
+The media-enabled native preview stages the same extension assets and a separate
+`MediaGrabberCompanionHost` built from the same Python entry point. The app,
+helper and extension remain together after signed archive extraction. The
+`--native-preview` verifier checks the native bundle identity, the same pinned
+extension ID, and all five framing cases with a temporary home. It does not
+register the host, change Chrome, or access the user's Keychain. Native Connect
+and guided capture remain separate from the packaged helper check.
 
 ## Still not a release
 

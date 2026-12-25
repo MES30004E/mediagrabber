@@ -4,11 +4,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import plistlib
 from pathlib import Path
 import re
 import shutil
 import tempfile
+
+COMPANION_FILES = ("manifest.json", "core.mjs", "popup.js", "popup.html", "popup.css")
+COMPANION_HOST = "MediaGrabberCompanionHost"
 
 
 def checked_media_tools(stage: Path) -> list[Path]:
@@ -34,7 +38,8 @@ def checked_media_tools(stage: Path) -> list[Path]:
 
 def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path | None = None,
           media_in_worker: bool = False, source_revision: str | None = None,
-          provider_license: Path | None = None) -> Path:
+          provider_license: Path | None = None, companion_host: Path | None = None,
+          companion_extension: Path | None = None) -> Path:
     if source_revision is not None and re.fullmatch(r"[0-9a-f]{40}", source_revision) is None:
         raise ValueError("Expected a full lowercase source revision")
     if not executable.is_file() or executable.is_symlink():
@@ -51,6 +56,13 @@ def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path 
         provider_license.is_symlink() or not provider_license.is_file() or provider_license.stat().st_size == 0
     ):
         raise ValueError("Expected the pinned provider license as a nonempty regular file")
+    if companion_host is not None or companion_extension is not None:
+        if (companion_host is None or companion_extension is None
+                or companion_host.is_symlink() or not companion_host.is_file() or not os.access(companion_host, os.X_OK)
+                or companion_extension.is_symlink() or not companion_extension.is_dir()
+                or any(path.is_symlink() or not path.is_file() or path.stat().st_size == 0
+                       for path in (companion_extension / name for name in COMPANION_FILES))):
+            raise ValueError("Expected a complete native Companion payload")
 
     # A unique child guarantees we never overwrite an installed or staged app.
     root = Path(tempfile.mkdtemp(prefix="native-preview-", dir=destination))
@@ -63,6 +75,14 @@ def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path 
     shutil.copyfile(executable, binary)
     binary.chmod(0o755)
     shutil.copyfile(icon, resources / "AppIcon.icns")
+    if companion_host is not None and companion_extension is not None:
+        host = binaries / COMPANION_HOST
+        shutil.copyfile(companion_host, host)
+        host.chmod(0o755)
+        extension = resources / "companion/chrome"
+        extension.mkdir(parents=True)
+        for name in COMPANION_FILES:
+            shutil.copyfile(companion_extension / name, extension / name)
     if provider_license is not None:
         provider_notices = resources / "licenses" / "bgutil-ytdlp-pot-provider"
         provider_notices.mkdir(parents=True)
@@ -109,7 +129,10 @@ if __name__ == "__main__":
     parser.add_argument("--media-in-worker", action="store_true")
     parser.add_argument("--source-revision")
     parser.add_argument("--provider-license", type=Path)
+    parser.add_argument("--companion-host", type=Path)
+    parser.add_argument("--companion-extension", type=Path)
     args = parser.parse_args()
     print(stage(args.executable, args.icon, args.destination, media_stage=args.media_stage,
                 media_in_worker=args.media_in_worker, source_revision=args.source_revision,
-                provider_license=args.provider_license))
+                provider_license=args.provider_license, companion_host=args.companion_host,
+                companion_extension=args.companion_extension))

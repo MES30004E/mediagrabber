@@ -234,6 +234,49 @@ def test_provider_license_from_pinned_checkout_survives_preview_archive(tmp_path
     assert (restored / "Contents/Resources/licenses/bgutil-ytdlp-pot-provider/LICENSE").read_bytes() == license_file.read_bytes()
 
 
+@pytest.mark.parametrize("invalid", [None, "missing asset", "linked asset", "nonexecutable host"])
+def test_native_preview_stages_exact_companion_files_and_executable_host(tmp_path, invalid):
+    root = Path(__file__).resolve().parents[1]
+    binary = tmp_path / "built"
+    binary.write_bytes(b"Synthetic Swift app")
+    host = tmp_path / "built-host"
+    host.write_bytes(b"Synthetic Companion host")
+    host.chmod(0o644 if invalid == "nonexecutable host" else 0o700)
+    extension = tmp_path / "extension"
+    extension.mkdir()
+    names = {"manifest.json", "core.mjs", "popup.js", "popup.html", "popup.css"}
+    for name in names:
+        source = root / "companion/chrome" / name
+        target = extension / name
+        if name == "popup.js" and invalid == "missing asset":
+            continue
+        if name == "popup.js" and invalid == "linked asset":
+            target.symlink_to(source)
+        else:
+            target.write_bytes(source.read_bytes())
+    (extension / "local-export.txt").write_text("Synthetic non-distributable file")
+    result = subprocess.run([
+        sys.executable, str(root / "scripts/stage_native_preview.py"), str(binary),
+        str(root / "resources/AppIcon.icns"), str(tmp_path),
+        "--companion-host", str(host), "--companion-extension", str(extension),
+    ], capture_output=True, text=True, timeout=20)
+    if invalid:
+        assert result.returncode != 0
+        assert "Expected a complete native Companion payload" in result.stderr
+        assert not list(tmp_path.glob("native-preview-*"))
+        return
+    assert result.returncode == 0, result.stderr
+    archive_stage = tmp_path / "companion archive"
+    archive_stage.mkdir()
+    contents = roundtrip(Path(result.stdout.strip()), archive_stage) / "Contents"
+    shipped = contents / "Resources/companion/chrome"
+    assert {entry.name for entry in shipped.iterdir()} == names
+    assert all((shipped / name).read_bytes() == (extension / name).read_bytes() for name in names)
+    installed_host = contents / "MacOS/MediaGrabberCompanionHost"
+    assert installed_host.read_bytes() == host.read_bytes()
+    assert installed_host.stat().st_mode & stat.S_IXUSR
+
+
 @pytest.mark.parametrize("bad_license", ["missing", "symlink", "empty"])
 def test_invalid_provider_license_fails_before_creating_bundle(tmp_path, bad_license):
     root = Path(__file__).resolve().parents[1]

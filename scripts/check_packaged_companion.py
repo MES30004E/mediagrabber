@@ -29,7 +29,7 @@ def verify_protocol(command: list[str]) -> int:
     with tempfile.TemporaryDirectory(prefix="morgan-host-smoke-") as directory:
         for origin, request, expected in cases:
             process = subprocess.run([*command, origin], input=request, capture_output=True,
-                                     timeout=30, cwd=directory, env=environment)
+                                     timeout=30, cwd=directory, env={**environment, "HOME": directory})
             if process.returncode or process.stderr or len(process.stdout) < 4:
                 raise RuntimeError("Native host did not return a clean framed response")
             length, = struct.unpack("=I", process.stdout[:4])
@@ -41,14 +41,18 @@ def verify_protocol(command: list[str]) -> int:
     return len(cases)
 
 
-def verify_bundle(app: Path) -> dict:
+def verify_bundle(app: Path, *, native_preview: bool = False) -> dict:
     app = app.resolve(strict=True)
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-    if info.get("CFBundleIdentifier") != "com.morgan.media-downloader" or info.get("CFBundleExecutable") != "Morgan Media Downloader":
+    identifier, executable, host = (
+        ("com.mediagrabber.preview", "MediaGrabber", "MediaGrabberCompanionHost") if native_preview else
+        ("com.morgan.media-downloader", "Morgan Media Downloader", "MorganNativeHost")
+    )
+    if info.get("CFBundleIdentifier") != identifier or info.get("CFBundleExecutable") != executable:
         raise RuntimeError("Unexpected app identity or GUI entry point")
     if any(info.get(key) != "MediaGrabber" for key in ("CFBundleName", "CFBundleDisplayName")):
-        raise RuntimeError("Fallback bundle is missing MediaGrabber display branding")
-    helper = app / "Contents/MacOS/MorganNativeHost"
+        raise RuntimeError("Bundle is missing MediaGrabber display branding")
+    helper = app / "Contents/MacOS" / host
     if helper.is_symlink() or not helper.is_file() or not os.access(helper, os.X_OK):
         raise RuntimeError("Packaged native host is missing or not an executable")
     architecture = subprocess.run(["/usr/bin/file", "-b", str(helper)], capture_output=True, text=True, check=True).stdout
@@ -57,7 +61,8 @@ def verify_bundle(app: Path) -> dict:
     extension = app / "Contents/Resources/companion/chrome"
     for name in ("manifest.json", "core.mjs", "popup.js", "popup.html", "popup.css"):
         resource = extension / name
-        if not resource.is_file() or not resource.resolve().is_relative_to(app):
+        if (not resource.is_file() or not resource.resolve().is_relative_to(app)
+                or (native_preview and (resource.is_symlink() or extension.is_symlink()))):
             raise RuntimeError("Companion asset is missing or escapes the bundle")
     manifest = json.loads((extension / "manifest.json").read_text())
     if manifest.get("name") != "MediaGrabber YouTube Cookie Companion" or manifest.get("action", {}).get("default_title") != "MediaGrabber YouTube Session":
@@ -74,5 +79,6 @@ def verify_bundle(app: Path) -> dict:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path)
+    parser.add_argument("--native-preview", action="store_true")
     arguments = parser.parse_args()
-    print(json.dumps(verify_bundle(arguments.app), sort_keys=True))
+    print(json.dumps(verify_bundle(arguments.app, native_preview=arguments.native_preview), sort_keys=True))

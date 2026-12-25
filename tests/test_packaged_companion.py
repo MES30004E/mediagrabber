@@ -1,11 +1,39 @@
 import json
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 
 import pytest
 
-from scripts.check_packaged_companion import verify_protocol
+from scripts.check_packaged_companion import verify_bundle, verify_protocol
+from scripts.stage_native_preview import stage
+
+
+@pytest.mark.parametrize("changed", ["identity", "extension"])
+def test_native_companion_verifier_rejects_wrong_bundle_or_extension_identity(tmp_path, changed, monkeypatch):
+    root = Path(__file__).resolve().parents[1]
+    app = stage(Path(sys.executable), root / "resources/AppIcon.icns", tmp_path,
+                companion_host=Path("/bin/sh"), companion_extension=root / "companion/chrome")
+    contents = app / "Contents"
+    info = contents / "Info.plist"
+    manifest = contents / "Resources/companion/chrome/manifest.json"
+    if changed == "identity":
+        metadata = plistlib.loads(info.read_bytes())
+        metadata["CFBundleExecutable"] = "Other executable"
+        info.write_bytes(plistlib.dumps(metadata))
+        error = "Unexpected app identity"
+    else:
+        data = json.loads(manifest.read_text())
+        data["key"] = "YWJj"
+        manifest.write_text(json.dumps(data))
+        error = "extension identity"
+        # The hosted job does the actual Mach-O and framing checks; this
+        # unit fixture exercises the metadata and asset trust boundary.
+        monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs:
+                            subprocess.CompletedProcess(args, 0, stdout="Mach-O executable arm64"))
+    with pytest.raises(RuntimeError, match=error):
+        verify_bundle(app, native_preview=True)
 
 
 def test_packaging_checker_exercises_actual_host_without_checkout_import_path(tmp_path):

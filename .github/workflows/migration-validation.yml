@@ -162,7 +162,14 @@ jobs:
           set -euo pipefail
           executable="$(swift build --package-path swift --show-bin-path)/MediaGrabber"
           provider="$GITHUB_WORKSPACE/bgutil-ytdlp-pot-provider"
-          bundle="$(python scripts/stage_native_preview.py "$executable" resources/AppIcon.icns "$RUNNER_TEMP" --media-stage "$MORGAN_MEDIA_STAGE" --media-in-worker --source-revision "$GITHUB_SHA" --provider-license "$provider/LICENSE")"
+          host_stage=$(mktemp -d "$RUNNER_TEMP/mediagrabber-companion-host.XXXXXX")
+          python -m PyInstaller --noconfirm --clean --onefile --console --name MediaGrabberCompanionHost \
+            --paths src --exclude-module PySide6 --exclude-module yt_dlp --distpath "$host_stage/dist" \
+            --workpath "$host_stage/work" --specpath "$host_stage" native_host_launcher.py
+          bundle="$(python scripts/stage_native_preview.py "$executable" resources/AppIcon.icns "$RUNNER_TEMP" \
+            --media-stage "$MORGAN_MEDIA_STAGE" --media-in-worker --source-revision "$GITHUB_SHA" \
+            --provider-license "$provider/LICENSE" --companion-host "$host_stage/dist/MediaGrabberCompanionHost" \
+            --companion-extension "$GITHUB_WORKSPACE/companion/chrome")"
           install -m 644 "$MORGAN_PROVIDER_STAGE/licenses/NODE_LICENSE" "$bundle/Contents/Resources/licenses/NODE_LICENSE"
           worker_stage=$(mktemp -d "$RUNNER_TEMP/mediagrabber-media-worker.XXXXXX")
           python -m PyInstaller --noconfirm --clean --onefile --console --name MediaGrabberWorker \
@@ -174,6 +181,7 @@ jobs:
             --workpath "$worker_stage/work" --specpath "$worker_stage" backend_worker_launcher.py
           install -m 755 "$worker_stage/dist/MediaGrabberWorker" "$bundle/Contents/MacOS/MediaGrabberWorker"
           codesign --verify --strict "$bundle/Contents/MacOS/MediaGrabberWorker"
+          codesign --verify --strict "$bundle/Contents/MacOS/MediaGrabberCompanionHost"
           codesign --force --sign - "$bundle"
           codesign --verify --deep --strict "$bundle"
           relocated=$(mktemp -d "$RUNNER_TEMP/Relocated Native Preview.XXXXXX")
@@ -181,6 +189,7 @@ jobs:
           cmp "$provider/LICENSE" "$bundle/Contents/Resources/licenses/bgutil-ytdlp-pot-provider/LICENSE"
           cmp "$MORGAN_PROVIDER_STAGE/licenses/NODE_LICENSE" "$bundle/Contents/Resources/licenses/NODE_LICENSE"
           codesign --verify --deep --strict "$bundle"
+          python scripts/check_packaged_companion.py "$bundle" --native-preview
           env -i PATH=/usr/bin:/bin HOME="$relocated" TMPDIR="$RUNNER_TEMP" MEDIAGRABBER_BUNDLE_PROBE=1 \
             "$bundle/Contents/MacOS/MediaGrabberWorker" --check-bundled-javascript
           export MEDIAGRABBER_SMOKE_OUTPUT MEDIAGRABBER_SMOKE_STATE

@@ -99,6 +99,14 @@
   same 21 Keychain/`/bin/ps` permission failures, with no skips. Native
   onboarding, capture, persistent session management and the hosted Swift
   checks for this change are open.
+- The signed native preview now stages the five named Chrome assets and
+  an independent `MediaGrabberCompanionHost` without changing the pinned
+  extension ID or fallback wrapper. The relocated preview must pass strict
+  signing and the existing five offline framing probes, with a temporary
+  home and no automatic browser registration. This is a packaging step
+  toward native onboarding, not a completed Connect/capture workflow.
+  Local: 56 focused tests and nine protocol fixtures passed. Full suite:
+  1,363 passed and the same 21 local permission failures, with no skips.
 - Preserve unrelated untracked native screen review and October plan drafts.
   No local Apple build tools, real accounts, install, main merge, or release.
 
