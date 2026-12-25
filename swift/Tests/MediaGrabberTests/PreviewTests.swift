@@ -328,6 +328,8 @@ final class PreviewTests: XCTestCase {
         } catch let interruption as ReviewedTransfer.BatchInterrupted {
             XCTAssertTrue(authFailure)
             XCTAssertTrue(interruption.needsAuthentication)
+            XCTAssertTrue(interruption.message.contains("Authentication"))
+            XCTAssertFalse(interruption.message.contains("Enable a signed-in browser"))
             XCTAssertEqual(interruption.result, .init(repeated: 1))
             let receipt = try await journal.latestBatchReceipt()
             XCTAssertEqual(receipt?.state, .interrupted)

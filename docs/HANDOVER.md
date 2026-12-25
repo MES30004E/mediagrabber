@@ -4,8 +4,11 @@
 
 - Product target: native SwiftUI MediaGrabber. Keep the validated Python
   application as the fallback. The older handover below is historical.
-- Published development HEAD: `9e2bebbd48482ccf6bf528b11edd2d96abf31a9f`
-  on `codex/native-mediagrabber`. Check
+- Published development HEAD: `fb39a3eccf4d2408c1e9ec807aa05f9b212a096c`
+  on `codex/native-mediagrabber`. Registration, capture and Disconnect are
+  in [hosted run 51816605553](https://github.com/MES30004E/mediagrabber/actions/runs/51816605553).
+- Last all-jobs development checkpoint: `9e2bebbd48482ccf6bf528b11edd2d96abf31a9f`.
+  Check
   [run 51813275715](https://github.com/MES30004E/mediagrabber/actions/runs/51813275715)
   for the Download page and Companion package follow-ups. All three jobs
   passed: Linux 1,388 Python tests and 10 Companion tests; Apple Silicon
@@ -154,6 +157,12 @@
   Keychain acceptance remain outstanding. Local: 74 focused tests and nine
   protocol fixtures passed. Full suite: 1,377 passed and the same 21 local
   permission failures, no skips.
+- User-facing Companion rejection now names MediaGrabber. Native recovery
+  directs a saved session back to the native capture controls; batch failures
+  no longer tell all users to switch to browser cookies. Legacy support paths,
+  browser registration and Keychain identifiers were not renamed.
+  Local: 102 focused tests and nine protocol fixtures passed; full suite:
+  1,378 passed and the same 21 local permission failures, no skips.
 - Preserve unrelated untracked native screen review and October plan drafts.
   No local Apple build tools, real accounts, install, main merge, or release.
 

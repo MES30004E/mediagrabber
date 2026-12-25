@@ -3,6 +3,8 @@ import json
 import struct
 import sys
 
+from .. import DISPLAY_NAME
+
 MAX_MESSAGE = 131072
 
 
@@ -42,7 +44,7 @@ def main():
         if len(sys.argv) != 2 or sys.argv[1] != ORIGIN: raise ValueError("origin.rejected")
         result = CompanionController().handle(read_message(sys.stdin.buffer), sys.argv[1])
     except Exception:
-        result = {"status": "rejected", "message": "Capture rejected. Open Connect in Morgan, approve Incognito access and try again."}
+        result = {"status": "rejected", "message": f"Capture rejected. Start a capture in {DISPLAY_NAME}, then approve it in the Companion extension in Chrome Incognito."}
     try: write_message(sys.stdout.buffer, result)
     except Exception: return 1
     return 0

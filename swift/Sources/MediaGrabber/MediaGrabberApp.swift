@@ -1050,7 +1050,7 @@ private struct PreviewWorkspace: View {
                     if result.failure == .authenticationRequired {
                         showingAuthentication = true
                         status = usedSavedCompanion
-                            ? "The saved YouTube session couldn’t be used. Reconnect Companion in the fallback app, or choose another authorized authentication method, then analyse again."
+                            ? "The saved YouTube session couldn’t be used. Start a new capture under Set Up YouTube Companion, or choose another authorized authentication method, then analyse again."
                             : "This source requires a signed-in session. Choose an authorized method under Authentication, then analyse again."
                     } else if result.failure == .operationFailed("auth.companion_scope") {
                         showingAuthentication = true

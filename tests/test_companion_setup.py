@@ -133,6 +133,19 @@ def test_native_host_source_entrypoint_has_only_protocol_output(tmp_path):
     assert json.loads(process.stdout[4:]) == {"status": "ready", "protocol": 1}
 
 
+def test_native_host_rejection_uses_current_brand_and_guides_capture_without_changing_framing():
+    root = Path(__file__).resolve().parents[1]
+    process = subprocess.run([sys.executable, str(root / "native_host_launcher.py"), "chrome-extension://foreign/"],
+                             env={**os.environ, "PYTHONPATH": str(root / "src")}, input=b"",
+                             capture_output=True, timeout=5, check=True)
+    size, = struct.unpack("=I", process.stdout[:4])
+    assert size == len(process.stdout) - 4 and not process.stderr
+    reply = json.loads(process.stdout[4:])
+    assert reply["status"] == "rejected"
+    assert "MediaGrabber" in reply["message"] and "Incognito" in reply["message"]
+    assert "Morgan" not in reply["message"]
+
+
 def test_default_source_setup_and_cli_do_not_create_a_desktop_launcher(tmp_path, monkeypatch, capsys):
     from morgan_media_downloader.youtube_companion import setup
     result = setup.install(home=tmp_path)

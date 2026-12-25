@@ -42,7 +42,7 @@ enum ReviewedTransfer {
 
         var message: String {
             let state = cancelled ? "Batch stopped" : "Batch interrupted"
-            let recovery = needsAuthentication ? " Enable a signed-in browser and analyse again." :
+            let recovery = needsAuthentication ? " Reconnect your session or choose another authorized method under Authentication, then analyse again." :
                 (timedOut ? " A transfer stopped reporting progress." : "")
             return "\(state): \(result.summary); \(selectedCount - result.accountedFor) not completed. Files were kept; see History.\(recovery)"
         }

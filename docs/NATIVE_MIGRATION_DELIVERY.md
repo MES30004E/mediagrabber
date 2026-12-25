@@ -35,7 +35,7 @@ existing feature rows and evidence remain authoritative for the Python fallback.
 | P0 duplicate/archive (Q08) | Native review reads indexed candidates from the shared SQLite archive, checks file and volume evidence, offers Force and verified single-file relink, and rechecks eligible items before transfer. | Qualify real cross-volume failures, multi-file/large-file evidence and scale; preserve trusted identity reconciliation, no-overwrite and independent Library imports. |
 | P1 branding (RB01) | Native staged bundle retains original icon. Fallback and Companion display branding updated on `93352f7`, legacy registration and storage retained | Verify current hosted fallback bundle; audit remaining installer/archive filenames, About/menu and distributed documentation without losing compatibility. |
 | P1 Library and playback (V rows) | Independent persistent imports, search/sort/filter, selected-file thumbnails, AVKit playback and track menus. Explicit Library location replacement checks playability, not file identity | Actual populated visual/playback review, compatible format matrix, seek/fullscreen/track controls with real fixtures, storage recovery and qualified archive-to-Library import. |
-| P1 authentication + capabilities (AU/F/M rows) | Existing Python behaviors; native parity open | Guided Companion, temporary/persistent credentials, multi-site and Watch Later fixtures, routing and truthful safe failures; native conversion/subtitle/torrent controls. |
+| P1 authentication + capabilities (AU/F/M rows) | Native Download supports per-review browser/export/Companion selection, guided registration, consent-bound capture and Disconnect; Python still owns extraction and secure storage. | Qualify the newly hosted registration/capture/Disconnect UI, live Incognito and Keychain, session verification and remaining multisite/network/subtitle/torrent parity. |
 | P1 updates/package/distribution (R rows) | Existing Python artifact checks do not qualify Swift | Isolated signed archive, worker/resources/runtime verification, source and frozen launch, update rollback, visual review and release approval; exFAT destination unresolved. |
 
 Hosted qualification checkpoints (development only):
@@ -131,8 +131,8 @@ with verified worker/resource discovery.
   the original icon; the analysis-only hosted job compares the icon bytes
   and signs and verifies that bundle. The media-enabled archive verifier now
   checks the final bundle name, display name, executable/icon references and
-  original icon bytes before archiving and after extraction. This stricter
-  check has local fixture coverage; hosted execution is pending. About/menu
+  original icon bytes before archiving and after extraction. The stricter
+  gate passed on `9e2bebb` in run 51813275715. About/menu
   appearance and final installer identity still need qualification.
 - Python fallback: visible application and Companion names were updated on
   `93352f7`. The fallback bundle filename and executable in the packaging

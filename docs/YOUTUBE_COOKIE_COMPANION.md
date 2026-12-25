@@ -1,6 +1,6 @@
 # YouTube Cookie Companion
 
-Morgan's Python/PySide6 app can receive a deliberately captured **Chrome
+MediaGrabber’s Python/PySide6 fallback can receive a deliberately captured **Chrome
 Incognito** YouTube session. This is separate from ordinary browser-profile
 cookies. It does not decrypt Spotify, bypass Google verification, prove private
 content permission, or by itself qualify a standalone distributed app.
@@ -40,7 +40,7 @@ absolute paths to this checkout and Python, not bundled dependencies.
 2. Confirm extension ID **cplbbpknliffempndiphmhaolpgipdgn**. The committed public
    manifest key gives a stable identity; it is not a private signing key.
 3. Open extension **Details → Allow in Incognito**. Pin the extension. These
-   Chrome approvals are manual; Morgan never changes browser policy.
+   Chrome approvals are manual; MediaGrabber never changes browser policy.
 4. Open an existing development launcher, or run the source application:
 
    ```sh
@@ -50,7 +50,7 @@ absolute paths to this checkout and Python, not bundled dependencies.
 5. In **Settings → Accounts**, click **Connect YouTube with Chrome Incognito**
    (or Reconnect). This registers the host if needed and authorizes one capture
    for five minutes. Chrome opens Incognito; use one YouTube tab and sign in.
-6. From that Incognito window, open Morgan's extension. Check the consent box
+6. From that Incognito window, open the MediaGrabber Companion extension. Check the consent box
    and click **Capture YouTube Session**. It prepares the tab at YouTube's
    `robots.txt`, selects the cookie store containing that exact Incognito tab,
    and sends only YouTube cookies through Native Messaging.
@@ -158,7 +158,7 @@ PYTHONPATH=src .venv/bin/python -m morgan_media_downloader.youtube_companion.set
 `remove` deletes only the inspected host files and empty directories it owns;
 adding `--development-launcher` explicitly includes an owned legacy launcher.
 It does not delete the Keychain item implicitly. Run
-`disconnect` first. In Chrome's extensions page, manually **Remove** the Morgan
+`disconnect` first. In Chrome's extensions page, manually **Remove** the MediaGrabber
 extension. Control files contain no cookies; they may remain after removal, and
 pending authorizations expire after five minutes. No broad user-folder deletion.
 
