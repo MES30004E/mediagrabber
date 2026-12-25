@@ -4,12 +4,16 @@
 
 - Product target: native SwiftUI MediaGrabber. Keep the validated Python
   application as the fallback. The older handover below is historical.
-- Published development HEAD: `60013bfdf7c239afae2745497b443655bbd9ffbd`
+- Published development HEAD: `ae740df0508c1b343270f96391ce3f7bebb27643`
   on `codex/native-mediagrabber`.
-  [Full validation run 51619841039](https://github.com/MES30004E/mediagrabber/actions/runs/51619841039)
-  is against that SHA: 1,352 Linux Python tests and 10 Companion tests
-  passed. Check actual Apple Silicon and packaging results before claiming
-  qualification.
+  [Full validation run 51622452867](https://github.com/MES30004E/mediagrabber/actions/runs/51622452867)
+  queued Apple Silicon source and signed-package jobs independently. Both
+  ended without acquiring a runner; Linux passed 1,352 Python tests and
+  all 10 Companion tests. Neither native job ran.
+- Previous `60013bf` [run 51619841039](https://github.com/MES30004E/mediagrabber/actions/runs/51619841039)
+  passed 1,352 Linux Python tests and 10 Companion tests. Apple Silicon
+  never acquired a runner, so Swift did not execute and the dependent
+  package job was skipped. No Swift assertion failed in that run.
 - Previous commit `424d7ef`: the mixed-history regression passed on
   [Intel macOS](https://github.com/MES30004E/mediagrabber/actions/runs/51362683042).
   [Run 51617247873](https://github.com/MES30004E/mediagrabber/actions/runs/51617247873)
@@ -26,23 +30,24 @@
   The signed Apple Silicon packaged run still needs to exercise the new
   transfer path. The marker requires journal recovery and verified Library
   import; it does not assert that the matching row is visible in the History
-  table. Published `60013bf` does not enable transfers for a normal Finder
-  launch. The local follow-up enables reviewed downloads for a staged
+  table; the independent History follow-up below addresses that.
+  Published `ae740df` enables reviewed downloads for a staged
   embedded-worker bundle that declares the capability, and removes the
   smoke-only permission bypass.
   [Intel run 51620399009](https://github.com/MES30004E/mediagrabber/actions/runs/51620399009)
   built the app and passed the focused policy test (one test, zero failures).
   Local packaging/backend checks passed 161 tests and nine protocol
   fixtures. This is not a signed-package transfer or Finder-launch result.
-- The local History smoke follow-up matches the transfer by its recovered
+- The History smoke follow-up matches the transfer by its recovered
   attempt ID and waits for the completed row to mount in both capture
   appearances. The packaging verifier rejects missing or duplicate
   History evidence. [Intel build 51621146243](https://github.com/MES30004E/mediagrabber/actions/runs/51621146243)
-  is for the follow-up; it does not execute the packaged GUI smoke.
+  compiled the exact Swift files and passed the focused bundle policy test.
+  It did not execute the signed packaged GUI smoke.
   The full local Python suite on this follow-up ran 1,352 tests: 1,331
   passed and the same 21 previously recorded Keychain and `/bin/ps`
   permission cases failed. No failures were skipped or reclassified.
-- The next validation workflow queues the disposable package job
+- The published validation workflow queues the disposable package job
   independently from the source jobs. Repeated Apple Silicon acquisition
   failures previously prevented packaging from entering the queue at all.
   The package job still checks out the exact commit and runs the same

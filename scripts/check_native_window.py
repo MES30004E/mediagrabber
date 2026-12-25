@@ -60,6 +60,7 @@ REQUIRED_CONVERSION_CHECKS = {
 }
 REQUIRED_DOWNLOAD_CHECK = "NATIVE_DOWNLOAD loopback media verified through packaged worker and History"
 WORKSPACE_DOWNLOAD_CHECK = "NATIVE_DOWNLOAD workspace confirmed transfer retained in History"
+WORKSPACE_HISTORY_CHECK = "NATIVE_HISTORY completed loopback transfer reached the mounted table"
 CONVERT_AVAILABILITY = {
     False: "NATIVE_CONVERT workspace unavailable",
     True: "NATIVE_CONVERT workspace available",
@@ -125,10 +126,14 @@ def verify_runtime(stdout: str, *, media_tools: bool, expected_revision: str | N
     for marker in sorted(required):
         if lines.count(marker) != 1:
             raise ValueError(f"Expected exactly one runtime result: {marker}")
-    if not media_tools and (REQUIRED_DOWNLOAD_CHECK in lines or WORKSPACE_DOWNLOAD_CHECK in lines):
+    if not media_tools and any(marker in lines for marker in (
+        REQUIRED_DOWNLOAD_CHECK, WORKSPACE_DOWNLOAD_CHECK, WORKSPACE_HISTORY_CHECK,
+    )):
         raise ValueError("Analysis-only smoke reported a packaged download")
     if require_download_workspace and (not media_tools or lines.count(WORKSPACE_DOWNLOAD_CHECK) != 1):
         raise ValueError("Expected exactly one Download workspace completion")
+    if require_download_workspace and lines.count(WORKSPACE_HISTORY_CHECK) != 1:
+        raise ValueError("Expected exactly one completed transfer in the History table")
     reported = [line for line in lines if line.startswith("NATIVE_CONVERT ")]
     if reported != [CONVERT_AVAILABILITY[media_tools]]:
         raise ValueError("The launched native app did not report the expected Convert workspace availability")
@@ -183,7 +188,8 @@ def main(executable: str, *, media_tools: bool = False, require_download_workspa
                                 stdout=subprocess.PIPE, text=True)
     # Retain only the app's known diagnostic strata, never arbitrary stdout.
     safe_results = REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS | {
-        REQUIRED_DOWNLOAD_CHECK, WORKSPACE_DOWNLOAD_CHECK, *CONVERT_AVAILABILITY.values(),
+        REQUIRED_DOWNLOAD_CHECK, WORKSPACE_DOWNLOAD_CHECK, WORKSPACE_HISTORY_CHECK,
+        *CONVERT_AVAILABILITY.values(),
     }
     for line in result.stdout.splitlines():
         if line in safe_results or line.startswith(

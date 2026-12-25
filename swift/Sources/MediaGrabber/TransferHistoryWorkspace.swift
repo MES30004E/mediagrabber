@@ -135,6 +135,9 @@ struct TransferHistoryWorkspace: View {
                             TableColumn("Item") { record in
                                 Text(record.itemLabel)
                                     .help(record.itemLabel)
+                                    #if DEBUG
+                                    .onAppear { NativeWindowSmoke.recordHistoryRow(record) }
+                                    #endif
                             }
                             TableColumn("Status") { record in
                                 if let fileCheck, fileCheck.id == record.id, let evidence = fileCheck.evidence {

@@ -22,6 +22,8 @@ enum NativeWindowSmoke {
     private static var workspaceDownload: WorkspaceDownload?
     private static var workspaceDownloadResult: DownloadCompleted?
     private static var workspaceDownloadFinished = false
+    private static var expectedHistoryAttempt: UUID?
+    private static var historyAttemptMounted = false
     static let downloadFixtureCount = 240
 
     static var workspaceDownloadEnabled: Bool {
@@ -52,6 +54,12 @@ enum NativeWindowSmoke {
         guard workspaceDownloadEnabled, !workspaceDownloadFinished else { return }
         workspaceDownloadResult = result
         workspaceDownloadFinished = true
+    }
+
+    static func recordHistoryRow(_ record: TransferJournal.Record) {
+        guard workspaceDownloadEnabled, let expectedHistoryAttempt, record.id == expectedHistoryAttempt,
+              record.state == .completed else { return }
+        historyAttemptMounted = true
     }
 
     static func recordDownloadPage(visibleCount: Int, totalCount: Int) {
@@ -198,6 +206,7 @@ enum NativeWindowSmoke {
                 window.appearance = appearance
                 for screen in screens {
                     libraryPlayerReady = false
+                    if screen == .history { historyAttemptMounted = false }
                     show(screen, screen == .library ? libraryPlayback : nil)
                     if screen == .library {
                         for _ in 0..<60 {
@@ -205,6 +214,13 @@ enum NativeWindowSmoke {
                             try await Task.sleep(nanoseconds: 50_000_000)
                         }
                         guard libraryPlayerReady else { throw Failure.library }
+                    }
+                    if screen == .history && expectedHistoryAttempt != nil {
+                        for _ in 0..<60 {
+                            if historyAttemptMounted { break }
+                            try await Task.sleep(nanoseconds: 50_000_000)
+                        }
+                        guard historyAttemptMounted else { throw Failure.downloadHistory }
                     }
                     for (width, height) in [(720, 520), (900, 650), (1180, 820)] {
                         window.setContentSize(NSSize(width: width, height: height))
@@ -216,6 +232,9 @@ enum NativeWindowSmoke {
             }
             guard downloadPageReady else { throw Failure.geometry }
             guard conversionWorkspaceReady == (conversionWorker != nil) else { throw Failure.conversion }
+            if expectedHistoryAttempt != nil {
+                print("NATIVE_HISTORY completed loopback transfer reached the mounted table")
+            }
             print("NATIVE_CONVERT workspace \(conversionWorkspaceReady ? "available" : "unavailable")")
             print("NATIVE_DOWNLOAD populated preview rendered a bounded results page")
             print("NATIVE_LIBRARY embedded playback workspace verified")
@@ -261,6 +280,7 @@ enum NativeWindowSmoke {
                   record.mediaIdentity == nil,
                   try await HistoryLibraryImport.run(record.id, journal: journal, library: library) == .added([downloaded]),
                   library.catalog.entries.contains(where: { $0.url == downloaded }) else { throw Failure.downloadHistory }
+            expectedHistoryAttempt = record.id
         } catch { throw Failure.downloadHistory }
         print("NATIVE_DOWNLOAD loopback media verified through packaged worker and History")
         print("NATIVE_DOWNLOAD workspace confirmed transfer retained in History")

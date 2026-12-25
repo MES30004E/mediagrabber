@@ -243,13 +243,26 @@ def test_native_download_workspace_gate_cannot_be_satisfied_by_direct_service_sm
         check_native_window.verify_runtime(service_only, media_tools=True, require_download_workspace=True)
 
     marker = "NATIVE_DOWNLOAD workspace confirmed transfer retained in History"
+    history = "NATIVE_HISTORY completed loopback transfer reached the mounted table"
+    with pytest.raises(ValueError, match="completed transfer in the History table"):
+        check_native_window.verify_runtime(
+            f"{service_only}\n{marker}", media_tools=True, require_download_workspace=True,
+        )
     check_native_window.verify_runtime(
-        f"{service_only}\n{marker}", media_tools=True, require_download_workspace=True,
+        f"{service_only}\n{marker}\n{history}", media_tools=True, require_download_workspace=True,
     )
     with pytest.raises(ValueError, match="Download workspace completion"):
         check_native_window.verify_runtime(
-            f"{service_only}\n{marker}\n{marker}", media_tools=True, require_download_workspace=True,
+            f"{service_only}\n{marker}\n{marker}\n{history}",
+            media_tools=True, require_download_workspace=True,
+        )
+    with pytest.raises(ValueError, match="completed transfer in the History table"):
+        check_native_window.verify_runtime(
+            f"{service_only}\n{marker}\n{history}\n{history}",
+            media_tools=True, require_download_workspace=True,
         )
     analysis_only = "\n".join([*check_native_window.REQUIRED_NATIVE_CHECKS, "NATIVE_CONVERT workspace unavailable"])
     with pytest.raises(ValueError, match="Analysis-only smoke"):
         check_native_window.verify_runtime(f"{analysis_only}\n{marker}", media_tools=False)
+    with pytest.raises(ValueError, match="Analysis-only smoke"):
+        check_native_window.verify_runtime(f"{analysis_only}\n{history}", media_tools=False)
