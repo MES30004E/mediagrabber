@@ -1,0 +1,46 @@
+# Review the real native preview
+
+Use a trusted, already-built debug `MediaGrabber.app` staged by a supported
+macOS build. This check does not build, sign, install, move, or upload the app.
+The source revision metadata is a provenance cross-check, not a substitute for
+obtaining the bundle from a trusted build. Do not use an unknown download or
+your installed daily-use application.
+
+From the project root, choose a new output directory under the already-ignored
+`.tools` directory. Supply the full commit SHA of the build explicitly:
+
+```sh
+.venv/bin/python -B scripts/check_native_window.py \
+  '/absolute/path/to/MediaGrabber.app' \
+  --expected-revision FULL_BUILD_COMMIT_SHA \
+  --review-output .tools/native-review-for-this-build
+```
+
+The preview uses its own AppKit window capture. It does not take a desktop
+screenshot, require Accessibility permission, sign into a site, or use the
+normal application catalog, queue or browser profile. The launcher supplies a
+disposable home, state and temporary directory and does not pass inherited
+credentials or development-worker overrides. The media-enabled preview uses the
+existing generated loopback transfer; it does not fetch outside media.
+
+If a run passes, the private directory contains 18 analysis-only or 24
+media-enabled PNGs and `review.json` with the running revision, packaging type
+and SHA-256 of each retained frame. A failed app launch or capture validation
+does not export a review. The manifest always says human review is incomplete;
+rendering and geometric checks alone do not count as acceptance.
+
+Open the full-size PNGs before recording findings:
+
+- At 720×520, read all primary actions, labels and overflow controls; flag
+  clipping, overlapping controls, missing selection outlines and blocked scrolling.
+- At 900×650 and 1180×820, compare light and dark for contrast, hierarchy, sidebar
+  selection and table density. Check Review, History, Library playback and Convert
+  when the media-enabled bundle supplies it.
+- Separately test keyboard navigation, resizing while work is active and native
+  fullscreen. Record each result with the exact revision, workspace, size/theme,
+  and whether it was a screenshot inspection or a manual interaction. These
+  interactions are not exercised by PNG capture alone.
+
+Hosted validation still runs the existing ephemeral mode with no image upload.
+There is no locally available native bundle for the current development tip, so
+no new visual review has been recorded. Keep review output out of commits.

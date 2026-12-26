@@ -1,4 +1,4 @@
-"""Check the hosted debug app's own-window captures without uploading images."""
+"""Check debug preview windows, optionally retaining a private local review."""
 from __future__ import annotations
 
 import os
@@ -7,10 +7,12 @@ import hashlib
 import json
 from contextlib import closing, contextmanager, nullcontext
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import plistlib
 import re
 import sqlite3
 from pathlib import Path
 import subprocess
+import tempfile
 from threading import Thread
 import wave
 from PIL import Image
@@ -179,14 +181,16 @@ def verify_captures(output: Path, *, media_tools: bool = False) -> None:
                 raise ValueError(f"{theme} {size}: native workspace captures are not distinct")
 
 
-def main(executable: str, *, media_tools: bool = False, require_download_workspace: bool = False) -> None:
+def main(executable: str, *, media_tools: bool = False, require_download_workspace: bool = False,
+         environment: dict[str, str] | None = None, cwd: Path | None = None) -> None:
     if require_download_workspace and not media_tools:
         raise ValueError("Download workspace completion requires the media-enabled bundle")
-    output = Path(os.environ["MEDIAGRABBER_SMOKE_OUTPUT"])
+    base_environment = os.environ if environment is None else environment
+    output = Path(base_environment["MEDIAGRABBER_SMOKE_OUTPUT"])
     if not output.is_absolute() or output.is_symlink() or not output.is_dir() or any(output.iterdir()):
         raise ValueError("Expected a fresh absolute capture directory")
-    prepare_library_fixture(Path(os.environ["MEDIAGRABBER_SMOKE_STATE"]))
-    env = {key: value for key, value in os.environ.items() if not key.startswith("MEDIAGRABBER_DEV_")}
+    prepare_library_fixture(Path(base_environment["MEDIAGRABBER_SMOKE_STATE"]))
+    env = {key: value for key, value in base_environment.items() if not key.startswith("MEDIAGRABBER_DEV_")}
     expected_revision = env.get("GITHUB_SHA")
     if expected_revision is not None and re.fullmatch(r"[0-9a-f]{40}", expected_revision) is None:
         raise ValueError("Expected a full lowercase source revision from hosted CI")
@@ -197,8 +201,9 @@ def main(executable: str, *, media_tools: bool = False, require_download_workspa
     with serve_download_fixture(source) if media_tools else nullcontext() as port:
         if port is not None:
             env["MEDIAGRABBER_SMOKE_DOWNLOAD_PORT"] = port
+        workdir = {} if cwd is None else {"cwd": cwd}
         result = subprocess.run([executable, "--native-window-smoke"], env=env, timeout=110 if media_tools else 60,
-                                stdout=subprocess.PIPE, text=True)
+                                stdout=subprocess.PIPE, text=True, **workdir)
     # Retain only the app's known diagnostic strata, never arbitrary stdout.
     safe_results = REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS | {
         REQUIRED_DOWNLOAD_CHECK, WORKSPACE_DOWNLOAD_CHECK, WORKSPACE_HISTORY_CHECK, WORKSPACE_PAGE_CHECK,
@@ -216,6 +221,65 @@ def main(executable: str, *, media_tools: bool = False, require_download_workspa
     verify_runtime(result.stdout, media_tools=media_tools, expected_revision=expected_revision,
                    require_download_workspace=require_download_workspace)
     verify_captures(output, media_tools=media_tools)
+
+
+def run_private_review(bundle: Path, output: Path, revision: str) -> None:
+    """Review a trusted, staged debug preview; never builds or installs it."""
+    if re.fullmatch(r"[0-9a-f]{40}", revision) is None:
+        raise ValueError("Expected a full lowercase source revision")
+    if bundle.name != "MediaGrabber.app" or bundle.is_symlink() or not bundle.is_dir():
+        raise ValueError("Choose a trusted staged MediaGrabber.app")
+    bundle = bundle.resolve(strict=True)
+    output = output.absolute()
+    if output.exists() or output.is_symlink():
+        raise ValueError("Choose a new review output directory")
+    output = output.parent.resolve(strict=True) / output.name
+    if output.is_relative_to(bundle):
+        raise ValueError("Review output must be outside the preview bundle")
+    plist = bundle / "Contents/Info.plist"
+    executable = bundle / "Contents/MacOS/MediaGrabber"
+    worker = executable.with_name("MediaGrabberWorker")
+    if any(path.resolve() != path or not path.is_file() for path in (plist, executable, worker)):
+        raise ValueError("Expected direct application files inside the preview bundle")
+    if plist.stat().st_size > 65_536 or not all(os.access(path, os.X_OK) for path in (executable, worker)):
+        raise ValueError("Preview bundle metadata or executables are invalid")
+    with plist.open("rb") as stream:
+        info = plistlib.loads(stream.read(65_537))
+    if not isinstance(info, dict) or any(info.get(key) != expected for key, expected in {
+        "CFBundleIdentifier": "com.mediagrabber.preview", "CFBundleExecutable": "MediaGrabber",
+        "MediaGrabberBuildPurpose": "development-preview", "MediaGrabberSourceRevision": revision,
+    }.items()):
+        raise ValueError("Preview build purpose, entry point or source revision does not match")
+    packaging = info.get("MediaGrabberMediaPackaging")
+    if packaging not in ("none", "embedded-worker"):
+        raise ValueError("Unsupported visual review packaging")
+    media_tools = packaging == "embedded-worker"
+    with tempfile.TemporaryDirectory(prefix="mediagrabber-private-review-") as temporary:
+        root = Path(temporary).resolve(strict=True)
+        home, state, captures, scratch = (root / name for name in ("home", "state", "captures", "tmp"))
+        for path in (home, state, captures, scratch):
+            path.mkdir(mode=0o700)
+        environment = {"HOME": str(home), "CFFIXED_USER_HOME": str(home), "PATH": "/usr/bin:/bin",
+                       "TMPDIR": str(scratch), "GITHUB_SHA": revision,
+                       "MEDIAGRABBER_SMOKE_OUTPUT": str(captures), "MEDIAGRABBER_SMOKE_STATE": str(state)}
+        main(str(executable), media_tools=media_tools, require_download_workspace=media_tools,
+             environment=environment, cwd=home)
+        output.mkdir(mode=0o700)
+        if output.stat().st_mode & 0o077:
+            output.rmdir()
+            raise ValueError("Review output must support private directory permissions")
+        images = sorted(captures.iterdir())
+        frames = []
+        for image in images:
+            data = image.read_bytes()
+            with (output / image.name).open("xb") as destination:
+                destination.write(data)
+            frames.append({"file": image.name, "sha256": hashlib.sha256(data).hexdigest()})
+        report = {"source_revision": revision, "packaging": packaging, "capture_count": len(images),
+                  "human_review_completed": False, "frames": frames}
+        with (output / "review.json").open("x") as stream:
+            json.dump(report, stream, indent=2)
+            stream.write("\n")
 
 
 def prepare_library_fixture(state: Path) -> None:
@@ -297,8 +361,17 @@ def verify_conversion(worker: Path, env: dict[str, str], source: Path, destinati
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("executable")
+    parser.add_argument("executable", help="Executable for hosted smoke, or trusted .app for private review")
     parser.add_argument("--media-tools", action="store_true")
     parser.add_argument("--require-download-workspace", action="store_true")
+    parser.add_argument("--review-output", type=Path, help="New private output directory for local visual review")
+    parser.add_argument("--expected-revision", help="Full source revision of the trusted preview")
     args = parser.parse_args()
-    main(args.executable, media_tools=args.media_tools, require_download_workspace=args.require_download_workspace)
+    if (args.review_output is None) != (args.expected_revision is None):
+        parser.error("--review-output and --expected-revision must be supplied together")
+    if args.review_output is not None:
+        if args.media_tools or args.require_download_workspace:
+            parser.error("Private review reads packaging from the preview bundle")
+        run_private_review(Path(args.executable), args.review_output, args.expected_revision)
+    else:
+        main(args.executable, media_tools=args.media_tools, require_download_workspace=args.require_download_workspace)

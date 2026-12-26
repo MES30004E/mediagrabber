@@ -28,6 +28,10 @@ stable duplicate-prevention IDs.
 Cross-reference [feature backlog](FEATURE_BACKLOG.md) and [QA matrix](QA_MATRIX.md);
 existing feature rows and evidence remain authoritative for the Python fallback.
 
+The [native visual review guide](NATIVE_VISUAL_REVIEW.md) documents how to keep
+revision-matched captures from a trusted prebuilt preview locally, without
+publishing a bundle or using local Apple build tools.
+
 | Priority / milestone | State and dependencies | Acceptance / evidence still required |
 | --- | --- | --- |
 | P0 native analysis + Direction A (U01/U05) | SwiftUI preview, scoped worker and signed synthetic workspace smoke exercised on hosted macOS. Local changes add sticky actions, populated Download captures and cancellable searches. | Requalify latest exact source and packaged builds. Review populated windows and exercise keyboard, resizing and live authenticated playlist flows. |
@@ -40,6 +44,11 @@ existing feature rows and evidence remain authoritative for the Python fallback.
 
 Hosted qualification checkpoints (development only):
 
+- [Run 51953939400](https://github.com/MES30004E/mediagrabber/actions/runs/51953939400)
+  on `9483d9e` passed Linux and packaged fallback, including the frozen Cocoa
+  queue sizes and replacement, archive round trip and strict signature checks.
+  The Swift job was cancelled without a runner or executed steps; the overall
+  run was unsuccessful and did not qualify the native Library changes.
 - [Run 51816605553](https://github.com/MES30004E/mediagrabber/actions/runs/51816605553)
   passed all three jobs at `fb39a3e`, including 1,398 Linux Python tests,
   10 Companion tests, and 146 Swift tests. The relocated signed preview
