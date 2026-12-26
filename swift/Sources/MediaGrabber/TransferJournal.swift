@@ -228,10 +228,24 @@ actor TransferJournal {
     }
 
     static func reviewedMediaIdentity(_ key: String?) -> String? {
-        guard let key, key.utf8.count == 22, key.hasPrefix("v1:youtube:") else { return nil }
-        return key.utf8.dropFirst(11).allSatisfy {
-            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 95 || $0 == 45
-        } ? key : nil
+        guard let key, key.utf8.count <= 64 else { return nil }
+        func digit(_ value: UInt8) -> Bool { (48...57).contains(value) }
+        func alphanumeric(_ value: UInt8) -> Bool {
+            digit(value) || (65...90).contains(value) || (97...122).contains(value)
+        }
+        if key.hasPrefix("v1:youtube:") {
+            let id = key.utf8.dropFirst("v1:youtube:".utf8.count)
+            return id.count == 11 && id.allSatisfy { alphanumeric($0) || $0 == 95 || $0 == 45 } ? key : nil
+        }
+        if key.hasPrefix("v1:vimeo:") {
+            let id = key.utf8.dropFirst("v1:vimeo:".utf8.count)
+            return (1...20).contains(id.count) && id.first != 48 && id.allSatisfy(digit) ? key : nil
+        }
+        if key.hasPrefix("v1:dailymotion:") {
+            let id = key.utf8.dropFirst("v1:dailymotion:".utf8.count)
+            return (2...48).contains(id.count) && (id.first == 120 || id.first == 107) && id.allSatisfy(alphanumeric) ? key : nil
+        }
+        return nil
     }
 
     func reviewBatch(_ identities: [String?],

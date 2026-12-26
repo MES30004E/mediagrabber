@@ -8,8 +8,14 @@ import XCTest
 final class SharedArchiveReaderTests: XCTestCase {
     func testReviewedIdentityAcceptsOnlyExactASCIIVideoIdentifiers() {
         XCTAssertEqual(TransferJournal.reviewedMediaIdentity("v1:youtube:AbCdEF123_-"), "v1:youtube:AbCdEF123_-")
+        XCTAssertEqual(TransferJournal.reviewedMediaIdentity("v1:vimeo:123456789"), "v1:vimeo:123456789")
+        XCTAssertEqual(TransferJournal.reviewedMediaIdentity("v1:dailymotion:kAb1Cd2Ef3"), "v1:dailymotion:kAb1Cd2Ef3")
+        XCTAssertEqual(TransferJournal.reviewedMediaIdentity("v1:dailymotion:xabc123"), "v1:dailymotion:xabc123")
         for value in ["v1:youtube:AAAAAAAAAA", "v1:youtube:AAAAAAAAAAAA", "v1:youtube:AAAAAAAAAAé",
-                      "v1:youtube:AAAAAAAAAAA\n", "v1:youtube:AAAAAAAAAA/", "V1:youtube:AAAAAAAAAAA"] {
+                      "v1:youtube:AAAAAAAAAAA\n", "v1:youtube:AAAAAAAAAA/", "V1:youtube:AAAAAAAAAAA",
+                      "v1:vimeo:0123", "v1:vimeo:١٢٣", "v1:vimeo:123\n", "v1:vimeo:123456789012345678901",
+                      "v1:dailymotion:xabc123_private", "v1:dailymotion:other123", "v1:dailymotion:x",
+                      "v1:dailymotion:x" + String(repeating: "a", count: 48), "v1:Vimeo:123", "v1:generic:123"] {
             XCTAssertNil(TransferJournal.reviewedMediaIdentity(value))
         }
     }
@@ -92,6 +98,22 @@ final class SharedArchiveReaderTests: XCTestCase {
         XCTAssertEqual(review.actionSummary, "1 ready · 1 skipped · 2 held")
         XCTAssertTrue(review.summary.contains("Deferred checks: 1"))
         XCTAssertEqual(zip(ids, review.decisions).compactMap { id, value in value == .deferred ? id : nil }, [deferred])
+    }
+
+    func testMultiPlatformBatchDoesNotConflateSharedIDTextOrChangeCase() throws {
+        let youtube = "v1:youtube:12345678901"
+        let vimeo = "v1:vimeo:12345678901"
+        let daily = "v1:dailymotion:kAb1Cd2Ef3"
+        let distinct = "v1:dailymotion:kab1Cd2Ef3"
+        let review = try ArchiveBatchReview.evaluate([youtube, vimeo, daily, distinct, vimeo, daily], active: []) { key in
+            switch key {
+            case vimeo: return .existing
+            case daily: return .storageUnavailable
+            default: return .new
+            }
+        }
+        XCTAssertEqual(review.decisions, [.ready, .existing, .held, .ready, .repeated, .repeated])
+        XCTAssertEqual(review.unknownIdentity, 0)
     }
 
     private let key = "v1:youtube:abcdefghijk"

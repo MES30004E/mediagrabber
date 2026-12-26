@@ -80,8 +80,8 @@ def test_capabilities_report_only_media_presence_not_discovery_paths(monkeypatch
 
 
 @pytest.mark.parametrize('case', ['verified', 'mismatch', 'cancelled', 'foreign', 'bad_database'])
-def test_native_transfer_shares_only_owned_terminal_archive_evidence(tmp_path, monkeypatch, case):
-    key = 'v1:youtube:abcdefghijk'
+@pytest.mark.parametrize('key', ['v1:youtube:abcdefghijk', 'v1:vimeo:123456789', 'v1:dailymotion:kAb1Cd2Ef3'])
+def test_native_transfer_shares_only_owned_terminal_archive_evidence(tmp_path, monkeypatch, case, key):
     volume = uuid4()
     output_dir = tmp_path / 'reserved'
     output_dir.mkdir()

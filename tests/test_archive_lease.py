@@ -11,11 +11,16 @@ from morgan_media_downloader.archive_lease import claim_archive_identity
 KEY = "v1:youtube:abcdefghijk"
 
 
-def test_archive_lease_contends_across_processes_and_reuses_the_same_inode(tmp_path):
+@pytest.mark.parametrize("key,distinct", [
+    (KEY, "v1:youtube:Abcdefghijk"),
+    ("v1:vimeo:12345678901", "v1:youtube:12345678901"),
+    ("v1:dailymotion:kAb1Cd", "v1:dailymotion:kab1Cd"),
+])
+def test_archive_lease_contends_across_processes_and_reuses_the_same_inode(tmp_path, key, distinct):
     db = tmp_path / "downloads.sqlite3"
-    holder = claim_archive_identity(db, KEY)
+    holder = claim_archive_identity(db, key)
     assert holder is not None
-    path = tmp_path / ".archive-leases-v1" / KEY.encode("ascii").hex()
+    path = tmp_path / ".archive-leases-v1" / key.encode("ascii").hex()
     inode = path.stat().st_ino
     script = (
         "from pathlib import Path; import sys; "
@@ -29,11 +34,11 @@ def test_archive_lease_contends_across_processes_and_reuses_the_same_inode(tmp_p
         return subprocess.run([sys.executable, "-c", script, str(db), key], env=env, timeout=5).returncode
 
     try:
-        assert attempt(KEY) == 10
-        assert attempt("v1:youtube:Abcdefghijk") == 0
+        assert attempt(key) == 10
+        assert attempt(distinct) == 0
     finally:
         holder.close()
-    assert attempt(KEY) == 0
+    assert attempt(key) == 0
     assert path.stat().st_ino == inode
     assert not db.exists()
 

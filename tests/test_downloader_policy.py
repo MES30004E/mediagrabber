@@ -229,15 +229,21 @@ def test_reserved_destination_swap_during_verification_prevents_success(tmp_path
     assert (tmp_path / "relocated" / "Readable title.mp4").read_bytes() == b"media"
 
 
-def test_native_reviewed_platform_id_must_match_full_extraction(tmp_path, monkeypatch):
+@pytest.mark.parametrize("reviewed,extractor,changed", [
+    ("v1:youtube:AbCdEF123_-", "Youtube", "abCdEF123_-"),
+    ("v1:vimeo:123456789", "Vimeo", "123456788"),
+    ("v1:dailymotion:kAb1Cd2Ef3", "Dailymotion", "kab1Cd2Ef3"),
+    ("v1:dailymotion:xabc123", "DailymotionPlaylist", "xabc123"),
+])
+def test_native_reviewed_platform_id_must_match_full_extraction(tmp_path, monkeypatch, reviewed, extractor, changed):
     job, run = _run(tmp_path, monkeypatch)
-    job.item.media_identity = "v1:youtube:AbCdEF123_-"
+    job.item.media_identity = reviewed
     info = tmp_path.stat()
     job.options.destination_device, job.options.destination_inode = info.st_dev, info.st_ino
     extract = FakeYDL.extract_info
 
     def changed_identity(self, url, download=False):
-        return dict(extract(self, url, download=download), extractor_key="Youtube", id="abCdEF123_-")
+        return dict(extract(self, url, download=download), extractor_key=extractor, id=changed)
 
     def forbidden(*args, **kwargs):
         pytest.fail("A different full-extraction identity must not be downloaded")

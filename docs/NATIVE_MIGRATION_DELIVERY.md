@@ -754,6 +754,14 @@ identity-confirmed terminal primary-output candidate into the same archive on
 explicit launch configuration. It records bounded file evidence when available
 and does not write native job payloads or authentication data to fallback
 History. Archive write failures do not invalidate the downloaded media.
+Stable identity now covers the exact YouTube, Vimeo and Dailymotion video
+extractors in both frontends. The namespace and case-sensitive ID travel in
+the existing optional field and keep their existing database and lease format.
+Neither generic results nor collection IDs are promoted to video identities.
+Different Dailymotion ID forms are not assumed equivalent. The worker requires
+the reviewed identity to match full extraction before it starts a transfer.
+Synthetic Python tests cover payloads, transfer revalidation, archive writes
+and lease contention; exact hosted Swift and live-site qualification are pending.
 Native reviewed admission and fallback dispatch now use the same nonblocking
 per-identity lease next to the archive database. The fallback holds it through
 owned worker settlement and rechecks file evidence before invoking the engine;
