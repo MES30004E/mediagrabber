@@ -3,6 +3,21 @@ import XCTest
 @testable import MediaGrabber
 
 final class LocalPlaybackTests: XCTestCase {
+    func testReferenceRelinkStopsWhenOriginalLocationBecomesReadable() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = directory.appendingPathComponent("original.wav")
+        let before = try await LocalPlayback.canRelinkReference(at: original)
+        XCTAssertTrue(before)
+        try Data([0]).write(to: original)
+        let after = try await LocalPlayback.canRelinkReference(at: original)
+        XCTAssertFalse(after)
+        let remote = try XCTUnwrap(URL(string: "https://example.test/original.wav"))
+        let remoteAllowed = try await LocalPlayback.canRelinkReference(at: remote)
+        XCTAssertFalse(remoteAllowed)
+    }
+
     func testLibraryAvailabilityRechecksReferencesAndDoesNotClaimPlayableMedia() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

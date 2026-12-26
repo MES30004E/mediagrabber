@@ -7,9 +7,12 @@
 - Published development HEAD: `fb39a3eccf4d2408c1e9ec807aa05f9b212a096c`
   on `codex/native-mediagrabber`. Registration, capture and Disconnect are
   in [hosted run 51816605553](https://github.com/MES30004E/mediagrabber/actions/runs/51816605553).
-  Linux passed 1,398 Python and 10 Companion tests. The Swift build, XCTest
-  step and source-preview smoke passed; the media-enabled signed package and
-  fallback packaging were still running when checked.
+  All three jobs passed: Linux 1,398 Python and 10 Companion tests; hosted
+  Swift build and 146 XCTest cases; both native preview and frozen fallback
+  packaging. The signed native check exercised the relocated Companion
+  registration and capture lifecycle in a disposable home and ran the
+  mounted Download-to-History smoke. It did not sign in to Chrome, save
+  or delete real Keychain data, or qualify a release.
 - Last all-jobs development checkpoint: `9e2bebbd48482ccf6bf528b11edd2d96abf31a9f`.
   Check
   [run 51813275715](https://github.com/MES30004E/mediagrabber/actions/runs/51813275715)
@@ -173,6 +176,14 @@
   nonlocal files. This Swift follow-up awaits hosted testing. Local packaging
   and capture checks: 54 passed; nine protocol fixtures matched. Full Python
   suite: 1,378 passed and the same 21 local permission failures, no skips.
+- An unavailable selected Library entry can now open Locate File directly.
+  The picker retains its original target and the app checks candidate
+  playability and rechecks the old path before writing. Only the Library
+  reference changes: no media, History or duplicate-prevention records are
+  touched. The new Swift regression for a restored original awaits CI.
+  Local: 61 package and capture tests passed, nine shared protocol fixtures
+  matched, and the full Python suite had 1,378 passes and the same 21 local
+  permission failures, with no skips.
 - Preserve unrelated untracked native screen review and October plan drafts.
   No local Apple build tools, real accounts, install, main merge, or release.
 

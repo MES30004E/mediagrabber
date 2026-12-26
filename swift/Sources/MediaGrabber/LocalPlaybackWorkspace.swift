@@ -31,6 +31,10 @@ enum LocalPlayback {
         }
     }
 
+    static func canRelinkReference(at url: URL) async throws -> Bool {
+        try await referenceAvailability(at: url) == .unavailable
+    }
+
     static func isUnavailable(_ error: Error) -> Bool {
         if (error as? Failure) == .unavailable { return true }
         guard let cocoa = error as? CocoaError else { return false }
@@ -146,6 +150,7 @@ struct LocalPlaybackWorkspace: View {
     @State private var tracks: PlaybackTracks?
     @State private var mediaDuration: String?
     @State private var choosingReplacement = false
+    @State private var replacementSource: ReplacementSource?
     @State private var confirmingReplacement = false
     @State private var replacement: Replacement?
     @State private var removingReference = false
@@ -154,8 +159,18 @@ struct LocalPlaybackWorkspace: View {
     @State private var referenceCheck: (ReferenceRequest, LocalPlayback.ReferenceAvailability)?
 
     private struct Replacement {
-        let previous: URL
+        let source: ReplacementSource
         let candidate: URL
+    }
+
+    private enum ReplacementSource {
+        case preview(URL), playback(URL)
+
+        var url: URL {
+            switch self {
+            case .preview(let url), .playback(let url): return url
+            }
+        }
     }
 
     private struct SearchRequest: Equatable {
@@ -272,6 +287,10 @@ struct LocalPlaybackWorkspace: View {
                         if availability == .unavailable || availability == .unverified {
                             Button("Check File Again") { referenceRefresh = UUID() }
                         }
+                        if availability == .unavailable && !(unavailable && selected == entry.url) {
+                            Button("Locate File…") { chooseReplacement(for: .preview(entry.url)) }
+                                .disabled(work != nil || library.importing)
+                        }
                     }
                 }
             }
@@ -295,7 +314,7 @@ struct LocalPlaybackWorkspace: View {
                 if unavailable {
                     HStack {
                         Button("Check Again") { open(selected) }
-                        Button("Locate File…") { choosingReplacement = true }
+                        Button("Locate File…") { chooseReplacement(for: .playback(selected)) }
                             .disabled(library.importing)
                     }
                     .disabled(work != nil)
@@ -363,20 +382,22 @@ struct LocalPlaybackWorkspace: View {
         .background {
             // Separate import presenters keep Add and Locate callbacks distinct.
             Color.clear.fileImporter(isPresented: $choosingReplacement, allowedContentTypes: LocalMediaCatalog.mediaPickerTypes) { result in
-                guard unavailable, let selected, case .success(let candidate) = result else { return }
-                replacement = Replacement(previous: selected, candidate: candidate)
+                let source = replacementSource
+                replacementSource = nil
+                guard let source, canReplace(source), case .success(let candidate) = result else { return }
+                replacement = Replacement(source: source, candidate: candidate)
                 confirmingReplacement = true
             }
         }
         .confirmationDialog("Use a new location for this Library entry?", isPresented: $confirmingReplacement,
                             presenting: replacement) { target in
             Button("Update Library Location") {
-                guard selected == target.previous, unavailable else { return }
-                validateReplacement(target.candidate, for: target.previous)
+                guard work == nil, canReplace(target.source) else { return }
+                validateReplacement(target)
             }
             Button("Cancel", role: .cancel) { replacement = nil }
         } message: { target in
-            Text("MediaGrabber will check whether \(target.candidate.lastPathComponent) can play, but can’t prove it’s the original file. No media files will be moved or copied.")
+            Text("Replace the Library reference for \(target.source.url.lastPathComponent) with \(target.candidate.lastPathComponent)? MediaGrabber checks playability, not file identity. No media files will be moved or copied.")
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)
             .receive(on: RunLoop.main)) { note in
@@ -416,7 +437,7 @@ struct LocalPlaybackWorkspace: View {
         switch availability {
         case nil: return "Checking file…"
         case .readable: return "File is readable. Playback has not been checked."
-        case .unavailable: return "File unavailable. Reconnect its drive or open the entry to locate the file."
+        case .unavailable: return "File unavailable. Reconnect its drive or locate the file."
         case .unverified: return "Couldn’t verify access to this file."
         }
     }
@@ -465,25 +486,55 @@ struct LocalPlaybackWorkspace: View {
         }
     }
 
-    private func validateReplacement(_ candidate: URL, for previous: URL) {
+    private func chooseReplacement(for source: ReplacementSource) {
+        guard canReplace(source), work == nil, !library.importing else { return }
+        replacementSource = source
+        choosingReplacement = true
+    }
+
+    private func canReplace(_ source: ReplacementSource) -> Bool {
+        switch source {
+        case .preview(let url):
+            guard marked == url, !hasPlayerItem, let (request, availability) = referenceCheck else { return false }
+            let search = SearchRequest(revision: library.catalog.revision, query: query, filter: filter, order: order)
+            return completedSearch?.0 == search && completedSearch?.1.page(containing: url) == page &&
+                request.url == url && request.catalogRevision == search.revision && request.refresh == referenceRefresh &&
+                availability == .unavailable
+        case .playback(let url): return selected == url && unavailable
+        }
+    }
+
+    private func validateReplacement(_ target: Replacement) {
         replacement = nil
+        let candidate = target.candidate
         work = Task { @MainActor in
+            defer { if !Task.isCancelled { work = nil } }
             let scoped = candidate.startAccessingSecurityScopedResource()
             defer { if scoped { candidate.stopAccessingSecurityScopedResource() } }
             do {
                 _ = try await LocalPlayback.asset(at: candidate)
+                let originalUnavailable = try await LocalPlayback.canRelinkReference(at: target.source.url)
                 try Task.checkCancellation()
-                guard selected == previous, unavailable else { return }
-                if library.replaceReference(previous, with: candidate) {
+                guard canReplace(target.source) else { return }
+                guard originalUnavailable else {
+                    referenceRefresh = UUID()
+                    status = "The original location no longer appears unavailable. The Library entry is unchanged."
+                    return
+                }
+                if library.replaceReference(target.source.url, with: candidate) {
                     marked = candidate
-                    open(candidate)
+                    switch target.source {
+                    case .preview:
+                        clear()
+                        status = "Library location updated."
+                    case .playback: open(candidate)
+                    }
                     return
                 }
             } catch {
                 if Task.isCancelled { return }
                 status = "The selected file couldn’t be played. The Library entry is unchanged."
             }
-            if !Task.isCancelled { work = nil }
         }
     }
 
@@ -529,6 +580,7 @@ struct LocalPlaybackWorkspace: View {
         failed = false
         unavailable = false
         replacement = nil
+        replacementSource = nil
         choosingReplacement = false
         confirmingReplacement = false
         status = "Choose a local audio or video file."

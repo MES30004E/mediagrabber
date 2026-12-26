@@ -40,6 +40,13 @@ existing feature rows and evidence remain authoritative for the Python fallback.
 
 Hosted qualification checkpoints (development only):
 
+- [Run 51816605553](https://github.com/MES30004E/mediagrabber/actions/runs/51816605553)
+  passed all three jobs at `fb39a3e`, including 1,398 Linux Python tests,
+  10 Companion tests, and 146 Swift tests. The relocated signed preview
+  exercised user-level registration and a pending capture lifecycle in a
+  disposable home, as well as the mounted loopback Download and History
+  path. The frozen probe does not sign in, submit cookies, or delete a
+  Keychain item. Human visual review and live account acceptance remain open.
 - [Run 51813275715](https://github.com/MES30004E/mediagrabber/actions/runs/51813275715)
   passed every job at `9e2bebbd48482ccf6bf528b11edd2d96abf31a9f`.
   Linux passed 1,388 Python and 10 Companion tests; Apple Silicon passed
