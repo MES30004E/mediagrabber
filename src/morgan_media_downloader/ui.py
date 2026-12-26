@@ -157,7 +157,8 @@ def _media_download_operation(job: DownloadJob, proxy: str | None, settings: App
                         lambda value: progress(copy.deepcopy(value)), cancel_event, runtime,
                         lambda category, message, level: progress({"console": (category, message, level),
                                                                    "job_id": owned.id}), circuit)
-    if result.resolved_media_identity == result.item.media_identity and Database.archive_candidate_eligible(result):
+    if (result.resolved_media_identity == result.item.media_identity and Database.archive_candidate_eligible(result)
+            and Database.archive_primary_is_only_output(result)):
         evidence = capture_completion_baseline(Path(result.output_file), cancel_event.is_set)
         if evidence is not None:
             return _DownloadResult(result, ArchiveFileBaseline(*evidence))

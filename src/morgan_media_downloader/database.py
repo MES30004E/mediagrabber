@@ -145,6 +145,11 @@ class Database:
                 and output.suffix.casefold() not in {".part", ".ytdl", ".aria2"}
                 and job.output_file in job.final_files)
 
+    @staticmethod
+    def archive_primary_is_only_output(job: DownloadJob) -> bool:
+        """The v1 shared format can verify one output, not a collection of files."""
+        return job.final_files == [job.output_file]
+
     def save_archive_completion(
         self, job: DownloadJob, attempt_id: UUID, *, baseline: ArchiveFileBaseline | None = None,
     ) -> None:
@@ -184,7 +189,7 @@ class Database:
                 return  # An old terminal callback must not recreate a cleared queue row.
             if persist_job:
                 self._connection.execute(self._UPSERT_JOB, self._job_values(job))
-            if baseline is not None:
+            if baseline is not None and self.archive_primary_is_only_output(job):
                 self._insert_archive_baseline(ArchiveCandidate(key, *values, job.updated_at), baseline)
 
     def archive_locations(self, media_identities: Iterable[str]) -> list[ArchiveLocation]:

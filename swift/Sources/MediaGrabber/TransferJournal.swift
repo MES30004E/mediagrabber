@@ -276,7 +276,8 @@ actor TransferJournal {
                 if DispatchTime.now() >= deadline { return nil }
                 // A verified copy makes other locations irrelevant to this review.
                 if native == .existing { return .existing }
-                let fallback = evidence?.admission(force: false, volumeAt: boundedVolume) ?? .new
+                let fallback = evidence?.admission(force: false, excluding: Self.partialSharedAttempts(records),
+                                                   volumeAt: boundedVolume) ?? .new
                 if DispatchTime.now() >= deadline { return nil }
                 let outcome = Self.mergeAdmission(native, fallback)
                 if journal.unreadableCount != 0 && outcome == .missing { return .needsVerification }
@@ -318,7 +319,8 @@ actor TransferJournal {
             if native == .existing || native == .forced { return native }
             do {
                 let snapshot = try archive.snapshot(key)
-                let fallback = snapshot.admission(force: force, volumeAt: volumeAt)
+                let fallback = snapshot.admission(force: force, excluding: Self.partialSharedAttempts(locations),
+                                                  volumeAt: volumeAt)
                 guard !Task.isCancelled, try archive.snapshot(key) == snapshot else { return .needsVerification }
                 return Self.mergeAdmission(native, fallback)
             } catch {
@@ -332,6 +334,12 @@ actor TransferJournal {
             return .needsVerification
         }
         return decision
+    }
+
+    private static func partialSharedAttempts(_ records: [Record]) -> Set<UUID> {
+        // Older workers recorded only the primary file for these attempts.
+        // Keep the journal authoritative for its entire output set.
+        Set(records.compactMap { $0.files.count > 1 ? $0.archiveAttempt : nil })
     }
 
     private static func mergeAdmission(_ native: Admission, _ fallback: Admission) -> Admission {

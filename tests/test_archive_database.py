@@ -16,6 +16,24 @@ def completed_job(tmp_path, identity="v1:youtube:AbCdEF123_-"):
                        final_files=[output])
 
 
+def test_multifile_completion_keeps_history_without_promoting_primary_only_evidence(tmp_path):
+    volume = uuid4()
+    output = tmp_path / "fixture.mp4"
+    output.write_bytes(b"media")
+    _, fingerprint = check_file(output, str(volume), lambda _: str(volume))
+    job = completed_job(tmp_path)
+    job.final_files.append(str(tmp_path / "fixture.en.vtt"))
+    db = Database(tmp_path / "archive.sqlite3")
+    try:
+        db.save_archive_completion(job, uuid4(), baseline=ArchiveFileBaseline(volume, fingerprint))
+        saved, = db.load_jobs()
+        assert saved.final_files == job.final_files
+        location, = db.archive_locations([job.item.media_identity])
+        assert location.baseline is None
+    finally:
+        db.close()
+
+
 def test_admission_lookup_keeps_four_recent_attempts_and_an_overflow_flag(tmp_path):
     db = Database(tmp_path / "archive.sqlite3")
     key = "v1:vimeo:123456789"

@@ -128,6 +128,55 @@ final class SharedArchiveReaderTests: XCTestCase {
 
     private func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "''") + "'" }
 
+    func testLegacySharedPrimaryCannotMaskMissingNativeSidecar() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = root.appendingPathComponent("downloads.sqlite3")
+        let volume = UUID()
+        let volumes: @Sendable (URL) -> UUID? = { _ in volume }
+        let journal = TransferJournal(directory: root.appendingPathComponent("journal"), sharedArchive: SharedArchiveReader(database: database))
+        let destination = try TransferDestination.reserve(in: root, volumeAt: volumes)
+        let media = destination.directory.appendingPathComponent("synthetic.wav")
+        let sidecar = destination.directory.appendingPathComponent("synthetic.en.vtt")
+        try Data([1, 2, 3]).write(to: media)
+        try Data("WEBVTT\n".utf8).write(to: sidecar)
+        let native = try await journal.begin(destination: destination, mediaIdentity: key)
+        let files = [media.path, sidecar.path]
+        let evidence = try XCTUnwrap(destination.captureEvidence(for: files))
+        let attempt = UUID()
+        try await journal.complete(native, files: files, fileEvidence: evidence, archiveAttempt: attempt)
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(database.path, &handle), SQLITE_OK)
+        let db = try XCTUnwrap(handle)
+        defer { sqlite3_close(db) }
+        try sql(db, """
+            CREATE TABLE archive_candidates_v1 (attempt_id TEXT PRIMARY KEY, media_identity TEXT, job_id TEXT, path TEXT, completed_at TEXT);
+            CREATE TABLE archive_file_baselines_v1 (attempt_id TEXT PRIMARY KEY, volume_id TEXT, size INTEGER, sha256 TEXT);
+            INSERT INTO archive_candidates_v1 VALUES ('\(attempt.uuidString.lowercased())', \(quote(key)), '\(native)', \(quote(media.path)), '2026-12-19T00:00:00Z');
+            INSERT INTO archive_file_baselines_v1 VALUES ('\(attempt.uuidString.lowercased())', '\(volume)', 3, '\(evidence[0].sha256)');
+            """)
+        let before = try await journal.admission(for: key, force: false, volumeAt: volumes)
+        XCTAssertEqual(before, .existing)
+        try FileManager.default.removeItem(at: sidecar)
+        let after = try await journal.admission(for: key, force: false, volumeAt: volumes)
+        let forced = try await journal.admission(for: key, force: true, volumeAt: volumes)
+        let batch = try await journal.reviewBatch([key], volumeAt: volumes)
+        XCTAssertEqual(after, .needsVerification)
+        XCTAssertEqual(forced, .needsVerification)
+        XCTAssertEqual(batch.decisions, [.held])
+        XCTAssertEqual(try Data(contentsOf: media), Data([1, 2, 3]))
+        let separateAttempt = UUID()
+        let other = root.appendingPathComponent("independent.wav")
+        try Data(contentsOf: media).write(to: other)
+        try sql(db, """
+            INSERT INTO archive_candidates_v1 VALUES ('\(separateAttempt.uuidString.lowercased())', \(quote(key)), '\(UUID())', \(quote(other.path)), '2026-12-19T01:00:00Z');
+            INSERT INTO archive_file_baselines_v1 VALUES ('\(separateAttempt.uuidString.lowercased())', '\(volume)', 3, '\(evidence[0].sha256)');
+            """)
+        let independent = try await journal.admission(for: key, force: false, volumeAt: volumes)
+        XCTAssertEqual(independent, .existing)
+    }
+
     func testArchiveCanReadExistingFileWhenSystemRejectsNoFollowOpen() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

@@ -79,7 +79,7 @@ def test_capabilities_report_only_media_presence_not_discovery_paths(monkeypatch
     assert '/private/fixture/' not in json.dumps(messages)
 
 
-@pytest.mark.parametrize('case', ['verified', 'mismatch', 'cancelled', 'foreign', 'bad_database'])
+@pytest.mark.parametrize('case', ['verified', 'mismatch', 'cancelled', 'foreign', 'bad_database', 'sidecar'])
 @pytest.mark.parametrize('key', ['v1:youtube:abcdefghijk', 'v1:vimeo:123456789', 'v1:dailymotion:kAb1Cd2Ef3'])
 def test_native_transfer_shares_only_owned_terminal_archive_evidence(tmp_path, monkeypatch, case, key):
     volume = uuid4()
@@ -103,6 +103,10 @@ def test_native_transfer_shares_only_owned_terminal_archive_evidence(tmp_path, m
         output.write_bytes(b'terminal media')
         job.output_file = str(output)
         job.final_files = [str(output)]
+        if case == 'sidecar':
+            sidecar = output.with_suffix('.vtt')
+            sidecar.write_bytes(b'WEBVTT\n')
+            job.final_files.append(str(sidecar))
         job.resolved_media_identity = key if case != 'mismatch' else ''
         job.status = JobStatus.COMPLETED
         if case == 'cancelled':
@@ -124,6 +128,15 @@ def test_native_transfer_shares_only_owned_terminal_archive_evidence(tmp_path, m
             assert location.candidate.attempt_id == op.attempt_id
             assert location.baseline is not None and location.baseline.volume_id == volume
             assert check_archive_batch(db, [BatchEntry(key)], volume_at=lambda _: volume) == (Admission.EXISTING,)
+        finally:
+            db.close()
+    elif case == 'sidecar':
+        assert events(messages, 'download.completed')[0]['payload']['final_files'] == [str(output), str(output.with_suffix('.vtt'))]
+        db = Database(archive)
+        try:
+            location, = db.archive_locations([key])
+            assert location.baseline is None
+            assert check_archive_batch(db, [BatchEntry(key)], volume_at=lambda _: volume) == (Admission.NEEDS_VERIFICATION,)
         finally:
             db.close()
     elif case == 'bad_database':

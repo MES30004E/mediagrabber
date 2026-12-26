@@ -20,6 +20,7 @@ struct SharedArchiveReader: Sendable {
     struct Candidate: Equatable, Sendable {
         var original: Location?
         var relink: Location?
+        var attemptID: UUID? = nil
     }
 
     struct HistoryEntry: Equatable, Identifiable, Sendable {
@@ -52,11 +53,15 @@ struct SharedArchiveReader: Sendable {
         let candidates: [Candidate]
         let truncated: Bool
 
-        func admission(force: Bool, volumeAt: @escaping @Sendable (URL) -> UUID?) -> TransferJournal.Admission {
-            guard !candidates.isEmpty else { return .new }
+        func admission(force: Bool, excluding attemptIDs: Set<UUID> = [],
+                       volumeAt: @escaping @Sendable (URL) -> UUID?) -> TransferJournal.Admission {
+            let eligible = candidates.filter { candidate in
+                candidate.attemptID.map { !attemptIDs.contains($0) } ?? true
+            }
+            guard !eligible.isEmpty else { return truncated ? .needsVerification : .new }
             var unknown = truncated
             var offline = false
-            for candidate in candidates {
+            for candidate in eligible {
                 if Task.isCancelled { return .needsVerification }
                 let original = candidate.original
                 if original == nil { unknown = true }
@@ -90,7 +95,7 @@ struct SharedArchiveReader: Sendable {
             guard tables.contains("archive_candidates_v1") else { return empty }
             let (columns, joins) = Self.locations(tables)
             let sql = """
-                SELECT c.path,\(columns)
+                SELECT c.path,\(columns),c.attempt_id
                 FROM archive_candidates_v1 c \(joins)
                 WHERE c.media_identity = ? ORDER BY c.rowid DESC LIMIT 5
                 """
@@ -103,7 +108,7 @@ struct SharedArchiveReader: Sendable {
                 case SQLITE_DONE: return Snapshot(candidates: candidates, truncated: false)
                 case SQLITE_ROW:
                     if candidates.count == 4 { return Snapshot(candidates: candidates, truncated: true) }
-                    candidates.append(Self.candidate(statement))
+                    candidates.append(Self.candidate(statement, attemptIndex: 8))
                 default: throw Failure.unavailable
                 }
             }
@@ -130,7 +135,7 @@ struct SharedArchiveReader: Sendable {
                             WHERE a.media_identity = s.key ORDER BY a.rowid DESC LIMIT 5
                         )
                     )
-                    SELECT c.path,\(columns),c.media_identity
+                    SELECT c.path,\(columns),c.media_identity,c.attempt_id
                     FROM latest l JOIN archive_candidates_v1 c ON c.rowid = l.id \(joins)
                     ORDER BY c.rowid DESC
                     """)
@@ -142,7 +147,7 @@ struct SharedArchiveReader: Sendable {
                     let step = sqlite3_step(statement)
                     if step == SQLITE_DONE { break }
                     guard step == SQLITE_ROW, let key = Self.text(statement, 8, limit: 64) else { throw Failure.unavailable }
-                    candidates[key, default: []].append(Self.candidate(statement))
+                    candidates[key, default: []].append(Self.candidate(statement, attemptIndex: 9))
                 }
                 for (key, rows) in candidates {
                     result[key] = Snapshot(candidates: Array(rows.prefix(4)), truncated: rows.count > 4)
@@ -380,11 +385,12 @@ struct SharedArchiveReader: Sendable {
         guard result == SQLITE_OK else { throw Failure.unavailable }
     }
 
-    private static func candidate(_ row: OpaquePointer) -> Candidate {
+    private static func candidate(_ row: OpaquePointer, attemptIndex: Int32) -> Candidate {
         let original = location(row, at: 0)
         let link = location(row, at: 4)
         let relink = original?.file.size == link?.file.size && original?.file.sha256 == link?.file.sha256 ? link : nil
-        return Candidate(original: original, relink: relink)
+        let attempt = text(row, attemptIndex, limit: 36).flatMap { UUID(uuidString: $0) }
+        return Candidate(original: original, relink: relink, attemptID: attempt)
     }
 
     private static func historyEntry(_ row: OpaquePointer, precise: ISO8601DateFormatter,
@@ -396,7 +402,8 @@ struct SharedArchiveReader: Sendable {
         guard let date else { return nil }
         let title = TransferJournal.titleForHistory(text(row, 10, limit: 4096))
         let jobID = text(row, 11, limit: 36).flatMap { UUID(uuidString: $0) }
-        return HistoryEntry(id: id, completed: date, path: path, title: title, candidate: candidate(row), fallbackJobID: jobID)
+        return HistoryEntry(id: id, completed: date, path: path, title: title,
+                            candidate: candidate(row, attemptIndex: 8), fallbackJobID: jobID)
     }
 
     private func tableNames(_ db: OpaquePointer) throws -> Set<String> {

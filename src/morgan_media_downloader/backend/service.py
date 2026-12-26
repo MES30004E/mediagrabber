@@ -399,7 +399,10 @@ class BackendService:
             before = output.lstat()
             if not stat.S_ISREG(before.st_mode):
                 return None
-            captured = capture_completion_baseline(output, op.stop.is_set)
+            # Keep a candidate, but never claim the whole output set was
+            # verified by hashing only the primary file.
+            captured = (capture_completion_baseline(output, op.stop.is_set)
+                        if Database.archive_primary_is_only_output(result) else None)
             after = output.lstat()
             if (not owned_destination() or not stat.S_ISREG(after.st_mode)
                     or (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) !=
