@@ -221,7 +221,7 @@ jobs:
           test "$(uname -m)" = arm64
           echo "MORGAN_PROVIDER_STAGE=$RUNNER_TEMP/morgan-provider-stage" >> "$GITHUB_ENV"
           echo "MORGAN_MEDIA_STAGE=$RUNNER_TEMP/morgan-media-stage" >> "$GITHUB_ENV"
-          echo "MEDIAGRABBER_FALLBACK_BUNDLE=$RUNNER_TEMP/morgan-companion-dist/Morgan Media Downloader.app" >> "$GITHUB_ENV"
+          echo "MEDIAGRABBER_FALLBACK_BUNDLE=$RUNNER_TEMP/morgan-companion-dist/MediaGrabber.app" >> "$GITHUB_ENV"
       - name: Build pinned provider and verified Node in an isolated stage
         run: |
           brew install pkgconf cairo pango

@@ -1,4 +1,5 @@
 import json
+import plistlib
 from types import SimpleNamespace
 
 import pytest
@@ -6,16 +7,20 @@ import pytest
 from scripts.check_packaged_app import verify
 
 
-def bundle(tmp_path):
+def bundle(tmp_path, *, executable="Morgan Media Downloader"):
     app = tmp_path / "App.app"; (app / "Contents/MacOS").mkdir(parents=True)
-    (app / "Contents/MacOS/Morgan Media Downloader").write_text("synthetic executable")
+    (app / "Contents/MacOS" / executable).write_text("synthetic executable")
+    (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": "com.morgan.media-downloader", "CFBundleExecutable": executable,
+    }))
     return app
 
 
-def test_packaged_gui_probe_requires_cocoa_frozen_render_and_clean_shutdown(tmp_path):
-    app = bundle(tmp_path)
+@pytest.mark.parametrize("executable", ["MediaGrabber", "Morgan Media Downloader"])
+def test_packaged_gui_probe_requires_cocoa_frozen_render_and_clean_shutdown(tmp_path, executable):
+    app = bundle(tmp_path, executable=executable)
     def run(command, **kwargs):
-        assert command[0] == str(app / "Contents/MacOS/Morgan Media Downloader")
+        assert command[0] == str(app / "Contents/MacOS" / executable)
         assert kwargs["env"]["QT_QPA_PLATFORM"] == "cocoa" and kwargs["env"]["PATH"] == "/usr/bin:/bin"
         assert "PYTHONPATH" not in kwargs["env"] and "DYLD_LIBRARY_PATH" not in kwargs["env"]
         from pathlib import Path
@@ -24,6 +29,12 @@ def test_packaged_gui_probe_requires_cocoa_frozen_render_and_clean_shutdown(tmp_
             "tabs": ["Download", "Queue", "History", "Console", "Settings"]}))
         return SimpleNamespace(returncode=0, stdout="", stderr="")
     assert verify(app, runner=run)["qt_platform"] == "cocoa"
+
+
+def test_packaged_gui_probe_refuses_a_plist_naming_an_unrelated_entry_point(tmp_path):
+    app = bundle(tmp_path, executable="UnrelatedTool")
+    with pytest.raises(RuntimeError, match="GUI entry point"):
+        verify(app, runner=lambda *args, **kwargs: pytest.fail("Unrelated executable launched"))
 
 
 @pytest.mark.parametrize("bad_field,bad_value", [("frozen", False), ("qt_platform", "offscreen"), ("rendered", False),

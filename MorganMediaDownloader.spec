@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 
 root = Path(SPECPATH)
+product = "MediaGrabber"
 datas = [
     (str(root / "companion" / "chrome"), "companion/chrome"),
     (str(root / "bgutil-ytdlp-pot-provider" / "plugin" / "yt_dlp_plugins"), "provider_plugin/yt_dlp_plugins"),
@@ -44,7 +45,7 @@ a = Analysis(
     hookspath=[], hooksconfig={}, runtime_hooks=[], excludes=[], noarchive=False,
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Morgan Media Downloader", debug=False,
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=product, debug=False,
           bootloader_ignore_signals=False, strip=False, upx=False, console=False,
           icon=str(root / "resources" / "AppIcon.icns"), target_arch=None, codesign_identity=None,
           entitlements_file=None)
@@ -62,10 +63,9 @@ host_exe = EXE(host_pyz, host_analysis.scripts, host_analysis.binaries, host_ana
                strip=False, upx=False, console=True, target_arch=None,
                codesign_identity=None, entitlements_file=None)
 # GUI last retains windowed collection settings; BUNDLE uses its GUI entry name.
-coll = COLLECT(host_exe, exe, a.binaries, a.datas, strip=False, upx=False, upx_exclude=[], name="Morgan Media Downloader")
-app = BUNDLE(coll, name="Morgan Media Downloader.app", icon=str(root / "resources" / "AppIcon.icns"),
+coll = COLLECT(host_exe, exe, a.binaries, a.datas, strip=False, upx=False, upx_exclude=[], name=product)
+app = BUNDLE(coll, name=f"{product}.app", icon=str(root / "resources" / "AppIcon.icns"),
              bundle_identifier="com.morgan.media-downloader", version="0.1.0",
-             info_plist={"CFBundleExecutable": "Morgan Media Downloader", "NSHighResolutionCapable": True,
-                         "CFBundleName": "MediaGrabber", "CFBundleDisplayName": "MediaGrabber",
-                         "LSMinimumSystemVersion": "15.0" if media_stage else "12.0",
-                         "NSHumanReadableCopyright": "Copyright © 2026 Morgan"})
+             info_plist={"CFBundleExecutable": product, "NSHighResolutionCapable": True,
+                         "CFBundleName": product, "CFBundleDisplayName": product,
+                         "LSMinimumSystemVersion": "15.0" if media_stage else "12.0"})

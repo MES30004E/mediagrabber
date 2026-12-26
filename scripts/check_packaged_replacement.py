@@ -39,7 +39,7 @@ def verify(app: Path, *, installer=None, launcher=None):
     before = fingerprint(app)
     with tempfile.TemporaryDirectory(prefix="morgan-replacement-probe-") as temporary:
         root = Path(temporary).resolve(strict=True)
-        target = root / "Morgan Media Downloader.app"
+        target = root / "MediaGrabber.app"
         if installer(app, target) is not None:
             raise RuntimeError("First installation reported an unexpected backup")
         previous = target.stat()

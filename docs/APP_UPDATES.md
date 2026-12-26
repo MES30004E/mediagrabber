@@ -23,6 +23,9 @@ and invalid saved deadlines cannot disable staging indefinitely.
 - Exactly one uploaded `release.json` and one version/arm64 archive, with exact
   fixed repository/tag download URLs, positive bounded sizes and GitHub's
   `sha256:` asset digests. Missing/duplicated digest metadata fails closed.
+- The verified manifest selects the archive. Both the current MediaGrabber name
+  and the exact historical versioned name are accepted; a different repository,
+  tag, filename or archive root is not. Previous stages remain readable.
 - The manifest's downloaded bytes match GitHub's size/digest; the manifest has
   `channel: stable`, `publication_approved: true`, a valid source commit, matching
   version/archive name/size/SHA-256, Apple Silicon/macOS and minimum OS metadata.

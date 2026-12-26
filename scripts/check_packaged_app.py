@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import tempfile
 import re
@@ -108,10 +109,15 @@ def native_trace(stderr: str | bytes | None) -> str:
 
 
 def verify(app: Path, *, runner=subprocess.run, queue_items: int | None = None):
+    from morgan_media_downloader.app_installation import FALLBACK_BUNDLE_ID, FALLBACK_EXECUTABLES
     if queue_items is not None and (type(queue_items) is not int or queue_items not in QUEUE_SIZES):
         raise ValueError("Unsupported queue diagnostic size")
     contents = app.resolve(strict=True) / "Contents"
-    executable = contents / "MacOS/Morgan Media Downloader"
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
+    name = info.get("CFBundleExecutable")
+    if info.get("CFBundleIdentifier") != FALLBACK_BUNDLE_ID or name not in FALLBACK_EXECUTABLES:
+        raise RuntimeError("Unexpected fallback bundle identity or GUI entry point")
+    executable = contents / "MacOS" / name
     if not executable.is_file() or not executable.resolve().is_relative_to(contents):
         raise RuntimeError("Frozen GUI executable missing or outside bundle")
     with tempfile.TemporaryDirectory(prefix="morgan-gui-probe-") as temporary:

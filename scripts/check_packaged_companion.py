@@ -84,7 +84,7 @@ def verify_bundle(app: Path, *, native_preview: bool = False) -> dict:
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     identifier, executable, host = (
         ("com.mediagrabber.preview", "MediaGrabber", "MediaGrabberCompanionHost") if native_preview else
-        ("com.morgan.media-downloader", "Morgan Media Downloader", "MorganNativeHost")
+        ("com.morgan.media-downloader", "MediaGrabber", "MorganNativeHost")
     )
     if info.get("CFBundleIdentifier") != identifier or info.get("CFBundleExecutable") != executable:
         raise RuntimeError("Unexpected app identity or GUI entry point")

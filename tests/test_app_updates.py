@@ -8,21 +8,25 @@ import pytest
 
 from morgan_media_downloader.app_updates import AppUpdateError, AppUpdateManager
 from morgan_media_downloader.app_archives import build_development_archive
-from test_app_archives import bundle, validate, COMMIT
+from test_app_archives import bundle, legacy_archive, validate, COMMIT
 
 API = "https://api.github.com/repos/MES30004E/mediagrabber/releases/latest"
 PREFIX = "https://github.com/MES30004E/mediagrabber/releases/download/v0.2.0/"
 
 
 class Releases:
-    def __init__(self, tmp_path):
-        app = bundle(tmp_path / "source")
+    def __init__(self, tmp_path, *, legacy=False):
+        app = bundle(tmp_path / "source", legacy=legacy)
         path = app / "Contents/Info.plist"; info = plistlib.loads(path.read_bytes())
         info["CFBundleShortVersionString"] = "0.2.0"; path.write_bytes(plistlib.dumps(info))
         output = tmp_path / "release"
-        self.manifest = build_development_archive(app, output, "0.2.0", COMMIT, validator=validate)
+        if legacy:
+            archive, self.manifest = legacy_archive(output, app, "0.2.0")
+        else:
+            self.manifest = build_development_archive(app, output, "0.2.0", COMMIT, validator=validate)
+            archive = output / self.manifest["asset"]["name"]
         self.manifest.update(channel="stable", publication_approved=True)
-        self.archive = (output / self.manifest["asset"]["name"]).read_bytes()
+        self.archive = archive.read_bytes()
         self.calls = []; self.fail = False; self.cancel_download = False
         self.release = {"tag_name": "v0.2.0", "draft": False, "prerelease": False,
                         "html_url": "https://github.com/MES30004E/mediagrabber/releases/tag/v0.2.0", "assets": []}
@@ -56,16 +60,19 @@ def manager(tmp_path, server, **kwargs):
                             validator=validate, platform_info=lambda: ("darwin", "arm64", "15.0"), **kwargs)
 
 
-def test_newer_stable_update_stages_verified_candidate_without_installing(tmp_path):
-    server = Releases(tmp_path); service = manager(tmp_path, server); events = []
+@pytest.mark.parametrize("legacy,expected_bundle", [(False, "MediaGrabber.app"), (True, "Morgan Media Downloader.app")])
+def test_newer_stable_update_stages_verified_candidate_without_installing(tmp_path, legacy, expected_bundle):
+    server = Releases(tmp_path, legacy=legacy); service = manager(tmp_path, server); events = []
     report = service.stage_latest(threading.Event(), events.append)
     assert report["staged_version"] == "0.2.0" and "not installed" in report["status"].lower()
     from pathlib import Path
+    assert Path(report["staged_path"]).name == expected_bundle
     validate(Path(report["staged_path"]))
     assert report["last_stage"] and report["last_error"] == ""
     assert any(event["stage"] == "Downloading" for event in events)
     assert server.calls == [API, PREFIX + "release.json", PREFIX + server.manifest["asset"]["name"]]
     restarted = manager(tmp_path, server).describe()
+    assert restarted["staged_path"] == report["staged_path"]
     assert restarted["staged_version"] == "0.2.0" and "not installed" in restarted["status"].lower()
     assert "revalidation" in restarted["status"].lower()
 
@@ -111,6 +118,17 @@ def test_equal_or_older_release_does_not_download_assets(tmp_path):
                               platform_info=lambda: ("darwin", "arm64", "15.0"))
     with pytest.raises(Exception, match="newer"): service.stage_latest(threading.Event(), lambda *_: None)
     assert server.calls == [API]
+
+
+def test_restart_does_not_report_an_ambiguous_staged_bundle(tmp_path):
+    from pathlib import Path
+    server = Releases(tmp_path)
+    report = manager(tmp_path, server).stage_latest(threading.Event(), lambda *_: None)
+    extracted = Path(report["staged_path"]).parent
+    (extracted / "Morgan Media Downloader.app").mkdir()
+    restarted = manager(tmp_path, server).describe()
+    assert restarted["staged_path"] == ""
+    assert restarted["staged_version"] == ""
 
 
 def test_rate_limit_is_respected_after_restart(tmp_path):

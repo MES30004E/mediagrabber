@@ -122,11 +122,14 @@ def test_concurrent_installation_is_refused_without_touching_either_candidate(tm
     assert (old / "Contents/version").read_text() == "new"
 
 
-def test_native_stop_check_rejects_translocated_bundle_processes(tmp_path, monkeypatch):
+@pytest.mark.parametrize("process", ["Morgan.app/Contents/Frameworks/bin/node",
+    "Morgan Media Downloader.app/Contents/Frameworks/MorganNativeHost",
+    "MediaGrabber.app/Contents/Frameworks/MorganNativeHost"])
+def test_native_stop_check_rejects_translocated_bundle_processes(tmp_path, monkeypatch, process):
     from morgan_media_downloader import app_installation as module
     from types import SimpleNamespace
     monkeypatch.setattr(module.sys, "platform", "darwin")
-    monkeypatch.setattr(module.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout="12345 /private/tmp/Translocation/Morgan.app/Contents/Frameworks/bin/node\n"))
+    monkeypatch.setattr(module.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout=f"12345 /private/tmp/Translocation/{process}\n"))
     with pytest.raises(InstallationError, match="Close"):
         module.require_app_stopped(tmp_path / "Morgan.app")
 
@@ -195,13 +198,14 @@ def test_post_activation_failure_preserves_foreign_replacement_and_previous_back
     assert (displaced / "Contents/version").read_text() == "new"
 
 
-def test_native_signature_failure_reports_bounded_redacted_stderr(tmp_path, monkeypatch):
+@pytest.mark.parametrize("executable", ["MediaGrabber", "Morgan Media Downloader"])
+def test_native_signature_failure_reports_bounded_redacted_stderr(tmp_path, monkeypatch, executable):
     import plistlib
     import subprocess
     from morgan_media_downloader import app_installation as module
     candidate = app(tmp_path / "Candidate.app", "synthetic")
     (candidate / "Contents/Info.plist").write_bytes(plistlib.dumps({
-        "CFBundleIdentifier": "com.morgan.media-downloader", "CFBundleExecutable": "Morgan Media Downloader"}))
+        "CFBundleIdentifier": "com.morgan.media-downloader", "CFBundleExecutable": executable}))
     def reject(command, **kwargs):
         raise subprocess.CalledProcessError(1, command, stderr="sealed resource is missing\nhttps://user:synthetic-password@example.test\n" + "x" * 5000)
     monkeypatch.setattr(module.subprocess, "run", reject)

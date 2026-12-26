@@ -19,4 +19,8 @@ def test_staged_media_bundle_advertises_the_tools_actual_os_floor(tmp_path, monk
         "SPECPATH": str(tmp_path), "Analysis": analysis, "PYZ": lambda *a, **kw: None,
         "EXE": lambda *a, **kw: None, "COLLECT": lambda *a, **kw: None, "BUNDLE": bundle})
     assert output["info_plist"]["LSMinimumSystemVersion"] == "15.0"
+    assert output["name"] == "MediaGrabber.app"
+    assert output["info_plist"]["CFBundleExecutable"] == "MediaGrabber"
+    assert output["bundle_identifier"] == "com.morgan.media-downloader"
+    assert output["icon"] == str(tmp_path / "resources/AppIcon.icns")
     assert (str(tmp_path / "resources/bin"), "bin") not in output["inputs"]

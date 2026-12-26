@@ -15,9 +15,10 @@ import tempfile
 import unicodedata
 
 from . import DISPLAY_NAME
-from .app_installation import validate_signature
+from .app_installation import FALLBACK_BUNDLE_ID, FALLBACK_EXECUTABLES, validate_signature
 
-APP_NAME = "Morgan Media Downloader.app"
+APP_NAME = f"{DISPLAY_NAME}.app"
+LEGACY_APP_NAME = "Morgan Media Downloader.app"
 MAX_ARCHIVE_BYTES = 2_147_483_648
 MAX_EXPANDED_BYTES = 6_442_450_944
 MAX_MEMBERS = 100_000
@@ -28,37 +29,44 @@ def _digest(path):
     with path.open("rb") as stream: return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _asset_name(version):
+def _asset_name(version, *, legacy=False):
     if not isinstance(version, str) or not VERSION.fullmatch(version): raise ValueError("Invalid app version")
-    return f"Morgan-Media-Downloader-{version}-macos-arm64.tar.gz"
+    product = "Morgan-Media-Downloader" if legacy else DISPLAY_NAME
+    return f"{product}-{version}-macos-arm64.tar.gz"
+
+
+def _archive_root(version, name):
+    if name == _asset_name(version): return APP_NAME
+    if name == _asset_name(version, legacy=True): return LEGACY_APP_NAME
+    raise ValueError("Invalid candidate asset")
 
 
 def _bundle_metadata(app, version):
     with (app / "Contents/Info.plist").open("rb") as stream: info = plistlib.load(stream)
-    if (info.get("CFBundleIdentifier") != "com.morgan.media-downloader" or
-            info.get("CFBundleExecutable") != "Morgan Media Downloader" or
+    executable = info.get("CFBundleExecutable")
+    if (info.get("CFBundleIdentifier") != FALLBACK_BUNDLE_ID or executable not in FALLBACK_EXECUTABLES or
             info.get("CFBundleShortVersionString", info.get("CFBundleVersion")) != version):
         raise ValueError("Bundle identity/version does not match candidate")
     minimum = info.get("LSMinimumSystemVersion")
     if not isinstance(minimum, str) or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}", minimum):
         raise ValueError("Missing or invalid minimum macOS version")
-    with (app / "Contents/MacOS/Morgan Media Downloader").open("rb") as stream: header = stream.read(8)
+    with (app / "Contents/MacOS" / executable).open("rb") as stream: header = stream.read(8)
     if header != struct.pack("<II", 0xFEEDFACF, 0x0100000C): raise ValueError("Candidate is not a thin arm64 Mach-O application")
     return minimum
 
 
-def _entries(archive):
+def _entries(archive, bundle_name):
     members, names, size = [], set(), 0
     for entry in archive:
         path = PurePosixPath(entry.name)
         canonical = unicodedata.normalize("NFC", str(path)).casefold()
-        if (path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != APP_NAME or
+        if (path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != bundle_name or
                 canonical in names or not (entry.isfile() or entry.isdir() or entry.issym())):
             raise ValueError("Unsafe or duplicate app archive entry")
         if entry.issym():
             link = PurePosixPath(entry.linkname)
             resolved = posixpath.normpath(posixpath.join(str(path.parent), entry.linkname))
-            if link.is_absolute() or not (resolved == APP_NAME or resolved.startswith(APP_NAME + "/")):
+            if link.is_absolute() or not (resolved == bundle_name or resolved.startswith(bundle_name + "/")):
                 raise ValueError("App archive symlink escapes bundle")
         size += max(0, entry.size)
         if len(members) >= MAX_MEMBERS or size > MAX_EXPANDED_BYTES: raise ValueError("App archive exceeds extraction limit")
@@ -87,7 +95,7 @@ def build_development_archive(app, destination, version, commit, *, validator=va
     name = _asset_name(version)
     if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit): raise ValueError("Invalid source commit")
     app = Path(app).resolve(strict=True)
-    if app.name != APP_NAME or not app.is_dir(): raise ValueError("Unexpected app bundle")
+    if app.name not in (APP_NAME, LEGACY_APP_NAME) or not app.is_dir(): raise ValueError("Unexpected app bundle")
     _contained_links(app)
     minimum = _bundle_metadata(app, version)
     validator(app)
@@ -106,7 +114,7 @@ def build_development_archive(app, destination, version, commit, *, validator=va
                     with path.open("rb") as stream: archive.addfile(info, stream)
                 else: archive.addfile(info)
         if asset.stat().st_size > MAX_ARCHIVE_BYTES: raise ValueError("Candidate archive exceeds size limit")
-        with tarfile.open(asset, "r:gz") as archive: _entries(archive)
+        with tarfile.open(asset, "r:gz") as archive: _entries(archive, APP_NAME)
         manifest = {"schema": 1, "channel": "development", "publication_approved": False,
                     "version": version, "source_commit": commit, "platform": "macos", "architecture": "arm64",
                     "minimum_macos": minimum,
@@ -130,19 +138,20 @@ def _validate_manifest(manifest, *, channel="development"):
             manifest.get("channel") != channel or manifest.get("publication_approved") is not (channel == "stable") or
             manifest.get("platform") != "macos" or manifest.get("architecture") != "arm64"):
         raise ValueError("Not a supported candidate for the selected channel")
-    name = _asset_name(manifest.get("version"))
     if not isinstance(manifest.get("source_commit"), str) or not re.fullmatch(r"[0-9a-f]{40}", manifest["source_commit"]):
         raise ValueError("Invalid source commit")
     asset = manifest.get("asset")
-    if (not isinstance(asset, dict) or asset.get("name") != name or type(asset.get("size")) is not int or
+    if (not isinstance(asset, dict) or type(asset.get("size")) is not int or
             not 0 < asset["size"] <= MAX_ARCHIVE_BYTES or not isinstance(asset.get("sha256"), str) or
             not re.fullmatch(r"[0-9a-f]{64}", asset["sha256"])):
         raise ValueError("Invalid candidate asset")
+    _archive_root(manifest.get("version"), asset.get("name"))
     return asset
 
 
 def _extract_archive(archive, manifest, destination, *, validator, channel):
     asset = _validate_manifest(manifest, channel=channel)
+    bundle_name = _archive_root(manifest["version"], asset["name"])
     archive = Path(archive)
     with archive.open("rb") as source, tempfile.TemporaryFile(mode="w+b") as snapshot:
         if archive.name != asset["name"] or os.fstat(source.fileno()).st_size != asset["size"]:
@@ -159,19 +168,19 @@ def _extract_archive(archive, manifest, destination, *, validator, channel):
         # The unlinked private snapshot is both hashed and parsed. Neither
         # pathname replacement nor writes to the caller's inode can alter it.
         with tarfile.open(fileobj=snapshot, mode="r:gz") as stream:
-            members = _entries(stream)
+            members = _entries(stream, bundle_name)
             destination = _new_destination(destination)
             with tempfile.TemporaryDirectory(prefix=".morgan-extract-", dir=destination.parent) as temporary:
                 output = Path(temporary) / "candidate"; output.mkdir()
                 stream.extractall(output, members=members, filter="data")
-                app = output / APP_NAME
+                app = output / bundle_name
                 _contained_links(app)
                 if _bundle_metadata(app, manifest["version"]) != manifest.get("minimum_macos"):
                     raise ValueError("Candidate deployment metadata mismatch")
                 validator(app)
                 if destination.exists() or destination.is_symlink(): raise FileExistsError(destination)
                 output.rename(destination)
-    return destination / APP_NAME
+    return destination / bundle_name
 
 
 def extract_development_archive(archive, manifest, destination, *, validator=validate_signature):

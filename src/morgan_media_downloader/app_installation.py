@@ -17,6 +17,9 @@ import unicodedata
 from . import DISPLAY_NAME
 from .logging_setup import redact_secrets
 
+FALLBACK_BUNDLE_ID = "com.morgan.media-downloader"
+FALLBACK_EXECUTABLES = (DISPLAY_NAME, "Morgan Media Downloader")
+
 
 class InstallationError(RuntimeError):
     pass
@@ -68,19 +71,20 @@ def _installation_lock(target):
 def require_app_stopped(target):
     if sys.platform != "darwin": raise InstallationError("Native app installation is macOS only")
     result = subprocess.run(["/bin/ps", "-ww", "-axo", "pid=,comm="], capture_output=True, text=True, timeout=10, check=True)
+    names = {target.name, *(name + ".app" for name in FALLBACK_EXECUTABLES)}
     for record in result.stdout.splitlines():
         parts = record.strip().split(None, 1)
         if len(parts) != 2 or parts[0] == str(os.getpid()): continue
         executable = Path(parts[1])
         # Conservative across copies and App Translocation: any matching bundle
         # name, or the main GUI executable, must be closed. Do not kill anything.
-        if executable.name == "Morgan Media Downloader" or any(parent.name == target.name for parent in executable.parents):
+        if executable.name in FALLBACK_EXECUTABLES or any(parent.name in names for parent in executable.parents):
             raise InstallationError(f"Close {DISPLAY_NAME} and its bundle processes before replacement")
 
 
 def validate_signature(candidate):
     with (candidate / "Contents/Info.plist").open("rb") as stream: info = plistlib.load(stream)
-    if info.get("CFBundleIdentifier") != "com.morgan.media-downloader" or info.get("CFBundleExecutable") != "Morgan Media Downloader":
+    if info.get("CFBundleIdentifier") != FALLBACK_BUNDLE_ID or info.get("CFBundleExecutable") not in FALLBACK_EXECUTABLES:
         raise InstallationError("Unexpected application bundle identity")
     try:
         subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(candidate)],

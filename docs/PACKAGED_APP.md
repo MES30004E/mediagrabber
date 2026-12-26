@@ -3,7 +3,7 @@
 The existing application entry point accepts an opt-in diagnostic:
 
 ```text
-Morgan Media Downloader --startup-check /new/report.json
+MediaGrabber --startup-check /new/report.json
 ```
 
 Ordinary startup is unchanged. This mode constructs the real MainWindow, waits
@@ -44,7 +44,8 @@ not manual interaction coverage or proof of normal background/network behavior.
 
 ## Installation and release constraints
 
-The current preferred destination remains `dist/Morgan Media Downloader.app` on
+The newly staged bundle is `MediaGrabber.app`; the existing replacement
+destination remains `dist/Morgan Media Downloader.app` on
 the external project volume. That volume was observed as exFAT; the PyInstaller
 bundle depends on symlinks. The user explicitly deferred choosing another
 destination. Retain this as an **unresolved requirement**: no automatic move to

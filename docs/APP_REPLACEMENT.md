@@ -26,7 +26,9 @@ preserved with the previous backup for manual recovery.
 
 The preferred path is still the external project's
 `dist/Morgan Media Downloader.app`. The user explicitly chose to **decide later**
-about any alternative destination. My Passport was observed as exFAT, while the
+about any alternative destination. The builder now stages `MediaGrabber.app`
+before replacement; that source name does not change the destination. My
+Passport was observed as exFAT, while the
 bundle uses symlinks. Preflight tests symlink preservation and rename behavior in
 an owned temporary directory on the selected volume and refuses installation if
 unsupported. It does not choose a fallback, convert the filesystem, install a

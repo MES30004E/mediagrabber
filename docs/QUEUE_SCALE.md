@@ -403,7 +403,7 @@ progress fixture is now37.5%; do not infer new timings from earlier profiles.
 Example **hosted only**, after the existing bundle build:
 
 ```sh
-python scripts/check_packaged_app.py "/path/to/Morgan Media Downloader.app" --queue-items 800
+python scripts/check_packaged_app.py "/path/to/MediaGrabber.app" --queue-items 800
 ```
 
 The existing empty-window gate stays. Each queue child gets a narrow environment

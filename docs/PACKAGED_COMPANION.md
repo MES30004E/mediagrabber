@@ -1,7 +1,8 @@
 # Self-contained Companion host
 
 The PyInstaller spec now includes the extension assets and a separate console
-`MorganNativeHost` executable inside `Morgan Media Downloader.app/Contents/MacOS`.
+`MorganNativeHost` executable inside `MediaGrabber.app/Contents/MacOS`.
+The internal helper name and Chrome registration are retained for compatibility.
 The ordinary app remains a windowed Qt executable and is explicitly named as
 `CFBundleExecutable`. The helper embeds Python/stdlib code independently and does
 not start Qt or import yt-dlp. Its one-file bootloader may extract runtime files

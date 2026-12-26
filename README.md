@@ -48,7 +48,9 @@ The script:
 2. Installs dependencies only into `.venv`.
 3. Downloads architecture-matched `ffmpeg` and `ffprobe` into `resources/bin`.
 4. Runs the complete unit test suite.
-5. Builds `dist/Morgan Media Downloader.app` with PyInstaller.
+5. Stages `MediaGrabber.app` with PyInstaller. The existing local replacement
+   destination is still `dist/Morgan Media Downloader.app` pending the user's
+   storage decision; it is not automatically renamed or relocated.
 
 The resulting app is architecture-specific. Build once on Apple Silicon for arm64 and once on an Intel Mac for x86_64; a universal bundle is intentionally not synthesized from mismatched Python/Qt binaries.
 

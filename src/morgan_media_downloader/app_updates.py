@@ -20,13 +20,13 @@ import urllib.parse
 import urllib.request
 from uuid import uuid4
 
-from .app_archives import APP_NAME, MAX_ARCHIVE_BYTES, _asset_name, _validate_manifest, extract_release_archive
+from .app_archives import APP_NAME, LEGACY_APP_NAME, MAX_ARCHIVE_BYTES, _asset_name, _validate_manifest, extract_release_archive
 from .app_installation import validate_signature
 from .logging_setup import redact_secrets
 
 API = "https://api.github.com/repos/MES30004E/mediagrabber/releases/latest"
 REPOSITORY = "https://github.com/MES30004E/mediagrabber"
-HEADERS = {"User-Agent": "MorganMediaDownloader/0.1", "Accept": "application/vnd.github+json",
+HEADERS = {"User-Agent": "MediaGrabber/0.1", "Accept": "application/vnd.github+json",
            "X-GitHub-Api-Version": "2026-03-10"}
 
 
@@ -61,8 +61,10 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _open(url):
-    if url != API and not re.fullmatch(re.escape(REPOSITORY) + r"/releases/download/v[0-9.]+/(?:release\.json|Morgan-Media-Downloader-[0-9.]+-macos-arm64\.tar\.gz)", url):
-        raise AppUpdateError("Unapproved app release source")
+    if url != API:
+        match = re.fullmatch(re.escape(REPOSITORY) + r"/releases/download/v([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})/([^/]+)", url)
+        if not match or match[2] not in ("release.json", _asset_name(match[1]), _asset_name(match[1], legacy=True)):
+            raise AppUpdateError("Unapproved app release source")
     return urllib.request.build_opener(_SafeRedirect(url)).open(urllib.request.Request(url, headers=HEADERS), timeout=15)
 
 
@@ -138,8 +140,11 @@ class AppUpdateManager:
             result = copy.deepcopy(self._state)
         result["staged_path"] = ""
         if result["stage_directory"]:
-            app = self.root / result["stage_directory"] / "extracted" / APP_NAME
-            if app.is_dir() and not app.is_symlink() and app.resolve().is_relative_to(self.root.resolve()):
+            stage = self.root / result["stage_directory"] / "extracted"
+            candidates = [path for name in (APP_NAME, LEGACY_APP_NAME)
+                          if (path := stage / name).exists() or path.is_symlink()]
+            if (len(candidates) == 1 and (app := candidates[0]).is_dir() and not app.is_symlink()
+                    and app.resolve().is_relative_to(self.root.resolve())):
                 result["staged_path"] = str(app)
             else:
                 result["staged_version"] = ""
@@ -183,12 +188,12 @@ class AppUpdateManager:
             if _version(version) <= _version(self.installed_version): raise AppUpdateError("No newer stable app release")
             if release.get("html_url") != f"{REPOSITORY}/releases/tag/{tag}": raise AppUpdateError("Unexpected app release repository")
             manifest_asset = self._asset(release, "release.json", version, 65536)
-            binary_asset = self._asset(release, _asset_name(version), version, MAX_ARCHIVE_BYTES)
             _cancelled(cancel)
             manifest, raw = self._json(manifest_asset["browser_download_url"], 65536)
             if len(raw) != manifest_asset["size"] or "sha256:" + hashlib.sha256(raw).hexdigest() != manifest_asset["digest"]:
                 raise AppUpdateError("App release manifest integrity check failed")
             asset = _validate_manifest(manifest, channel="stable")
+            binary_asset = self._asset(release, asset["name"], version, MAX_ARCHIVE_BYTES)
             if manifest["version"] != version or asset["size"] != binary_asset["size"] or "sha256:" + asset["sha256"] != binary_asset["digest"]:
                 raise AppUpdateError("App release manifest does not match its release assets")
             minimum = manifest.get("minimum_macos")

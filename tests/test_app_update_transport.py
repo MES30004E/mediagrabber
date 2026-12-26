@@ -11,7 +11,8 @@ URL = "https://github.com/MES30004E/mediagrabber/releases/download/v0.2.0/Morgan
 
 
 @pytest.mark.parametrize("url", ["http://github.com/MES30004E/mediagrabber/releases/download/v0.2.0/release.json",
-    "https://github.com/other/repo/releases/download/v0.2.0/release.json", "https://example.test/archive"])
+    "https://github.com/other/repo/releases/download/v0.2.0/release.json", "https://example.test/archive",
+    URL.replace("/v0.2.0/", "/v0.3.0/"), URL.replace(".tar.gz", ".tar.gz?download=1")])
 def test_unapproved_initial_source_never_opens_a_socket(monkeypatch, url):
     def unexpected(*args, **kwargs): pytest.fail("Unapproved source reached HTTP opener")
     monkeypatch.setattr(module.urllib.request, "build_opener", unexpected)
@@ -31,6 +32,19 @@ def test_public_request_does_not_attach_authentication_or_cookie_handlers(monkey
         return Opener()
     monkeypatch.setattr(module.urllib.request, "build_opener", opener)
     assert module.fetch(module.API, 2) == b"{}"
+
+
+@pytest.mark.parametrize("name", ["MediaGrabber-0.2.0-macos-arm64.tar.gz", "Morgan-Media-Downloader-0.2.0-macos-arm64.tar.gz"])
+def test_release_transport_can_fetch_current_and_legacy_archive_names(monkeypatch, name):
+    url = URL.rsplit("/", 1)[0] + "/" + name
+
+    class Opener:
+        def open(self, request, *, timeout):
+            assert request.full_url == url
+            return io.BytesIO(b"synthetic")
+
+    monkeypatch.setattr(module.urllib.request, "build_opener", lambda *handlers: Opener())
+    assert module.fetch(url, 9) == b"synthetic"
 
 
 @pytest.mark.parametrize("url", ["http://release-assets.githubusercontent.com/asset", "https://example.test/asset",

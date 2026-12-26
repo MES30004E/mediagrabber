@@ -5,13 +5,17 @@ release, application updater or permission to publish. No assets are uploaded.
 
 `app_archives.build_development_archive` creates a new output directory containing:
 
-- `Morgan-Media-Downloader-VERSION-macos-arm64.tar.gz`, preserving bundle symlinks;
+- `MediaGrabber-VERSION-macos-arm64.tar.gz`, preserving bundle symlinks;
 - `release.json`, recording version, source commit, platform/architecture, minimum
   macOS and the archive's SHA-256/byte size;
 - `SHA256SUMS`, covering the archive and `release.json`;
 - `RELEASE_NOTES.md`, explicitly describing an unapproved development candidate.
 
 The metadata always says `channel: development` and `publication_approved: false`.
+New archives contain `MediaGrabber.app`. Existing archives using the former
+asset name still extract to their original bundle name. The manifest asset name
+selects exactly one permitted archive root; mixed old/new names are rejected.
+Archiving does not rename the source bundle or change its Finder installation.
 The bundle's identity/version, thin arm64 Mach-O executable header and deployment
 target must agree with the candidate. Native signature validation reuses the
 existing strict deep verification. This does not establish Developer ID publisher
