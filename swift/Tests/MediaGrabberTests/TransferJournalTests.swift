@@ -3,6 +3,34 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testHistoryRefreshFollowsAttemptWhenNewerResultsShiftItsPage() {
+        let records = (0..<240).map { index in
+            TransferJournal.Record(id: UUID(), directory: "/fixture/\(index)", started: .distantPast,
+                                   state: .interrupted, files: [])
+        }
+        // The previous snapshot began at the last 40 rows; 200 arrivals
+        // place the selected attempt on the next page.
+        let visibleBeforeRefresh = records[215].id
+        let restored = TransferJournal.Record.restoredPosition(page: 0, selection: visibleBeforeRefresh, in: records)
+        XCTAssertEqual(restored.page, 1)
+        XCTAssertEqual(restored.selection, visibleBeforeRefresh)
+        let unselected = TransferJournal.Record.restoredPosition(page: 1, selection: nil, in: records)
+        XCTAssertEqual(unselected.page, 1)
+        XCTAssertNil(unselected.selection)
+    }
+
+    func testHistoryRefreshClampsRemovedPageAndClearsMissingSelection() {
+        let record = TransferJournal.Record(id: UUID(), directory: "/fixture/retained", started: .distantPast,
+                                            state: .interrupted, files: [])
+        let removed = UUID()
+        let restored = TransferJournal.Record.restoredPosition(page: 4, selection: removed, in: [record])
+        XCTAssertEqual(restored.page, 0)
+        XCTAssertNil(restored.selection)
+        let empty = TransferJournal.Record.restoredPosition(page: 4, selection: removed, in: [])
+        XCTAssertEqual(empty.page, 0)
+        XCTAssertNil(empty.selection)
+    }
+
     func testBatchReviewDefersChecksPastBudgetAndCanVerifyThemSeparately() async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

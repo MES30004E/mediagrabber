@@ -85,6 +85,13 @@ actor TransferJournal {
             return records[start..<min(start + pageSize, records.count)]
         }
 
+        static func restoredPosition(page: Int, selection: UUID?, in records: [Self]) -> (page: Int, selection: UUID?) {
+            if let selection, let index = records.firstIndex(where: { $0.id == selection }) {
+                return (index / pageSize, selection)
+            }
+            return (min(max(0, page), max(0, pageCount(for: records.count) - 1)), nil)
+        }
+
         static func attemptOrdinals(_ records: [Self]) throws -> [UUID: Int] {
             // History is newest-first. Number retained native attempts from
             // the oldest without merging distinct outputs or relying on titles.

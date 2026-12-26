@@ -196,9 +196,14 @@ struct TransferHistoryWorkspace: View {
             if status != .ready || results.isEmpty { Spacer() }
         }
         .padding(16)
-        .task { await refresh() }
-        .onChange(of: query) { _ in updateResults() }
-        .onChange(of: filter) { _ in updateResults() }
+        .task {
+            await refresh()
+            #if DEBUG
+            await verifyMountedRefreshIfRequested()
+            #endif
+        }
+        .onChange(of: query) { _ in if status == .ready { updateResults() } }
+        .onChange(of: filter) { _ in if status == .ready { updateResults() } }
         .onDisappear { fileWork?.cancel(); searchWork?.cancel(); refreshWork?.cancel() }
         .fileImporter(isPresented: $pickingRelink, allowedContentTypes: [.data]) { result in
             guard let journal, let id = relinkTarget, !relinking else { return }
@@ -322,21 +327,19 @@ struct TransferHistoryWorkspace: View {
     }
 
     @MainActor
-    private func updateResults() {
+    private func updateResults(preserving position: (page: Int, selection: UUID?)? = nil) {
         searchWork?.cancel()
         let snapshot = records
         let key = searchKey
         let term = key.query
         let targetFilter = key.filter
-        if key != resolvedSearch {
+        if position == nil {
             page = 0
             selection = nil
             fileCheck = nil
         }
         if term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && targetFilter == .all {
-            results = snapshot
-            resolvedSearch = key
-            searchWork = nil
+            publishResults(snapshot, for: key, preserving: position)
             return
         }
         resolvedSearch = nil
@@ -353,13 +356,24 @@ struct TransferHistoryWorkspace: View {
                 }
                 try Task.checkCancellation()
                 guard searchKey == key else { return }
-                results = matched
-                resolvedSearch = key
-                searchWork = nil
+                publishResults(matched, for: key, preserving: position)
             } catch {
                 // A newer query or a closed History view supersedes this search.
             }
         }
+    }
+
+    @MainActor
+    private func publishResults(_ matched: [TransferJournal.Record], for key: SearchKey,
+                                preserving position: (page: Int, selection: UUID?)?) {
+        if let position {
+            let restored = TransferJournal.Record.restoredPosition(page: position.page, selection: position.selection, in: matched)
+            page = restored.page
+            selection = restored.selection
+        }
+        results = matched
+        resolvedSearch = key
+        searchWork = nil
     }
 
     @MainActor
@@ -373,6 +387,10 @@ struct TransferHistoryWorkspace: View {
 
     @MainActor
     private func refresh() async {
+        // Capture before hiding stale rows. A changed query must not inherit a
+        // page or selection from another set of results.
+        let previousKey = resolvedSearch
+        let position = (page: page, selection: selection)
         searchWork?.cancel()
         resolvedSearch = nil
         status = .loading
@@ -410,7 +428,7 @@ struct TransferHistoryWorkspace: View {
             attemptOrdinals = ordinals
             sharedEntries = merged.sharedEntries
             records = merged.records
-            updateResults()
+            updateResults(preserving: previousKey == searchKey ? position : nil)
             sharedHistoryLimited = shared.limited
             unreadableCount = snapshot?.unreadableCount ?? 0
             status = .ready
@@ -418,6 +436,32 @@ struct TransferHistoryWorkspace: View {
             if !Task.isCancelled { status = .failed }
         }
     }
+
+    #if DEBUG
+    @MainActor
+    private func verifyMountedRefreshIfRequested() async {
+        guard let fixture = NativeWindowSmoke.historyRefreshFixture, status == .ready,
+              resolvedSearch == searchKey, page == 0, results.contains(where: { $0.id == fixture.selected }) else { return }
+        let originals = results
+        selection = fixture.selected
+        do {
+            try await fixture.setNewerRecordsVisible(true)
+            await refresh()
+            try await Task.sleep(nanoseconds: 100_000_000)
+            guard !Task.isCancelled, status == .ready, selection == fixture.selected, page == 1,
+                  TransferJournal.Record.page(page, of: results).contains(where: { $0.id == fixture.selected }),
+                  results.count == originals.count + fixture.added.count else { return }
+            guard let temporarySelection = TransferJournal.Record.page(page, of: results).first,
+                  fixture.added.contains(temporarySelection.id) else { return }
+            selection = temporarySelection.id
+            try await fixture.setNewerRecordsVisible(false)
+            await refresh()
+            try await Task.sleep(nanoseconds: 100_000_000)
+            guard !Task.isCancelled, status == .ready, page == 0, selection == nil, results == originals else { return }
+            NativeWindowSmoke.recordHistoryRefresh()
+        } catch { /* The enclosing smoke fails without a completion marker. */ }
+    }
+    #endif
 
     nonisolated static func merge(_ native: [TransferJournal.Record], with shared: [SharedArchiveReader.HistoryEntry])
         -> (records: [TransferJournal.Record], sharedEntries: [UUID: SharedArchiveReader.HistoryEntry]) {

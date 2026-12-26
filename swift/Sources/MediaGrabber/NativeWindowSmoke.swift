@@ -26,7 +26,29 @@ enum NativeWindowSmoke {
     private static var workspaceDownloadFinished = false
     private static var expectedHistoryAttempt: UUID?
     private static var historyAttemptMounted = false
+    private static var historyRefreshReady = false
+    private(set) static var historyRefreshFixture: HistoryRefreshFixture?
     static let downloadFixtureCount = 240
+
+    struct HistoryRefreshFixture: Sendable {
+        let selected: UUID
+        let added: Set<UUID>
+        let journalDirectory: URL
+        let stagingDirectory: URL
+
+        func setNewerRecordsVisible(_ visible: Bool) async throws {
+            let move = Task.detached(priority: .utility) {
+                let (source, target) = visible ? (stagingDirectory, journalDirectory) : (journalDirectory, stagingDirectory)
+                for id in added {
+                    try Task.checkCancellation()
+                    let filename = id.uuidString + ".json"
+                    try FileManager.default.moveItem(at: source.appendingPathComponent(filename),
+                                                     to: target.appendingPathComponent(filename))
+                }
+            }
+            try await withTaskCancellationHandler { try await move.value } onCancel: { move.cancel() }
+        }
+    }
 
     static var workspaceDownloadEnabled: Bool {
         guard fixtureDirectory() != nil, loopbackPort != nil else { return false }
@@ -62,6 +84,10 @@ enum NativeWindowSmoke {
         guard workspaceDownloadEnabled, let expectedHistoryAttempt, record.id == expectedHistoryAttempt,
               record.state == .completed else { return }
         historyAttemptMounted = true
+    }
+
+    static func recordHistoryRefresh() {
+        if historyRefreshFixture != nil { historyRefreshReady = true }
     }
 
     static func recordDownloadPage(visibleCount: Int, totalCount: Int) {
@@ -189,6 +215,7 @@ enum NativeWindowSmoke {
                 guard let worker = conversionWorker else { throw Failure.worker }
                 try await verifyLoopbackDownload(state: state, journal: journal, library: library)
                 try await verifyLibraryRelink(fixture, library: library, journal: journal, show: show)
+                try await verifyHistoryRefresh(state: state, show: show)
                 do {
                     let original = try Data(contentsOf: source)
                     let output = try await NativeLocalConversion.convert(source, in: state, worker: worker)
@@ -266,6 +293,39 @@ enum NativeWindowSmoke {
             fputs("MediaGrabber native window smoke failed: \((error as? Failure)?.rawValue ?? "output")\n", stderr)
             exit(EXIT_FAILURE)
         }
+    }
+
+    private static func verifyHistoryRefresh(state: URL, show: @MainActor (Screen, URL?) -> Void) async throws {
+        guard let selected = expectedHistoryAttempt else { throw Failure.historyRefresh }
+        let staged = state.appendingPathComponent("Synthetic Refresh Records", isDirectory: true)
+        let journalDirectory = state.appendingPathComponent("SyntheticHistory", isDirectory: true)
+        try FileManager.default.createDirectory(at: staged, withIntermediateDirectories: false)
+        let newer = Date.distantFuture
+        let encoder = JSONEncoder()
+        var added = Set<UUID>()
+        // More than one page, so the selected attempt and several temporary
+        // rows move to page two while the original records remain on disk.
+        for index in 0..<205 {
+            let id = UUID()
+            let record = TransferJournal.Record(id: id, directory: state.path, started: newer,
+                state: .interrupted, files: [], reviewedTitle: "Synthetic refresh item \(index + 1)")
+            let url = staged.appendingPathComponent(id.uuidString + ".json")
+            try encoder.encode(record).write(to: url, options: .withoutOverwriting)
+            added.insert(id)
+        }
+        historyRefreshFixture = HistoryRefreshFixture(selected: selected, added: added,
+                                                      journalDirectory: journalDirectory, stagingDirectory: staged)
+        defer {
+            historyRefreshFixture = nil
+            show(.download, nil)
+        }
+        show(.history, nil)
+        for _ in 0..<160 {
+            if historyRefreshReady { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard historyRefreshReady else { throw Failure.historyRefresh }
+        print("NATIVE_HISTORY refresh followed selection and restored a valid page")
     }
 
     private static func verifyLibraryRelink(_ fixture: URL, library: LibraryStore, journal: TransferJournal,
@@ -449,7 +509,7 @@ enum NativeWindowSmoke {
     }
 
     private enum Failure: String, Error {
-        case window, geometry, appearance, image, worker, library, libraryRelink, history, conversion
+        case window, geometry, appearance, image, worker, library, libraryRelink, history, historyRefresh, conversion
         case downloadAnalysis, downloadTransfer, downloadPlayback, downloadHistory, downloadPage
     }
 }

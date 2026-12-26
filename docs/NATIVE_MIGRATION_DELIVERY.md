@@ -1033,6 +1033,12 @@ cannot replace the next view’s state.
 History renders up to 200 rows per page while search and status filters still
 cover the entire loaded snapshot. Changing pages clears file actions for the
 previous selection. This limits table rendering, not journal loading.
+Refresh keeps the selected attempt by ID, including when newer rows move it to
+another page. If it disappears, Refresh clears the selection and keeps the
+nearest valid page. A new search or filter starts on the first page. The signed
+preview gate exercises refresh against 205 additional disposable records in the
+mounted workspace, then removes only those fixtures and verifies the original
+rows return. Hosted execution is still pending.
 Library and Download review also filter snapshots off the main actor. While a
 new query is running, row actions cannot use old results. Download review still
 preserves selections hidden by the current search, and Library lookup of the

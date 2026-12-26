@@ -63,6 +63,7 @@ WORKSPACE_DOWNLOAD_CHECK = "NATIVE_DOWNLOAD workspace confirmed transfer retaine
 WORKSPACE_HISTORY_CHECK = "NATIVE_HISTORY completed loopback transfer reached the mounted table"
 WORKSPACE_PAGE_CHECK = "NATIVE_DOWNLOAD table page=200 total=240"
 WORKSPACE_LIBRARY_RELINK_CHECK = "NATIVE_LIBRARY unavailable entry relinked without moving media"
+WORKSPACE_HISTORY_REFRESH_CHECK = "NATIVE_HISTORY refresh followed selection and restored a valid page"
 CONVERT_AVAILABILITY = {
     False: "NATIVE_CONVERT workspace unavailable",
     True: "NATIVE_CONVERT workspace available",
@@ -142,6 +143,10 @@ def verify_runtime(stdout: str, *, media_tools: bool, expected_revision: str | N
         raise ValueError("Analysis-only smoke reported a signed-package Library relink")
     if require_download_workspace and lines.count(WORKSPACE_LIBRARY_RELINK_CHECK) != 1:
         raise ValueError("Expected exactly one mounted Library relink")
+    if not media_tools and WORKSPACE_HISTORY_REFRESH_CHECK in lines:
+        raise ValueError("Analysis-only smoke reported a signed-package History refresh")
+    if require_download_workspace and lines.count(WORKSPACE_HISTORY_REFRESH_CHECK) != 1:
+        raise ValueError("Expected exactly one mounted History refresh result")
     reported = [line for line in lines if line.startswith("NATIVE_CONVERT ")]
     if reported != [CONVERT_AVAILABILITY[media_tools]]:
         raise ValueError("The launched native app did not report the expected Convert workspace availability")
@@ -197,7 +202,7 @@ def main(executable: str, *, media_tools: bool = False, require_download_workspa
     # Retain only the app's known diagnostic strata, never arbitrary stdout.
     safe_results = REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS | {
         REQUIRED_DOWNLOAD_CHECK, WORKSPACE_DOWNLOAD_CHECK, WORKSPACE_HISTORY_CHECK, WORKSPACE_PAGE_CHECK,
-        WORKSPACE_LIBRARY_RELINK_CHECK,
+        WORKSPACE_LIBRARY_RELINK_CHECK, WORKSPACE_HISTORY_REFRESH_CHECK,
         *CONVERT_AVAILABILITY.values(),
     }
     for line in result.stdout.splitlines():
