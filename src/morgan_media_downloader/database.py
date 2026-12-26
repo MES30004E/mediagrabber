@@ -41,6 +41,15 @@ class ArchiveLocation:
 
 
 class Database:
+    _ARCHIVE_LOCATION_COLUMNS = (
+        "c.attempt_id,c.media_identity,c.job_id,c.path,c.completed_at,"
+        "b.volume_id,b.device,b.inode,b.size,b.modified_ns,b.changed_ns,b.sha256,"
+        "r.path,r.volume_id,r.device,r.inode,r.size,r.modified_ns,r.changed_ns,r.sha256"
+    )
+    _ARCHIVE_LOCATION_JOINS = (
+        "LEFT JOIN archive_file_baselines_v1 b USING (attempt_id) "
+        "LEFT JOIN archive_relinks_v1 r USING (attempt_id)"
+    )
     _UPSERT_JOB = """INSERT INTO jobs(id,status,title,source_url,output_file,created_at,updated_at,payload)
                      VALUES(?,?,?,?,?,?,?,?)
                      ON CONFLICT(id) DO UPDATE SET status=excluded.status,title=excluded.title,
@@ -186,24 +195,50 @@ class Database:
             while batch := tuple(islice(keys, 400)):
                 placeholders = ",".join("?" for _ in batch)
                 rows = self._connection.execute(
-                    "SELECT c.attempt_id,c.media_identity,c.job_id,c.path,c.completed_at,"
-                    "b.volume_id,b.device,b.inode,b.size,b.modified_ns,b.changed_ns,b.sha256,"
-                    "r.path,r.volume_id,r.device,r.inode,r.size,r.modified_ns,r.changed_ns,r.sha256 "
-                    "FROM archive_candidates_v1 c LEFT JOIN archive_file_baselines_v1 b USING (attempt_id) "
-                    "LEFT JOIN archive_relinks_v1 r USING (attempt_id) "
+                    f"SELECT {self._ARCHIVE_LOCATION_COLUMNS} FROM archive_candidates_v1 c {self._ARCHIVE_LOCATION_JOINS} "
                     f"WHERE c.media_identity IN ({placeholders}) "
                     "ORDER BY c.media_identity,c.completed_at,c.attempt_id", batch,
                 )
-                for row in rows:
-                    original = self._decode_archive_baseline(row[5:12])
-                    replacement = self._decode_archive_baseline(row[13:])
-                    relink = None
-                    if (original is not None and replacement is not None and self.valid_archive_relink_path(row[12])
-                            and original.fingerprint.sha256 == replacement.fingerprint.sha256
-                            and original.fingerprint.size == replacement.fingerprint.size):
-                        relink = (row[12], replacement)
-                    result.append(ArchiveLocation(ArchiveCandidate(*row[:5]), original, relink))
+                result.extend(map(self._archive_location, rows))
         return result
+
+    def archive_admission_locations(self, media_identities: Iterable[str]) -> dict[str, tuple[list[ArchiveLocation], bool]]:
+        """Mirror native admission: four newest rows plus one overflow sentinel per ID."""
+        keys = iter(dict.fromkeys(key for key in media_identities if key))
+        locations: dict[str, list[ArchiveLocation]] = {}
+        overflow: set[str] = set()
+        with self._lock:
+            while batch := tuple(islice(keys, 200)):
+                values = ",".join("(?)" for _ in batch)
+                rows = self._connection.execute(f"""
+                    WITH selected(key) AS (VALUES {values}), latest(id) AS (
+                        SELECT c.rowid FROM selected s JOIN archive_candidates_v1 c ON c.rowid IN (
+                            SELECT a.rowid FROM archive_candidates_v1 a
+                            WHERE a.media_identity = s.key ORDER BY a.rowid DESC LIMIT 5
+                        )
+                    )
+                    SELECT {self._ARCHIVE_LOCATION_COLUMNS}
+                    FROM latest l JOIN archive_candidates_v1 c ON c.rowid = l.id {self._ARCHIVE_LOCATION_JOINS}
+                    ORDER BY c.rowid DESC
+                    """, batch)
+                for row in rows:
+                    key = row[1]
+                    group = locations.setdefault(key, [])
+                    if len(group) < 4:
+                        group.append(self._archive_location(row))
+                    else:
+                        overflow.add(key)
+        return {key: (group, key in overflow) for key, group in locations.items()}
+
+    def _archive_location(self, row) -> ArchiveLocation:
+        original = self._decode_archive_baseline(row[5:12])
+        replacement = self._decode_archive_baseline(row[13:])
+        relink = None
+        if (original is not None and replacement is not None and self.valid_archive_relink_path(row[12])
+                and original.fingerprint.sha256 == replacement.fingerprint.sha256
+                and original.fingerprint.size == replacement.fingerprint.size):
+            relink = (row[12], replacement)
+        return ArchiveLocation(ArchiveCandidate(*row[:5]), original, relink)
 
     @staticmethod
     def valid_archive_relink_path(path: str | None) -> bool:

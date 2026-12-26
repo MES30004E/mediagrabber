@@ -16,6 +16,58 @@ def completed_job(tmp_path, identity="v1:youtube:AbCdEF123_-"):
                        final_files=[output])
 
 
+def test_admission_lookup_keeps_four_recent_attempts_and_an_overflow_flag(tmp_path):
+    db = Database(tmp_path / "archive.sqlite3")
+    key = "v1:vimeo:123456789"
+    other = "v1:youtube:abcdefghijk"
+    try:
+        attempts = []
+        for index in range(17):
+            job = completed_job(tmp_path / str(index), key)
+            job.updated_at = "2026-12-19T00:00:00+00:00"
+            attempt = uuid4()
+            attempts.append(str(attempt))
+            db.save_archive_completion(job, attempt)
+        db.save_archive_completion(completed_job(tmp_path, other), uuid4())
+        evidence = db.archive_admission_locations([key, key, other, "v1:vimeo:987654321"])
+        locations, truncated = evidence[key]
+        assert [location.candidate.attempt_id for location in locations] == attempts[-1:-5:-1]
+        assert truncated
+        assert len(evidence[other][0]) == 1 and evidence[other][1] is False
+        assert "v1:vimeo:987654321" not in evidence
+        assert len(db.archive_candidates([key])) == 17
+    finally:
+        db.close()
+
+
+def test_large_admission_lookup_does_not_scan_all_attempts_for_one_identity(tmp_path):
+    db = Database(tmp_path / "archive.sqlite3")
+    key = "v1:vimeo:123456789"
+    try:
+        # Populate only the table this read consumes; no output files or jobs
+        # are needed for a database lookup or the overflow sentinel.
+        with db._connection:
+            db._connection.executemany("INSERT INTO archive_candidates_v1 VALUES (?,?,?,?,?)", (
+                (str(index), key, "fixture", "/fixture/video.mp4", "2026-12-19T00:00:00+00:00")
+                for index in range(20_000)
+            ))
+        keys = [f"v1:youtube:{index:011d}" for index in range(4_999)] + [key]
+        ticks = 0
+
+        def interrupt_full_scan():
+            nonlocal ticks
+            ticks += 1
+            return ticks > 200
+
+        db._connection.set_progress_handler(interrupt_full_scan, 1_000)
+        results = db.archive_admission_locations(keys)
+        assert set(results) == {key}
+        locations, truncated = results[key]
+        assert truncated and [location.candidate.attempt_id for location in locations] == ["19999", "19998", "19997", "19996"]
+    finally:
+        db.close()
+
+
 def test_candidate_is_idempotent_persistent_and_independent_of_queue(tmp_path):
     path = tmp_path / "downloads.sqlite3"
     db = Database(path)

@@ -2,11 +2,62 @@ from uuid import uuid4
 
 from dataclasses import replace
 
+import pytest
+
 from morgan_media_downloader.archive_batch import check_archive_batch, relink_archive_file
 from morgan_media_downloader.archive_file import check_file
 from morgan_media_downloader.archive_policy import Admission, BatchEntry, FileEvidence
 from morgan_media_downloader.database import ArchiveFileBaseline, Database
 from test_archive_database import completed_job
+
+
+@pytest.mark.parametrize("count,expected", [(4, Admission.MISSING), (5, Admission.NEEDS_VERIFICATION)])
+def test_batch_never_calls_unchecked_older_attempts_deleted(tmp_path, count, expected):
+    db = Database(tmp_path / "archive.sqlite3")
+    volume = uuid4()
+    key = "v1:vimeo:123456789"
+    try:
+        for index in range(count):
+            folder = tmp_path / str(index)
+            folder.mkdir()
+            job = completed_job(folder, key)
+            output = folder / "fixture.mp4"
+            output.write_bytes(b"synthetic media")
+            _, fingerprint = check_file(output, str(volume), lambda _: str(volume))
+            db.save_archive_completion(job, uuid4(), baseline=ArchiveFileBaseline(volume, fingerprint))
+            output.unlink()
+        assert check_archive_batch(db, [BatchEntry(key)], volume_at=lambda _: volume) == (expected,)
+        assert check_archive_batch(db, [BatchEntry(key)], volume_at=lambda _: None) == (Admission.STORAGE_UNAVAILABLE,)
+        assert len(db.archive_candidates([key])) == count
+    finally:
+        db.close()
+
+
+def test_batch_checks_newest_copy_first_and_stops_after_verified_evidence(tmp_path):
+    db = Database(tmp_path / "archive.sqlite3")
+    volume = uuid4()
+    key = "v1:vimeo:123456789"
+    checked = []
+    try:
+        for index in range(10):
+            folder = tmp_path / str(index)
+            folder.mkdir()
+            job = completed_job(folder, key)
+            output = folder / "fixture.mp4"
+            output.write_bytes(b"synthetic media")
+            _, fingerprint = check_file(output, str(volume), lambda _: str(volume))
+            db.save_archive_completion(job, uuid4(), baseline=ArchiveFileBaseline(volume, fingerprint))
+            if index != 9:
+                output.unlink()
+
+        def mounted(path):
+            checked.append(path)
+            return volume
+
+        assert check_archive_batch(db, [BatchEntry(key)], volume_at=mounted, maximum_probes=1) == (Admission.EXISTING,)
+        assert checked and set(checked) == {tmp_path / "9/fixture.mp4"}
+    finally:
+        db.close()
 
 
 def test_batch_checks_only_matching_candidates_and_holds_when_budget_exhausted(tmp_path):

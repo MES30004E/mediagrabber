@@ -762,6 +762,13 @@ Different Dailymotion ID forms are not assumed equivalent. The worker requires
 the reviewed identity to match full extraction before it starts a transfer.
 Synthetic Python tests cover payloads, transfer revalidation, archive writes
 and lease contention; exact hosted Swift and live-site qualification are pending.
+Python admission uses the same indexed recent-attempt window as native shared
+archive review: four candidates per identity and a fifth-row overflow flag.
+Once a candidate verifies, it stops searching that identity. If the visible
+copies are missing and older rows were not checked, the result is Needs
+Verification; confirmed unavailable storage still holds. Unchecked history is
+not deleted or treated as missing. This bounds lookup work independently of
+primary-output-only evidence; complete multi-file verification remains open.
 Native reviewed admission and fallback dispatch now use the same nonblocking
 per-identity lease next to the archive database. The fallback holds it through
 owned worker settlement and rechecks file evidence before invoking the engine;

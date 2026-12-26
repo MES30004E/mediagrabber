@@ -41,7 +41,7 @@ def check_archive_batch(
     """Return suggestions, not authority to enqueue; cancellation returns no plan."""
     if cancelled():
         return None
-    identities = {entry.identity for entry in entries if entry.identity and entry.identity not in active}
+    identities = dict.fromkeys(entry.identity for entry in entries if entry.identity and entry.identity not in active)
     evidence: dict[str, list[FileEvidence]] = {}
     probes = 0
     deadline = time.monotonic() + maximum_seconds
@@ -64,16 +64,24 @@ def check_archive_batch(
                                should_stop=stop_probe, maximum_bytes=64 * 1024 * 1024)
         return FileEvidence.UNVERIFIED if stop_probe() else status
 
-    for location in database.archive_locations(identities):
+    candidates = database.archive_admission_locations(identities)
+    for key in identities:
         if cancelled():
             return None
-        statuses = evidence.setdefault(location.candidate.media_identity, [])
-        if location.relink is not None:
-            linked = probe(*location.relink)
-            statuses.append(linked)
-            if linked == FileEvidence.VERIFIED:
-                continue
-        statuses.append(probe(location.candidate.path, location.baseline))
+        if key not in candidates:
+            continue
+        locations, truncated = candidates[key]
+        statuses = evidence[key] = [FileEvidence.UNVERIFIED] if truncated else []
+        for location in locations:
+            if location.relink is not None:
+                linked = probe(*location.relink)
+                statuses.append(linked)
+                if linked == FileEvidence.VERIFIED:
+                    break
+            original = probe(location.candidate.path, location.baseline)
+            statuses.append(original)
+            if original == FileEvidence.VERIFIED:
+                break
     if cancelled():
         return None
     return plan_batch(entries, evidence, active)
