@@ -10,7 +10,14 @@ struct MediaGrabberApp: App {
 
     private static func makeLibrary() -> LibraryStore {
         #if DEBUG
-        if let fixture = NativeWindowSmoke.fixtureURL() { return LibraryStore(file: nil, previewFixture: fixture) }
+        if let fixture = NativeWindowSmoke.fixtureURL() {
+            if let file = NativeWindowSmoke.relinkLibraryFile() {
+                let store = LibraryStore(file: file)
+                _ = store.add([fixture])
+                return store
+            }
+            return LibraryStore(file: nil, previewFixture: fixture)
+        }
         #endif
         return LibraryStore(file: libraryFile())
     }

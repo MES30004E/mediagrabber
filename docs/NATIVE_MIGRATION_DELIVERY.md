@@ -833,6 +833,14 @@ item and clears it when the player changes, closes or fails. A missing file
 can be checked again after reconnecting its drive without changing the saved
 reference or entering the relink flow.
 
+The signed media-enabled window check is required to select an unavailable
+Library entry, feed a synthetic Locate File result through the mounted
+workspace's confirmation handler and reopen the disposable Library catalog.
+It checks that only the reference changes: original fixture bytes, candidate
+bytes and download History stay unchanged. This does not exercise the macOS
+file picker or a physically disconnected drive. Hosted execution of this gate
+is pending.
+
 Hosted native preview packaging now has an additional gate using the same
 verified FFmpeg and FFprobe build as the fallback. It stages only that pair
 inside the frozen worker with its relocated dynamic libraries, retains the build manifest and notices, verifies

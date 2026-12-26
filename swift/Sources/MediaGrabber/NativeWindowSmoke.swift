@@ -13,6 +13,8 @@ enum NativeWindowSmoke {
     private static var currentLibraryPreview: URL?
     private static var expectsTracks = false
     private static var libraryPlayerReady = false
+    private static var libraryRelinkReady = false
+    private(set) static var libraryRelinkFixture: (missing: URL, replacement: URL)?
     private static var downloadPage: (visible: Int, total: Int)?
     private static var conversionWorkspaceReady = false
     struct WorkspaceDownload {
@@ -72,6 +74,10 @@ enum NativeWindowSmoke {
         if fixtureDirectory() != nil { conversionWorkspaceReady = true }
     }
 
+    static func recordLibraryRelink(_ url: URL) {
+        if url == libraryRelinkFixture?.replacement { libraryRelinkReady = true }
+    }
+
     static func recordLibraryPlayer(tracks: PlaybackTracks, item: AVPlayerItem, url: URL) -> Bool {
         guard started, url == currentLibraryPreview else { return false }
         guard item.status != .failed,
@@ -90,6 +96,11 @@ enum NativeWindowSmoke {
 
     static func fixtureURL() -> URL? {
         fixtureDirectory()?.appendingPathComponent("Synthetic Library Fixture.wav")
+    }
+
+    static func relinkLibraryFile() -> LibraryFile? {
+        guard workspaceDownloadEnabled, let state = fixtureDirectory() else { return nil }
+        return LibraryFile(url: state.appendingPathComponent("SyntheticLibrary.json"))
     }
 
     static func makeDownloadReview() throws -> PreviewState {
@@ -177,6 +188,7 @@ enum NativeWindowSmoke {
             if let source = conversionFixture() {
                 guard let worker = conversionWorker else { throw Failure.worker }
                 try await verifyLoopbackDownload(state: state, journal: journal, library: library)
+                try await verifyLibraryRelink(fixture, library: library, journal: journal, show: show)
                 do {
                     let original = try Data(contentsOf: source)
                     let output = try await NativeLocalConversion.convert(source, in: state, worker: worker)
@@ -254,6 +266,36 @@ enum NativeWindowSmoke {
             fputs("MediaGrabber native window smoke failed: \((error as? Failure)?.rawValue ?? "output")\n", stderr)
             exit(EXIT_FAILURE)
         }
+    }
+
+    private static func verifyLibraryRelink(_ fixture: URL, library: LibraryStore, journal: TransferJournal,
+                                            show: @MainActor (Screen, URL?) -> Void) async throws {
+        let missing = fixture.deletingLastPathComponent().appendingPathComponent("Synthetic Missing Reference.wav")
+        let relocated = fixture.deletingLastPathComponent().appendingPathComponent("Synthetic Relink Target.wav")
+        let originalBytes = try Data(contentsOf: fixture)
+        try FileManager.default.copyItem(at: fixture, to: relocated)
+        let history = try await journal.recover()
+        guard library.add([missing]) == [missing] else { throw Failure.libraryRelink }
+        libraryRelinkFixture = (missing, relocated)
+        defer {
+            libraryRelinkFixture = nil
+            show(.download, nil)
+        }
+        show(.library, nil)
+        for _ in 0..<120 {
+            if libraryRelinkReady { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard libraryRelinkReady, let file = relinkLibraryFile(),
+              !library.catalog.entries.contains(where: { $0.url == missing }),
+              library.catalog.entries.contains(where: { $0.url == relocated }),
+              !FileManager.default.fileExists(atPath: missing.path),
+              try Data(contentsOf: relocated) == originalBytes,
+              try Data(contentsOf: fixture) == originalBytes,
+              try await journal.recover() == history else { throw Failure.libraryRelink }
+        let saved = try file.load().entries
+        guard saved == library.catalog.entries else { throw Failure.libraryRelink }
+        print("NATIVE_LIBRARY unavailable entry relinked without moving media")
     }
 
     private static func verifyLoopbackDownload(state: URL, journal: TransferJournal,
@@ -407,7 +449,7 @@ enum NativeWindowSmoke {
     }
 
     private enum Failure: String, Error {
-        case window, geometry, appearance, image, worker, library, history, conversion
+        case window, geometry, appearance, image, worker, library, libraryRelink, history, conversion
         case downloadAnalysis, downloadTransfer, downloadPlayback, downloadHistory, downloadPage
     }
 }

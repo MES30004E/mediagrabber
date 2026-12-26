@@ -381,20 +381,14 @@ struct LocalPlaybackWorkspace: View {
         }
         .background {
             // Separate import presenters keep Add and Locate callbacks distinct.
-            Color.clear.fileImporter(isPresented: $choosingReplacement, allowedContentTypes: LocalMediaCatalog.mediaPickerTypes) { result in
-                let source = replacementSource
-                replacementSource = nil
-                guard let source, canReplace(source), case .success(let candidate) = result else { return }
-                replacement = Replacement(source: source, candidate: candidate)
-                confirmingReplacement = true
+            Color.clear.fileImporter(isPresented: $choosingReplacement,
+                                     allowedContentTypes: LocalMediaCatalog.mediaPickerTypes) { result in
+                if receiveReplacement(result) { confirmingReplacement = true }
             }
         }
         .confirmationDialog("Use a new location for this Library entry?", isPresented: $confirmingReplacement,
                             presenting: replacement) { target in
-            Button("Update Library Location") {
-                guard work == nil, canReplace(target.source) else { return }
-                validateReplacement(target)
-            }
+            Button("Update Library Location") { confirmReplacement(target) }
             Button("Cancel", role: .cancel) { replacement = nil }
         } message: { target in
             Text("Replace the Library reference for \(target.source.url.lastPathComponent) with \(target.candidate.lastPathComponent)? MediaGrabber checks playability, not file identity. No media files will be moved or copied.")
@@ -427,6 +421,9 @@ struct LocalPlaybackWorkspace: View {
             }
             #endif
         }
+        #if DEBUG
+        .task { await verifyMountedRelinkIfRequested() }
+        #endif
         .onDisappear {
             importWork?.cancel()
             clear()
@@ -486,11 +483,47 @@ struct LocalPlaybackWorkspace: View {
         }
     }
 
-    private func chooseReplacement(for source: ReplacementSource) {
+    private func chooseReplacement(for source: ReplacementSource, presentPicker: Bool = true) {
         guard canReplace(source), work == nil, !library.importing else { return }
         replacementSource = source
-        choosingReplacement = true
+        choosingReplacement = presentPicker
     }
+
+    private func receiveReplacement(_ result: Result<URL, Error>) -> Bool {
+        let source = replacementSource
+        replacementSource = nil
+        guard let source, canReplace(source), case .success(let candidate) = result else { return false }
+        replacement = Replacement(source: source, candidate: candidate)
+        return true
+    }
+
+    private func confirmReplacement(_ target: Replacement) {
+        guard work == nil, canReplace(target.source) else { return }
+        validateReplacement(target)
+    }
+
+    #if DEBUG
+    @MainActor
+    private func verifyMountedRelinkIfRequested() async {
+        guard let fixture = NativeWindowSmoke.libraryRelinkFixture, previewPlayback == nil else { return }
+        let source = ReplacementSource.preview(fixture.missing)
+        marked = fixture.missing
+        for _ in 0..<80 {
+            if canReplace(source) { break }
+            do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
+        }
+        guard !Task.isCancelled, canReplace(source) else { return }
+        // Supply only the fixture picker result; exercise the same handlers,
+        // selection check and async file validation as Locate File.
+        chooseReplacement(for: source, presentPicker: false)
+        guard receiveReplacement(.success(fixture.replacement)), let target = replacement else { return }
+        confirmReplacement(target)
+        await work?.value
+        guard !Task.isCancelled, marked == fixture.replacement, !hasPlayerItem, selected == nil,
+              status == "Library location updated." else { return }
+        NativeWindowSmoke.recordLibraryRelink(fixture.replacement)
+    }
+    #endif
 
     private func canReplace(_ source: ReplacementSource) -> Bool {
         switch source {

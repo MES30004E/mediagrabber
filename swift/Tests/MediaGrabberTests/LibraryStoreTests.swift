@@ -98,7 +98,7 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: nested.url.deletingLastPathComponent().path))
     }
 
-    func testSmokeFixtureNeverEntersAnOnDiskCatalog() throws {
+    func testInitializationOnlyInjectsPreviewFixtureIntoInMemoryCatalog() throws {
         let file = try fixture()
         let candidate = URL(fileURLWithPath: "/fixture/synthetic.wav")
         XCTAssertEqual(LibraryStore(file: nil, previewFixture: candidate).catalog.entries.map(\.url), [candidate])
