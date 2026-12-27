@@ -19,6 +19,7 @@ struct TransferHistoryWorkspace: View {
     @State private var page = 0
     @State private var relinkTarget: UUID?
     @State private var sharedRelinkTarget: SharedArchiveReader.HistoryEntry?
+    @State private var folderRelinkTarget: TransferJournal.Record?
     @State private var pickingRelink = false
     @State private var relinking = false
     @State private var relinkMessage: String?
@@ -170,16 +171,18 @@ struct TransferHistoryWorkspace: View {
                             }
                             .disabled(journal == nil || checking || relinking || importing || library.importing || selected?.state != .completed ||
                                       selectedShared?.legacy == true)
-                            Button("Locate Existing File…") {
+                            let useFolder = selectedShared == nil && selected?.canRelinkOutputFolder == true
+                            Button(useFolder ? "Locate Output Folder…" : "Locate Existing File…") {
                                 guard let selected else { return }
                                 relinkTarget = selected.id
                                 sharedRelinkTarget = selectedShared
+                                folderRelinkTarget = useFolder ? selected : nil
                                 relinkMessage = nil
                                 fileCheck = nil
                                 pickingRelink = true
                             }
                             .disabled(journal == nil || checking || relinking || importing ||
-                                      (selected?.canRelink != true && selectedShared?.candidate.original == nil))
+                                      (!useFolder && selected?.canRelink != true && selectedShared?.candidate.original == nil))
                         }
                     }
                 }
@@ -205,11 +208,13 @@ struct TransferHistoryWorkspace: View {
         .onChange(of: query) { _ in if status == .ready { updateResults() } }
         .onChange(of: filter) { _ in if status == .ready { updateResults() } }
         .onDisappear { fileWork?.cancel(); searchWork?.cancel(); refreshWork?.cancel() }
-        .fileImporter(isPresented: $pickingRelink, allowedContentTypes: [.data]) { result in
+        .fileImporter(isPresented: $pickingRelink, allowedContentTypes: folderRelinkTarget == nil ? [.data] : [.folder]) { result in
             guard let journal, let id = relinkTarget, !relinking else { return }
             let shared = sharedRelinkTarget
+            let folder = folderRelinkTarget
             relinkTarget = nil
             sharedRelinkTarget = nil
+            folderRelinkTarget = nil
             guard case .success(let selected) = result else { return }
             relinking = true
             fileWork = Task { @MainActor in
@@ -220,19 +225,23 @@ struct TransferHistoryWorkspace: View {
                     fileWork = nil
                 }
                 do {
-                    if let shared {
+                    if let folder {
+                        try await journal.relinkOutputFolder(folder, to: selected)
+                    } else if let shared {
                         try await journal.relinkSharedHistory(shared, to: selected)
                     } else {
                         try await journal.relink(id, to: selected)
                     }
                     await refresh()
-                    relinkMessage = "Existing file verified and linked. The file was not moved or copied."
+                    relinkMessage = folder == nil ? "Existing file verified and linked. The file was not moved or copied." :
+                        "Output folder verified and linked. No files were moved or copied."
                 } catch is CancellationError {
                     return
                 } catch TransferJournal.Failure.verifying {
                     relinkMessage = "Another History file check is running. Try again shortly."
                 } catch {
-                    relinkMessage = "The selected file couldn’t be verified and linked. The previous location was kept."
+                    relinkMessage = folder == nil ? "The selected file couldn’t be verified and linked. The previous location was kept." :
+                        "Choose a folder containing every original filename with unchanged contents. The previous location was kept."
                 }
             }
         }
@@ -302,7 +311,7 @@ struct TransferHistoryWorkspace: View {
     private static func message(for evidence: TransferDestination.ArchiveEvidence) -> String {
         switch evidence {
         case .verified: return "The recorded files were verified."
-        case .missing: return "Previously downloaded — file missing. If you moved it, use Locate Existing File."
+        case .missing: return "Previously downloaded — files missing. If you moved them, use the available Locate action."
         case .unavailable: return "Storage unavailable. Reconnect the drive to check again."
         case .unverified: return "The recorded files couldn’t be verified."
         }

@@ -324,6 +324,64 @@ final class TransferJournalTests: XCTestCase {
         await journal.stopTracking(retryID)
     }
 
+    func testRelinkingOutputFolderKeepsOriginalEvidenceAndRequiresEveryFile() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let originalVolume = UUID(), newVolume = UUID()
+        let store = root.appendingPathComponent("journal")
+        let journal = TransferJournal(directory: store)
+        let original = try TransferDestination.reserve(in: root, volumeAt: { _ in originalVolume })
+        let files = ["video.mp4", "subtitles.vtt"]
+        let originals = files.map { original.directory.appendingPathComponent($0) }
+        let data = [Data([1, 2, 3]), Data("WEBVTT\n".utf8)]
+        for (file, contents) in zip(originals, data) { try contents.write(to: file) }
+        let key = "v1:youtube:abcdefghijk"
+        let id = try await journal.begin(destination: original, mediaIdentity: key)
+        let evidence = try XCTUnwrap(original.captureEvidence(for: originals.map(\.path)))
+        try await journal.complete(id, files: originals.map(\.path), fileEvidence: evidence)
+        let initial = try await journal.recover()
+        let record = try XCTUnwrap(initial.first)
+        let moved = root.appendingPathComponent("Moved", isDirectory: true)
+        try FileManager.default.createDirectory(at: moved, withIntermediateDirectories: false)
+        let targets = files.map { moved.appendingPathComponent($0) }
+        let volumes: @Sendable (URL) -> UUID? = { $0.path == moved.path ? newVolume : originalVolume }
+        try FileManager.default.moveItem(at: originals[0], to: targets[0])
+        do {
+            try await journal.relinkOutputFolder(record, to: moved, volumeAt: volumes)
+            XCTFail("A missing sidecar must not publish a folder relink")
+        } catch TransferJournal.Failure.relinkNotVerified {}
+        let afterRefusal = try await journal.recover()
+        XCTAssertEqual(afterRefusal, initial)
+        try FileManager.default.createSymbolicLink(at: targets[1], withDestinationURL: originals[1])
+        do {
+            try await journal.relinkOutputFolder(record, to: moved, volumeAt: volumes)
+            XCTFail("Relinking must not follow a sidecar symlink")
+        } catch TransferJournal.Failure.relinkNotVerified {}
+        try FileManager.default.removeItem(at: targets[1])
+        try FileManager.default.moveItem(at: originals[1], to: targets[1])
+        try await journal.relinkOutputFolder(record, to: moved, volumeAt: volumes)
+        let reopened = TransferJournal(directory: store)
+        let recovered = try await reopened.recover()
+        XCTAssertEqual(recovered.first?.files, record.files)
+        XCTAssertEqual(recovered.first?.fileEvidence, record.fileEvidence)
+        let checked = try await reopened.checkedCompletedFiles(id, volumeAt: volumes)
+        XCTAssertEqual(checked.verifiedURLs, targets)
+        let admission = try await reopened.admission(for: key, force: false, volumeAt: volumes)
+        XCTAssertEqual(admission, .existing)
+        let offline = try await reopened.admission(for: key, force: false,
+            volumeAt: { $0.path == moved.path ? nil : originalVolume })
+        XCTAssertEqual(offline, .storageUnavailable)
+        do {
+            try await reopened.relinkOutputFolder(record, to: moved, volumeAt: volumes)
+            XCTFail("A stale folder picker must not overwrite a newer relink")
+        } catch TransferJournal.Failure.invalidTransition {}
+        XCTAssertEqual(try targets.map { try Data(contentsOf: $0) }, data)
+        try Data("changed".utf8).write(to: targets[1])
+        let changed = try await reopened.admission(for: key, force: false, volumeAt: volumes)
+        XCTAssertEqual(changed, .needsVerification)
+    }
+
     func testRelinkPreservesOriginalHistoryAndVerifiesSelectedBytesWithoutCopying() async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

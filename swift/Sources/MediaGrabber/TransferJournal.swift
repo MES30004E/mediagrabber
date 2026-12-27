@@ -12,6 +12,10 @@ actor TransferJournal {
             let volumeID: UUID
             let file: TransferDestination.FileEvidence
         }
+        struct OutputFolderRelink: Codable, Equatable, Sendable {
+            let directory: String
+            let volumeID: UUID
+        }
         let id: UUID
         let directory: String
         let started: Date
@@ -21,6 +25,7 @@ actor TransferJournal {
         var files: [String]
         var fileEvidence: [TransferDestination.FileEvidence]? = nil
         var relink: Relink? = nil
+        var outputFolderRelink: OutputFolderRelink? = nil
         var usesLease: Bool? = nil
         var reviewedTitle: String? = nil
         var archiveAttempt: UUID? = nil
@@ -35,6 +40,18 @@ actor TransferJournal {
 
         var canRelink: Bool {
             state == .completed && files.count == 1 && fileEvidence?.map(\.path) == files
+        }
+
+        var canRelinkOutputFolder: Bool {
+            guard state == .completed, (2...16).contains(files.count), let fileEvidence,
+                  fileEvidence.map(\.path) == files else { return false }
+            let folder = URL(fileURLWithPath: directory, isDirectory: true)
+            let names = files.map { URL(fileURLWithPath: $0).lastPathComponent }
+            return directory.hasPrefix("/") && !directory.utf8.contains(0) &&
+                Set(names).count == names.count && zip(files, names).allSatisfy { file, name in
+                    !name.isEmpty && name != "." && name != ".." && !name.utf8.contains(0) &&
+                        file == folder.appendingPathComponent(name).path
+                }
         }
 
         var statusLabel: String {
@@ -111,7 +128,8 @@ actor TransferJournal {
                 (term.isEmpty || statusLabel.localizedStandardContains(term) ||
                  itemLabel.localizedStandardContains(term) || directory.localizedStandardContains(term) ||
                  files.contains { $0.localizedStandardContains(term) } ||
-                 relink?.file.path.localizedStandardContains(term) == true)
+                 relink?.file.path.localizedStandardContains(term) == true ||
+                 outputFolderRelink?.directory.localizedStandardContains(term) == true)
         }
     }
 
@@ -417,6 +435,34 @@ actor TransferJournal {
         return checked.status
     }
 
+    func relinkOutputFolder(
+        _ expected: Record, to selected: URL,
+        volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
+    ) async throws {
+        try Task.checkCancellation()
+        guard !checkingFiles else { throw Failure.verifying }
+        let id = expected.id
+        guard let lease = try claimLease(id: id, identity: nil, create: true) else { throw Failure.leaseUnavailable }
+        defer { withExtendedLifetime(lease) {} }
+        var record = try readRecord(id)
+        guard record == expected else { throw Failure.invalidTransition }
+        guard expected.canRelinkOutputFolder, selected.isFileURL,
+              selected.host == nil || selected.host == "" || selected.host == "localhost",
+              !selected.path.utf8.contains(0) else { throw Failure.relinkNotVerified }
+        let replacement = try await runExplicitProbe {
+            let folder = selected.resolvingSymlinksInPath()
+            guard let volume = volumeAt(folder) else { throw Failure.relinkNotVerified }
+            let candidate = Record.OutputFolderRelink(directory: folder.path, volumeID: volume)
+            guard Self.checkOutputFolder(of: expected, link: candidate, volumeAt: volumeAt)?.status == .verified else {
+                throw Failure.relinkNotVerified
+            }
+            return candidate
+        }
+        guard try readRecord(id) == record else { throw Failure.invalidTransition }
+        record.outputFolderRelink = replacement
+        try JSONEncoder().encode(record).write(to: url(id), options: .atomic)
+    }
+
     func recentSharedHistory() async throws -> SharedArchiveReader.RecentHistory {
         guard let archive = sharedArchive else { return .init() }
         let read = Task.detached(priority: .utility) { try archive.recentHistory() }
@@ -488,6 +534,11 @@ actor TransferJournal {
         of record: Record, volumeAt: @escaping @Sendable (URL) -> UUID?
     ) -> CheckedFiles {
         var linked: TransferDestination.ArchiveEvidence?
+        if let link = record.outputFolderRelink {
+            let checked = checkOutputFolder(of: record, link: link, volumeAt: volumeAt)
+            if let checked, checked.status == .verified { return checked }
+            linked = checked?.status ?? .unverified
+        }
         if let relink = record.relink, record.canRelink, let original = record.fileEvidence?.first,
            original.size == relink.file.size, original.sha256 == relink.file.sha256 {
             let folder = URL(fileURLWithPath: relink.file.path).deletingLastPathComponent().path
@@ -509,6 +560,22 @@ actor TransferJournal {
         }
         let missing = original == .missing && (linked == nil || linked == .missing)
         return CheckedFiles(status: missing ? .missing : .unverified, verifiedURLs: [])
+    }
+
+    private static func checkOutputFolder(
+        of record: Record, link: Record.OutputFolderRelink, volumeAt: @escaping @Sendable (URL) -> UUID?
+    ) -> CheckedFiles? {
+        guard record.canRelinkOutputFolder, let originals = record.fileEvidence else { return nil }
+        let folder = URL(fileURLWithPath: link.directory, isDirectory: true)
+        let mapped = originals.map { original in
+            let name = URL(fileURLWithPath: original.path).lastPathComponent
+            return TransferDestination.FileEvidence(path: folder.appendingPathComponent(name).path,
+                                                   size: original.size, sha256: original.sha256)
+        }
+        let paths = mapped.map(\.path)
+        let status = TransferDestination.recheckArchive(directory: link.directory, volumeID: link.volumeID,
+            files: paths, evidence: mapped, volumeAt: volumeAt)
+        return CheckedFiles(status: status, verifiedURLs: status == .verified ? paths.map { URL(fileURLWithPath: $0) } : [])
     }
 
     /// Retain the identity lease during background verification and the

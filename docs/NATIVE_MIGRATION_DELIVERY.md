@@ -777,7 +777,19 @@ volume holds. No single-file baseline is created for these rows, so older
 readers stay conservative and single-file relink is not offered. Native review
 continues to use its own journal for linked multi-file attempts rather than
 falling back to a legacy primary-only row. This does not backfill old fallback
-records or relink a set; hosted Swift verification remains pending.
+records. Hosted Swift verification remains pending.
+
+Native History's **Locate Output Folder** action can relink a completed native
+attempt with evidence for 2–16 sibling outputs. It verifies the exact recorded
+names and digests under the selected folder, refuses leaf symlinks, and saves
+only the folder and volume reference in the native journal. Original evidence
+and media bytes remain untouched. A missing or changed member or a stale
+selection cannot publish a relink. Subsequent file checks, Library import and
+native duplicate review prefer the verified folder. Shared-archive-only sets
+remain checkable but not relinkable, and the native folder reference is not
+published to the fallback. The Swift regression covers reopening, missing and
+changed members, symlinks, stale selections and unavailable storage; it has
+not yet run on hosted macOS.
 Native reviewed admission and fallback dispatch now use the same nonblocking
 per-identity lease next to the archive database. The fallback holds it through
 owned worker settlement and rechecks file evidence before invoking the engine;
