@@ -785,9 +785,13 @@ names and digests under the selected folder, refuses leaf symlinks, and saves
 only the folder and volume reference in the native journal. Original evidence
 and media bytes remain untouched. A missing or changed member or a stale
 selection cannot publish a relink. Subsequent file checks, Library import and
-native duplicate review prefer the verified folder. Shared-archive-only sets
-remain checkable but not relinkable, and the native folder reference is not
-published to the fallback. The Swift regression covers reopening, missing and
+native duplicate review prefer the verified folder. For a shared-archive-only
+download, Native History uses the same folder picker and stores the verified
+folder and volume separately in `archive_output_relinks_v1`. Both readers
+recheck the whole relocated set and fall back to the unchanged original
+manifest. The transaction rejects stale selections; older readers ignore the
+additive table. A native-only journal relink is not published to the fallback.
+The Swift regression covers reopening, missing and
 changed members, symlinks, stale selections and unavailable storage; it has
 not yet run on hosted macOS.
 Native reviewed admission and fallback dispatch now use the same nonblocking

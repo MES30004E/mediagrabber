@@ -475,7 +475,11 @@ actor TransferJournal {
     ) async throws {
         guard let archive = sharedArchive else { throw Failure.invalidRecord }
         try await runExplicitProbe {
-            try archive.relink(entry, to: selected, volumeAt: volumeAt)
+            if entry.candidate.outputSet != nil {
+                try archive.relinkOutputFolder(entry, to: selected, volumeAt: volumeAt)
+            } else {
+                try archive.relink(entry, to: selected, volumeAt: volumeAt)
+            }
         }
     }
 

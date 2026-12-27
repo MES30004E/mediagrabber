@@ -171,12 +171,13 @@ struct TransferHistoryWorkspace: View {
                             }
                             .disabled(journal == nil || checking || relinking || importing || library.importing || selected?.state != .completed ||
                                       selectedShared?.legacy == true)
-                            let useFolder = selectedShared == nil && selected?.canRelinkOutputFolder == true
+                            let useFolder = selectedShared?.candidate.outputSet != nil ||
+                                (selectedShared == nil && selected?.canRelinkOutputFolder == true)
                             Button(useFolder ? "Locate Output Folder…" : "Locate Existing File…") {
                                 guard let selected else { return }
                                 relinkTarget = selected.id
                                 sharedRelinkTarget = selectedShared
-                                folderRelinkTarget = useFolder ? selected : nil
+                                folderRelinkTarget = selectedShared == nil && useFolder ? selected : nil
                                 relinkMessage = nil
                                 fileCheck = nil
                                 pickingRelink = true
@@ -208,10 +209,12 @@ struct TransferHistoryWorkspace: View {
         .onChange(of: query) { _ in if status == .ready { updateResults() } }
         .onChange(of: filter) { _ in if status == .ready { updateResults() } }
         .onDisappear { fileWork?.cancel(); searchWork?.cancel(); refreshWork?.cancel() }
-        .fileImporter(isPresented: $pickingRelink, allowedContentTypes: folderRelinkTarget == nil ? [.data] : [.folder]) { result in
+        .fileImporter(isPresented: $pickingRelink, allowedContentTypes:
+            folderRelinkTarget != nil || sharedRelinkTarget?.candidate.outputSet != nil ? [.folder] : [.data]) { result in
             guard let journal, let id = relinkTarget, !relinking else { return }
             let shared = sharedRelinkTarget
             let folder = folderRelinkTarget
+            let useFolder = folder != nil || shared?.candidate.outputSet != nil
             relinkTarget = nil
             sharedRelinkTarget = nil
             folderRelinkTarget = nil
@@ -233,14 +236,14 @@ struct TransferHistoryWorkspace: View {
                         try await journal.relink(id, to: selected)
                     }
                     await refresh()
-                    relinkMessage = folder == nil ? "Existing file verified and linked. The file was not moved or copied." :
+                    relinkMessage = !useFolder ? "Existing file verified and linked. The file was not moved or copied." :
                         "Output folder verified and linked. No files were moved or copied."
                 } catch is CancellationError {
                     return
                 } catch TransferJournal.Failure.verifying {
                     relinkMessage = "Another History file check is running. Try again shortly."
                 } catch {
-                    relinkMessage = folder == nil ? "The selected file couldn’t be verified and linked. The previous location was kept." :
+                    relinkMessage = !useFolder ? "The selected file couldn’t be verified and linked. The previous location was kept." :
                         "Choose a folder containing every original filename with unchanged contents. The previous location was kept."
                 }
             }
@@ -490,7 +493,11 @@ struct TransferHistoryWorkspace: View {
             guard !ids.contains(entry.id) && !outputs.contains(entry.path) else { continue }
             guard sharedEntries[entry.id] == nil else { continue }
             sharedEntries[entry.id] = entry
-            let effective = entry.candidate.relink?.path ?? entry.path
+            let linkedOutput = entry.candidate.outputFolderRelink.map {
+                URL(fileURLWithPath: $0.directory, isDirectory: true)
+                    .appendingPathComponent(URL(fileURLWithPath: entry.path).lastPathComponent).path
+            }
+            let effective = linkedOutput ?? entry.candidate.relink?.path ?? entry.path
             combined.append(.init(id: entry.id, directory: URL(fileURLWithPath: effective).deletingLastPathComponent().path,
                 started: entry.completed, state: .completed, files: [effective], reviewedTitle: entry.title))
         }

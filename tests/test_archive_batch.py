@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -48,6 +49,46 @@ def test_complete_manifest_survives_reopen_and_requires_every_output(tmp_path):
         with db._connection:
             db._connection.execute("UPDATE archive_output_sets_v1 SET files='[]'")
         assert check_archive_batch(db, entries, volume_at=mounted) == (Admission.NEEDS_VERIFICATION,)
+    finally:
+        db.close()
+
+
+def test_shared_folder_relink_prefers_verified_replacement_without_dropping_original(tmp_path):
+    path = tmp_path / "archive.sqlite3"
+    db = Database(path)
+    original_volume, replacement_volume = uuid4(), uuid4()
+    relocated = tmp_path / "relocated"
+    relocated.mkdir()
+    job = completed_job(tmp_path)
+    job.final_files.append(str(tmp_path / "fixture.en.vtt"))
+    attempt = uuid4()
+    manifest = []
+    for file in map(Path, job.final_files):
+        file.write_bytes(b"fixture")
+        _, fingerprint = check_file(file, str(original_volume), lambda _: str(original_volume))
+        manifest.append((str(file), ArchiveFileBaseline(original_volume, fingerprint)))
+    try:
+        db.save_archive_completion(job, attempt, files=tuple(manifest))
+        for file in map(Path, job.final_files):
+            file.rename(relocated / file.name)
+        # Use the public SQLite contract written by native History.
+        with db._connection:
+            db._connection.execute("INSERT INTO archive_output_relinks_v1 VALUES (?,?,?)",
+                                   (str(attempt), str(relocated), str(replacement_volume)))
+        entries = [BatchEntry(job.item.media_identity)]
+        def mounted(file):
+            return replacement_volume if file.parent == relocated else original_volume
+        assert check_archive_batch(db, entries, volume_at=mounted) == (Admission.EXISTING,)
+        assert check_archive_batch(db, entries, volume_at=lambda file: None if file.parent == relocated else original_volume) == (
+            Admission.STORAGE_UNAVAILABLE,)
+        (relocated / "fixture.en.vtt").write_bytes(b"changed")  # Same size; digest must still be checked.
+        assert check_archive_batch(db, entries, volume_at=mounted) == (Admission.NEEDS_VERIFICATION,)
+        (relocated / "fixture.en.vtt").unlink()
+        assert check_archive_batch(db, entries, volume_at=mounted) == (Admission.NEEDS_VERIFICATION,)
+        for file in map(Path, job.final_files):
+            file.write_bytes(b"fixture")
+        assert check_archive_batch(db, entries, volume_at=mounted) == (Admission.EXISTING,)
+        assert db.archive_locations([job.item.media_identity])[0].files == tuple(manifest)
     finally:
         db.close()
 

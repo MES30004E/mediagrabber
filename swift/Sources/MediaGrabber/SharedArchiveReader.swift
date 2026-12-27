@@ -22,13 +22,32 @@ struct SharedArchiveReader: Sendable {
         var relink: Location?
         var attemptID: UUID? = nil
         var outputSet: [Location]? = nil
+        var outputFolderRelink: TransferJournal.Record.OutputFolderRelink? = nil
 
         func checkOutputSet(volumeAt: @escaping @Sendable (URL) -> UUID?) -> TransferJournal.CheckedFiles? {
             guard let outputSet, let first = outputSet.first else { return nil }
-            let folder = URL(fileURLWithPath: first.path).deletingLastPathComponent().path
-            let paths = outputSet.map(\.path)
-            let status = TransferDestination.recheckArchive(directory: folder, volumeID: first.volume,
-                files: paths, evidence: outputSet.map(\.file), volumeAt: volumeAt)
+            let original = TransferJournal.Record.OutputFolderRelink(
+                directory: URL(fileURLWithPath: first.path).deletingLastPathComponent().path, volumeID: first.volume)
+            let linked = outputFolderRelink.map { Self.checkOutputFolder(outputSet, at: $0, volumeAt: volumeAt) }
+            if let linked, linked.status == .verified { return linked }
+            let checked = Self.checkOutputFolder(outputSet, at: original, volumeAt: volumeAt)
+            if checked.status == .verified || linked == nil { return checked }
+            let status: TransferDestination.ArchiveEvidence =
+                checked.status == .unavailable || linked?.status == .unavailable ? .unavailable :
+                (checked.status == .missing && linked?.status == .missing ? .missing : .unverified)
+            return .init(status: status, verifiedURLs: [])
+        }
+
+        static func checkOutputFolder(_ files: [Location], at link: TransferJournal.Record.OutputFolderRelink,
+                                      volumeAt: @escaping @Sendable (URL) -> UUID?) -> TransferJournal.CheckedFiles {
+            let folder = URL(fileURLWithPath: link.directory, isDirectory: true)
+            let evidence = files.map {
+                TransferDestination.FileEvidence(path: folder.appendingPathComponent(URL(fileURLWithPath: $0.path).lastPathComponent).path,
+                                                 size: $0.file.size, sha256: $0.file.sha256)
+            }
+            let paths = evidence.map(\.path)
+            let status = TransferDestination.recheckArchive(directory: link.directory, volumeID: link.volumeID,
+                files: paths, evidence: evidence, volumeAt: volumeAt)
             return .init(status: status, verifiedURLs: status == .verified ? paths.map { URL(fileURLWithPath: $0) } : [])
         }
     }
@@ -217,7 +236,7 @@ struct SharedArchiveReader: Sendable {
 
     private static func legacyHistory(_ connection: OpaquePointer) throws -> RecentHistory {
         let statement = try prepare(connection, """
-            SELECT output_file,NULL,NULL,NULL,NULL,NULL,NULL,NULL,id,updated_at,title,id,NULL
+            SELECT output_file,NULL,NULL,NULL,NULL,NULL,NULL,NULL,id,updated_at,title,id,NULL,NULL,NULL
             FROM jobs WHERE status IN ('Completed','Completed with warnings') AND output_file != ''
             ORDER BY updated_at DESC,id LIMIT 501
             """)
@@ -240,6 +259,59 @@ struct SharedArchiveReader: Sendable {
                 }
             default: throw Failure.unavailable
             }
+        }
+    }
+
+    func relinkOutputFolder(_ entry: HistoryEntry, to selected: URL,
+                            volumeAt: @escaping @Sendable (URL) -> UUID?) throws {
+        guard let files = entry.candidate.outputSet, try historyEntry(entry.id) == entry else {
+            throw TransferJournal.Failure.invalidTransition
+        }
+        guard selected.isFileURL, selected.host == nil || selected.host == "" || selected.host == "localhost",
+              !selected.path.utf8.contains(0) else { throw TransferJournal.Failure.relinkNotVerified }
+        let folder = selected.resolvingSymlinksInPath()
+        guard folder.path.utf8.count <= 4096, let volume = volumeAt(folder) else {
+            throw TransferJournal.Failure.relinkNotVerified
+        }
+        let replacement = TransferJournal.Record.OutputFolderRelink(directory: folder.path, volumeID: volume)
+        let paths = files.map { folder.appendingPathComponent(URL(fileURLWithPath: $0.path).lastPathComponent).path }
+        func stamps() throws -> [stat] {
+            try paths.map { path in
+                var info = stat()
+                guard lstat(path, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else {
+                    throw TransferJournal.Failure.relinkNotVerified
+                }
+                return info
+            }
+        }
+        let verified = try stamps()
+        guard Candidate.checkOutputFolder(files, at: replacement, volumeAt: volumeAt).status == .verified else {
+            throw TransferJournal.Failure.relinkNotVerified
+        }
+        try Task.checkCancellation()
+        try withSnapshot(default: (), writing: true) { connection, tables in
+            guard try Self.history(id: entry.id, connection: connection, tables: tables).entries.first == entry else {
+                throw TransferJournal.Failure.invalidTransition
+            }
+            let create = """
+                CREATE TABLE IF NOT EXISTS archive_output_relinks_v1 (
+                    attempt_id TEXT PRIMARY KEY NOT NULL, directory TEXT NOT NULL, volume_id TEXT NOT NULL)
+                """
+            guard sqlite3_exec(connection, create, nil, nil, nil) == SQLITE_OK else { throw Failure.unavailable }
+            let statement = try Self.prepare(connection, """
+                INSERT INTO archive_output_relinks_v1(attempt_id,directory,volume_id)
+                SELECT attempt_id,?,? FROM archive_output_sets_v1 WHERE attempt_id IN (?,?)
+                ON CONFLICT(attempt_id) DO UPDATE SET directory=excluded.directory, volume_id=excluded.volume_id
+                """)
+            defer { sqlite3_finalize(statement) }
+            try Self.bind(statement, folder.path, at: 1)
+            try Self.bind(statement, volume.uuidString, at: 2)
+            try Self.bind(statement, entry.id.uuidString, at: 3)
+            try Self.bind(statement, entry.id.uuidString.lowercased(), at: 4)
+            try Task.checkCancellation()
+            guard try zip(verified, stamps()).allSatisfy({ TransferDestination.sameFile($0.0, $0.1) }),
+                  sqlite3_step(statement) == SQLITE_DONE, sqlite3_changes(connection) == 1,
+                  sqlite3_exec(connection, "COMMIT", nil, nil, nil) == SQLITE_OK else { throw Failure.unavailable }
         }
     }
 
@@ -397,7 +469,11 @@ struct SharedArchiveReader: Sendable {
         let relinkJoin = relinks ? "LEFT JOIN archive_relinks_v1 r USING(attempt_id)" : ""
         let sets = tables.contains("archive_output_sets_v1")
         let setJoin = sets ? "LEFT JOIN archive_output_sets_v1 m USING(attempt_id)" : ""
-        return ("\(originals),\(replacements)", "\(baselineJoin) \(relinkJoin) \(setJoin)", sets ? "m.files" : "NULL")
+        let folderLinks = sets && tables.contains("archive_output_relinks_v1")
+        let folderJoin = folderLinks ? "LEFT JOIN archive_output_relinks_v1 s USING(attempt_id)" : ""
+        let manifest = sets ? "m.files" : "NULL"
+        return ("\(originals),\(replacements)", "\(baselineJoin) \(relinkJoin) \(setJoin) \(folderJoin)",
+                manifest + (folderLinks ? ",s.directory,s.volume_id" : ",NULL,NULL"))
     }
 
     private static func bind(_ statement: OpaquePointer, _ value: String, at index: Int32 = 1) throws {
@@ -412,7 +488,14 @@ struct SharedArchiveReader: Sendable {
         if sqlite3_column_type(row, manifestIndex) != SQLITE_NULL {
             let manifest = text(row, manifestIndex, limit: 100_000)
             let primary = text(row, 0, limit: 4096)
-            return Candidate(original: nil, relink: nil, attemptID: attempt, outputSet: outputSet(manifest, primary: primary))
+            let files = outputSet(manifest, primary: primary)
+            var folderLink: TransferJournal.Record.OutputFolderRelink?
+            if files != nil, let directory = text(row, manifestIndex + 1, limit: 4096), directory.hasPrefix("/"),
+               URL(fileURLWithPath: directory).standardizedFileURL.path == directory,
+               let id = text(row, manifestIndex + 2, limit: 36), let volume = UUID(uuidString: id) {
+                folderLink = .init(directory: directory, volumeID: volume)
+            }
+            return Candidate(original: nil, relink: nil, attemptID: attempt, outputSet: files, outputFolderRelink: folderLink)
         }
         let original = location(row, at: 0)
         let link = location(row, at: 4)
@@ -463,7 +546,7 @@ struct SharedArchiveReader: Sendable {
     private func tableNames(_ db: OpaquePointer) throws -> Set<String> {
         let statement = try Self.prepare(db, """
             SELECT name FROM sqlite_master WHERE type='table' AND name IN
-            ('archive_candidates_v1','archive_file_baselines_v1','archive_relinks_v1','archive_output_sets_v1','jobs')
+            ('archive_candidates_v1','archive_file_baselines_v1','archive_relinks_v1','archive_output_sets_v1','archive_output_relinks_v1','jobs')
             """)
         defer { sqlite3_finalize(statement) }
         var result = Set<String>()

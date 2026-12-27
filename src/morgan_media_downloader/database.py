@@ -42,18 +42,20 @@ class ArchiveLocation:
     baseline: ArchiveFileBaseline | None
     relink: tuple[str, ArchiveFileBaseline] | None = None
     files: ArchiveOutputSet | None = None
+    output_relink: ArchiveOutputSet | None = None
 
 
 class Database:
     _ARCHIVE_LOCATION_COLUMNS = (
         "c.attempt_id,c.media_identity,c.job_id,c.path,c.completed_at,"
         "b.volume_id,b.device,b.inode,b.size,b.modified_ns,b.changed_ns,b.sha256,"
-        "r.path,r.volume_id,r.device,r.inode,r.size,r.modified_ns,r.changed_ns,r.sha256,m.files"
+        "r.path,r.volume_id,r.device,r.inode,r.size,r.modified_ns,r.changed_ns,r.sha256,m.files,s.directory,s.volume_id"
     )
     _ARCHIVE_LOCATION_JOINS = (
         "LEFT JOIN archive_file_baselines_v1 b USING (attempt_id) "
         "LEFT JOIN archive_relinks_v1 r USING (attempt_id) "
-        "LEFT JOIN archive_output_sets_v1 m USING (attempt_id)"
+        "LEFT JOIN archive_output_sets_v1 m USING (attempt_id) "
+        "LEFT JOIN archive_output_relinks_v1 s USING (attempt_id)"
     )
     _UPSERT_JOB = """INSERT INTO jobs(id,status,title,source_url,output_file,created_at,updated_at,payload)
                      VALUES(?,?,?,?,?,?,?,?)
@@ -123,6 +125,11 @@ class Database:
                 CREATE TABLE IF NOT EXISTS archive_output_sets_v1 (
                     attempt_id TEXT PRIMARY KEY NOT NULL,
                     files TEXT NOT NULL CHECK(length(CAST(files AS BLOB)) <= 100000)
+                );
+                CREATE TABLE IF NOT EXISTS archive_output_relinks_v1 (
+                    attempt_id TEXT PRIMARY KEY NOT NULL,
+                    directory TEXT NOT NULL,
+                    volume_id TEXT NOT NULL
                 );
                 """
             )
@@ -261,7 +268,18 @@ class Database:
         original = self._decode_archive_baseline(row[5:12])
         replacement = self._decode_archive_baseline(row[13:20])
         if row[20] is not None:
-            return ArchiveLocation(ArchiveCandidate(*row[:5]), None, files=self._decode_output_set(row[20], row[3]))
+            files = self._decode_output_set(row[20], row[3])
+            link = None
+            if files is not None and isinstance(row[21], str) and isinstance(row[22], str):
+                try:
+                    folder, volume = Path(row[21]), UUID(row[22])
+                    if (folder.is_absolute() and ".." not in folder.parts and str(folder) == row[21]
+                            and "\0" not in row[21] and len(row[21].encode("utf-8")) <= 4096):
+                        link = tuple((str(folder / Path(path).name), ArchiveFileBaseline(volume, item.fingerprint))
+                                     for path, item in files)
+                except ValueError:
+                    pass
+            return ArchiveLocation(ArchiveCandidate(*row[:5]), None, files=files, output_relink=link)
         relink = None
         if (original is not None and replacement is not None and self.valid_archive_relink_path(row[12])
                 and original.fingerprint.sha256 == replacement.fingerprint.sha256

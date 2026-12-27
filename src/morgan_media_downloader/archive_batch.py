@@ -55,14 +55,36 @@ def check_archive_batch(
         volume = volume_at(path)
         return str(volume) if volume is not None else None
 
-    def probe(path: str, baseline: ArchiveFileBaseline | None, maximum_bytes: int = 64 * 1024 * 1024) -> FileEvidence:
+    def probe(path: str, baseline: ArchiveFileBaseline | None, maximum_bytes: int = 64 * 1024 * 1024,
+              *, rehash: bool = False) -> FileEvidence:
         nonlocal probes
         if baseline is None or probes >= maximum_probes or stop_probe():
             return FileEvidence.UNVERIFIED
         probes += 1
-        status, _ = check_file(Path(path), str(baseline.volume_id), volume_string, baseline.fingerprint,
-                               should_stop=stop_probe, maximum_bytes=maximum_bytes)
+        if rehash:
+            try:
+                if Path(path).parent.resolve() != Path(path).parent:
+                    return FileEvidence.UNVERIFIED
+            except (OSError, RuntimeError):
+                return FileEvidence.UNVERIFIED
+        status, fingerprint = check_file(Path(path), str(baseline.volume_id), volume_string,
+                                         None if rehash else baseline.fingerprint,
+                                         should_stop=stop_probe, maximum_bytes=maximum_bytes)
+        if status == FileEvidence.VERIFIED and rehash and (
+                fingerprint is None or fingerprint.sha256 != baseline.fingerprint.sha256
+                or fingerprint.size != baseline.fingerprint.size):
+            return FileEvidence.CHANGED
         return FileEvidence.UNVERIFIED if stop_probe() else status
+
+    def probe_set(files, *, rehash=False):
+        outcomes = [probe(path, baseline, baseline.fingerprint.size, rehash=rehash) for path, baseline in files]
+        if all(item == FileEvidence.VERIFIED for item in outcomes):
+            return FileEvidence.VERIFIED
+        if FileEvidence.UNAVAILABLE in outcomes:
+            return FileEvidence.UNAVAILABLE
+        if all(item == FileEvidence.MISSING for item in outcomes):
+            return FileEvidence.MISSING
+        return FileEvidence.UNVERIFIED
 
     candidates = database.archive_admission_locations(identities)
     for key in identities:
@@ -74,16 +96,15 @@ def check_archive_batch(
         statuses = evidence[key] = [FileEvidence.UNVERIFIED] if truncated else []
         for location in locations:
             if location.files is not None:
-                outcomes = [probe(path, baseline, baseline.fingerprint.size) for path, baseline in location.files]
-                if all(item == FileEvidence.VERIFIED for item in outcomes):
-                    statuses.append(FileEvidence.VERIFIED)
+                if location.output_relink is not None:
+                    linked = probe_set(location.output_relink, rehash=True)
+                    statuses.append(linked)
+                    if linked == FileEvidence.VERIFIED:
+                        break
+                original = probe_set(location.files)
+                statuses.append(original)
+                if original == FileEvidence.VERIFIED:
                     break
-                if FileEvidence.UNAVAILABLE in outcomes:
-                    statuses.append(FileEvidence.UNAVAILABLE)
-                elif all(item == FileEvidence.MISSING for item in outcomes):
-                    statuses.append(FileEvidence.MISSING)
-                else:
-                    statuses.append(FileEvidence.UNVERIFIED)
                 continue
             if location.relink is not None:
                 linked = probe(*location.relink)
