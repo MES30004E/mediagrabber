@@ -46,6 +46,30 @@ final class LocalPlaybackTests: XCTestCase {
         XCTAssertEqual(LocalPlayback.driveEvent(for: file, observedVolume: mount, eventVolume: mount, mounted: false), .disconnected)
     }
 
+    func testPlaybackStorageProbeDoesNotReadMetadataOnTheMainThread() async throws {
+        let volume = URL(fileURLWithPath: "/Volumes/Media", isDirectory: true)
+        let file = volume.appendingPathComponent("clip.wav")
+        let observed = try await Task { @MainActor in
+            try await LocalPlayback.inspectFile(at: file) { url in
+                XCTAssertEqual(url, file)
+                XCTAssertFalse(Thread.isMainThread, "A mounted drive lookup must not block the window")
+                return volume
+            }
+        }.value
+        XCTAssertEqual(observed, volume)
+    }
+
+    func testPlaybackFailureRechecksMissingFileBeforeOfferingUnsupportedFormatActions() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([1]).write(to: file, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let readable = try await LocalPlayback.playbackFileUnavailable(at: file, playerReportedUnavailable: false)
+        XCTAssertFalse(readable)
+        try FileManager.default.removeItem(at: file)
+        let missing = try await LocalPlayback.playbackFileUnavailable(at: file, playerReportedUnavailable: false)
+        XCTAssertTrue(missing)
+    }
+
     func testDurationLabelUsesOnlyFiniteMediaDuration() {
         XCTAssertNil(LocalPlayback.durationLabel(.nan))
         XCTAssertNil(LocalPlayback.durationLabel(.infinity))
@@ -106,7 +130,10 @@ final class LocalPlaybackTests: XCTestCase {
             let output = try AVAudioFile(forWriting: url, settings: format.settings)
             try output.write(from: pcm)
         }
-        let asset = try await LocalPlayback.asset(at: url)
+        let (asset, volume) = try await LocalPlayback.prepare(at: url)
+        let expectedVolume = try URL(fileURLWithPath: url.path).resourceValues(forKeys: [.volumeURLKey]).volume
+        XCTAssertNotNil(expectedVolume)
+        XCTAssertEqual(volume, expectedVolume)
         let duration = try await asset.load(.duration)
         XCTAssertEqual(duration.seconds, 1, accuracy: 0.05)
         let tracks = await PlaybackTracks.load(for: asset)

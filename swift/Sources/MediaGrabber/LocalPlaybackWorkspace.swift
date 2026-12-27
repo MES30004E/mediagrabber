@@ -9,25 +9,44 @@ enum LocalPlayback {
     enum Failure: Error, Equatable { case notLocal, unavailable, unsupported }
     enum ReferenceAvailability: Equatable, Sendable { case readable, unavailable, unverified }
 
-    static func referenceAvailability(at url: URL) async throws -> ReferenceAvailability {
+    // File metadata calls can block on a slow mount even when AVFoundation
+    // loads the asset itself asynchronously.
+    static func inspectFile<Value: Sendable>(
+        at url: URL, using read: @escaping @Sendable (URL) throws -> Value
+    ) async throws -> Value {
         let check = Task.detached(priority: .utility) {
             try Task.checkCancellation()
             let scoped = url.isFileURL && url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let result: ReferenceAvailability
-            do {
-                try checkReadableFile(at: url)
-                result = .readable
-            } catch {
-                result = isUnavailable(error) ? .unavailable : .unverified
-            }
+            let result = try read(url)
             try Task.checkCancellation()
             return result
         }
         return try await withTaskCancellationHandler {
-            try await check.value
+            let result = try await check.value
+            try Task.checkCancellation()
+            return result
         } onCancel: {
             check.cancel()
+        }
+    }
+
+    static func referenceAvailability(at url: URL) async throws -> ReferenceAvailability {
+        try await inspectFile(at: url) { url in
+            do {
+                try checkReadableFile(at: url)
+                return .readable
+            } catch {
+                return isUnavailable(error) ? .unavailable : .unverified
+            }
+        }
+    }
+
+    static func playbackFileUnavailable(at url: URL, playerReportedUnavailable: Bool) async throws -> Bool {
+        switch try await referenceAvailability(at: url) {
+        case .unavailable: return true
+        case .readable: return playerReportedUnavailable
+        case .unverified: return false
         }
     }
 
@@ -77,13 +96,21 @@ enum LocalPlayback {
     }
 
     static func asset(at url: URL) async throws -> AVURLAsset {
+        let prepared = try await prepare(at: url)
+        return prepared.asset
+    }
+
+    static func prepare(at url: URL) async throws -> (asset: AVURLAsset, volume: URL?) {
         // A saved URL may cache resource attributes. Check the current path
         // while retaining the original URL for the security-scoped asset.
-        try checkReadableFile(at: url)
+        let volume = try await inspectFile(at: url) { url -> URL? in
+            try checkReadableFile(at: url)
+            return try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.volumeURLKey]).volume
+        }
         let asset = AVURLAsset(url: url)
         guard try await asset.load(.isPlayable) else { throw Failure.unsupported }
         try Task.checkCancellation()
-        return asset
+        return (asset, volume)
     }
 
     /// Exercise actual decode/seek state without sending audio to the host.
@@ -140,6 +167,7 @@ struct LocalPlaybackWorkspace: View {
     @State private var mountedVolume: URL?
     @State private var status = "Choose a local audio or video file."
     @State private var work: Task<Void, Never>?
+    @State private var playbackFailureCheck: Task<Void, Never>?
     @State private var readiness: NSKeyValueObservation?
     @State private var failed = false
     @State private var unavailable = false
@@ -304,7 +332,7 @@ struct LocalPlaybackWorkspace: View {
                     }
                 }
             }
-            if work != nil {
+            if work != nil || playbackFailureCheck != nil {
                 ProgressView("Checking media…")
             }
             if !status.isEmpty {
@@ -327,7 +355,7 @@ struct LocalPlaybackWorkspace: View {
                     }
                 }
             }
-            if hasPlayerItem && !failed {
+            if hasPlayerItem && !failed && playbackFailureCheck == nil {
                 if let tracks, let item = player.currentItem {
                     PlaybackTrackMenus(tracks: tracks, player: player, item: item)
                         .id(ObjectIdentifier(item))
@@ -446,19 +474,19 @@ struct LocalPlaybackWorkspace: View {
         status = ""
         work = Task { @MainActor in
             do {
-                let asset = try await LocalPlayback.asset(at: url)
+                let (asset, volume) = try await LocalPlayback.prepare(at: url)
                 try Task.checkCancellation()
-                mountedVolume = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.volumeURLKey]).volume
+                mountedVolume = volume
                 let item = AVPlayerItem(asset: asset)
                 player.replaceCurrentItem(with: item)
                 hasPlayerItem = true
                 readiness = item.observe(\.status, options: [.initial, .new]) { observed, _ in
                     Task { @MainActor in
-                        guard player.currentItem === observed else { return }
+                        guard player.currentItem === observed, playbackFailureCheck == nil else { return }
                         switch observed.status {
                         case .readyToPlay: status = ""
                         case .failed:
-                            showFailure(unavailable: fileUnavailable(url, playerError: observed.error))
+                            checkPlaybackFailure(for: observed, at: url)
                         default: status = "Preparing playback…"
                         }
                     }
@@ -571,18 +599,29 @@ struct LocalPlaybackWorkspace: View {
         }
     }
 
-    private func fileUnavailable(_ url: URL, playerError: Error?) -> Bool {
-        do {
-            try LocalPlayback.checkReadableFile(at: url)
-            return playerError.map(LocalPlayback.isUnavailable) ?? false
-        } catch {
-            return LocalPlayback.isUnavailable(error)
+    private func checkPlaybackFailure(for item: AVPlayerItem, at url: URL) {
+        work?.cancel()
+        work = nil
+        readiness = nil
+        item.cancelPendingSeeks()
+        player.pause()
+        status = ""
+        let playerReportedUnavailable = item.error.map(LocalPlayback.isUnavailable) ?? false
+        playbackFailureCheck = Task { @MainActor in
+            let unavailable = try? await LocalPlayback.playbackFileUnavailable(
+                at: url, playerReportedUnavailable: playerReportedUnavailable
+            )
+            guard !Task.isCancelled, player.currentItem === item else { return }
+            playbackFailureCheck = nil
+            showFailure(unavailable: unavailable ?? playerReportedUnavailable)
         }
     }
 
     private func showFailure(unavailable: Bool = false) {
         work?.cancel()
         work = nil
+        playbackFailureCheck?.cancel()
+        playbackFailureCheck = nil
         readiness = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
@@ -600,6 +639,8 @@ struct LocalPlaybackWorkspace: View {
     private func clear() {
         work?.cancel()
         work = nil
+        playbackFailureCheck?.cancel()
+        playbackFailureCheck = nil
         readiness = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
