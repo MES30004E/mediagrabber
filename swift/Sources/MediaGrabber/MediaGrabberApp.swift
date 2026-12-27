@@ -148,6 +148,7 @@ private struct MainWorkspace: View {
     let allowsTransfers: Bool
     @State private var destination: Destination? = .download
     @State private var conversionInput: URL?
+    @State private var historyReviewInput: URL?
     @State private var previewPlayback: URL?
 
     private enum Destination: Hashable { case download, library, history, convert }
@@ -180,7 +181,7 @@ private struct MainWorkspace: View {
 
             ZStack {
                 // Keep the preview's input and selection while browsing Library.
-                PreviewWorkspace(service: service, journal: allowsTransfers ? journal : nil,
+                PreviewWorkspace(service: service, journal: allowsTransfers ? journal : nil, historyReviewInput: $historyReviewInput,
                                  isVisible: destination == .download)
                     .opacity(destination == .download ? 1 : 0)
                     .allowsHitTesting(destination == .download)
@@ -195,7 +196,10 @@ private struct MainWorkspace: View {
                             : nil, previewPlayback: previewPlayback)
                 }
                 if destination == .history {
-                    TransferHistoryWorkspace(journal: journal, library: library)
+                    TransferHistoryWorkspace(journal: journal, library: library, reviewAgain: service != nil ? { url in
+                        historyReviewInput = url
+                        destination = .download
+                    } : nil)
                 }
                 if let conversionWorker {
                     ConversionWorkspace(worker: conversionWorker, library: library, requestedSource: $conversionInput,
@@ -228,7 +232,9 @@ private struct MainWorkspace: View {
 private struct PreviewWorkspace: View {
     let service: PreviewService?
     let journal: TransferJournal?
+    @Binding var historyReviewInput: URL?
     let isVisible: Bool
+    @State private var confirmingHistoryInput = false
     @State private var input = ""
     @State private var parsedInputs: [String] = []
     @State private var inputIssue: PreviewState.InputIssue? = .empty
@@ -332,6 +338,30 @@ private struct PreviewWorkspace: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                 Text("Download").font(.title2.bold())
+                if let link = historyReviewInput {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Review a previous download").font(.headline)
+                        Text(link.absoluteString).lineLimit(1).truncationMode(.middle)
+                        Text("Start a fresh analysis. For restricted media, you may need the original link and an authorized session.")
+                            .font(.callout).foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            Button("Use History Link") {
+                                switch historyInputAction {
+                                case .use: useHistoryInput(link)
+                                case .confirmReplacement: confirmingHistoryInput = true
+                                case .unavailable: break
+                                }
+                            }
+                            .disabled(!canUseHistoryInput)
+                            Button("Dismiss") { historyReviewInput = nil }
+                        }
+                        if !canUseHistoryInput {
+                            Text("Finish or discard the current work before using this link.")
+                                .font(.callout).foregroundColor(.secondary)
+                        }
+                    }
+                }
                 Text("Links or search terms").font(.headline)
                 TextEditor(text: $input)
                     .font(.body)
@@ -695,6 +725,12 @@ private struct PreviewWorkspace: View {
                 Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path). Format: \(intent.preferences.summary).")
             }
         }
+        .alert("Replace the current Download input?", isPresented: $confirmingHistoryInput, presenting: historyReviewInput) { link in
+            Button("Replace Input") { useHistoryInput(link) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This replaces the current links, search terms, and any staged input groups. Nothing will run until you choose Analyse.")
+        }
         .onAppear {
             inputFocused = isVisible
             #if DEBUG
@@ -877,6 +913,28 @@ private struct PreviewWorkspace: View {
         let inputs = PreviewState.inputs(from: value)
         parsedInputs = inputs
         inputIssue = PreviewState.inputIssue(inputs)
+    }
+
+    private var historyInputAction: PreviewState.HistoryInputAction {
+        PreviewState.historyInputAction(input: input, hasInputGroups: !inputGroups.isEmpty,
+            isBusy: !isVisible || work != nil || runtimeCheck != nil || pickingFolder || confirming)
+    }
+
+    private var canUseHistoryInput: Bool { historyInputAction != .unavailable }
+
+    private func useHistoryInput(_ link: URL) {
+        guard canUseHistoryInput, historyReviewInput == link else { return }
+        historyReviewInput = nil
+        input = link.absoluteString
+        pendingGroupInput = nil
+        updateInputs(input)
+        clearBatchReview()
+        forceCandidate = nil
+        preview = PreviewState()
+        previewQuery = ""
+        authentication.clearChoice()
+        status = "History link ready. If needed, choose Authentication, then Analyse. No download has started."
+        inputFocused = true
     }
 
     private var canOfferInputGrouping: Bool {

@@ -24,6 +24,13 @@ struct PreviewRow: Identifiable, Sendable {
 }
 
 struct PreviewState {
+    enum HistoryInputAction: Equatable { case unavailable, use, confirmReplacement }
+
+    static func historyInputAction(input: String, hasInputGroups: Bool, isBusy: Bool) -> HistoryInputAction {
+        if isBusy { return .unavailable }
+        return input.isEmpty && !hasInputGroups ? .use : .confirmReplacement
+    }
+
     static let maximumInputs = 100
     static let maximumPreviewRows = 5_000
     // Leave room for JSON escaping, the request envelope and configuration.

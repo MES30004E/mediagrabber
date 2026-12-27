@@ -5,6 +5,17 @@ import XCTest
 @testable import MediaGrabber
 
 final class PreviewTests: XCTestCase {
+    func testHistoryInputRequiresConfirmationToReplaceADraftAndCannotInterruptWork() {
+        XCTAssertEqual(PreviewState.historyInputAction(input: "",
+                                                       hasInputGroups: false, isBusy: false), .use)
+        XCTAssertEqual(PreviewState.historyInputAction(input: "my current searches",
+                                                       hasInputGroups: false, isBusy: false), .confirmReplacement)
+        XCTAssertEqual(PreviewState.historyInputAction(input: "",
+                                                       hasInputGroups: true, isBusy: false), .confirmReplacement)
+        XCTAssertEqual(PreviewState.historyInputAction(input: "",
+                                                       hasInputGroups: false, isBusy: true), .unavailable)
+    }
+
     func testPublicWatchLaterIsNotReviewableAndRequestsAuthentication() async throws {
         let service = try fixtureService()
         let state = try await service.withReviewedPreview([":ytwatchlater"],

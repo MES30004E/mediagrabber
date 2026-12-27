@@ -86,6 +86,20 @@ actor TransferJournal {
 
         var itemLabel: String { reviewedTitle ?? outputLabel }
 
+        /// A fresh input suggestion, never a saved URL or replay credential.
+        var reviewAgainURL: URL? {
+            guard state == .interrupted, let identity = TransferJournal.reviewedMediaIdentity(mediaIdentity) else { return nil }
+            let parts = identity.split(separator: ":")
+            guard parts.count == 3 else { return nil }
+            let id = parts[2]
+            switch parts[1] {
+            case "youtube": return URL(string: "https://www.youtube.com/watch?v=\(id)")
+            case "vimeo": return URL(string: "https://vimeo.com/\(id)")
+            case "dailymotion" where id.first == "x": return URL(string: "https://www.dailymotion.com/video/\(id)")
+            default: return nil
+            }
+        }
+
         static func matching(_ records: [Self], query: String, state: State? = nil) -> [Self] {
             let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
             return records.filter { $0.matches(term: term, state: state) }

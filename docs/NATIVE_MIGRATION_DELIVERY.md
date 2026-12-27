@@ -1241,3 +1241,12 @@ or attempt folder name; the journal does not add source URLs or credentials.
 History labels the second and subsequent retained native attempts for a
 stable platform ID. It does not group unrelated titles, hide unsuccessful
 attempts, or infer retry counts for legacy records lacking stable identity.
+**Review Again** now hands a canonical video link from an interrupted native
+attempt to Download when the journal has a recognized YouTube, Vimeo, or
+public-link Dailymotion video ID. The app does not persist the original link
+or reconstruct private link parameters. A current draft requires explicit
+replacement; an active review or transfer is never interrupted. The user
+chooses authentication again and starts a fresh analysis, then confirms a
+new transfer through the existing archive and ownership checks. This does
+not resume partial files or replay a batch. Hosted Swift verification is
+pending.

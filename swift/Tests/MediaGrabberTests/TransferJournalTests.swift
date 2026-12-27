@@ -3,6 +3,34 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferJournalTests: XCTestCase {
+    func testReviewAgainBuildsOnlyRecognizedVideoLinksFromInterruptedAttempts() {
+        let recognized = [
+            ("v1:youtube:aBcDeFg-_12", "https://www.youtube.com/watch?v=aBcDeFg-_12"),
+            ("v1:vimeo:123456789", "https://vimeo.com/123456789"),
+            ("v1:dailymotion:xAbC123", "https://www.dailymotion.com/video/xAbC123")
+        ]
+        for (key, link) in recognized {
+            var attempt = TransferJournal.Record(id: UUID(), directory: "/fixture", started: .distantPast,
+                                                  mediaIdentity: key, state: .interrupted, files: [])
+            XCTAssertEqual(attempt.reviewAgainURL?.absoluteString, link)
+            attempt.state = .pending
+            XCTAssertNil(attempt.reviewAgainURL)
+            attempt.state = .completed
+            XCTAssertNil(attempt.reviewAgainURL)
+        }
+    }
+
+    func testReviewAgainNeverBuildsAnAddressFromPrivateOrUntrustedText() {
+        let keys: [String?] = [nil, "https://example.test/token", "v1:dailymotion:kPrivateID",
+                              "v1:youtube:aBcDeFg-_12?list=WL", "v1:vimeo:12345/private",
+                              "v1:generic:aBcDeFg-_12"]
+        for key in keys {
+            let attempt = TransferJournal.Record(id: UUID(), directory: "/fixture", started: .distantPast,
+                mediaIdentity: key, state: .interrupted, files: [], reviewedTitle: "https://example.test/private?token=fixture")
+            XCTAssertNil(attempt.reviewAgainURL)
+        }
+    }
+
     func testHistoryRefreshFollowsAttemptWhenNewerResultsShiftItsPage() {
         let records = (0..<240).map { index in
             TransferJournal.Record(id: UUID(), directory: "/fixture/\(index)", started: .distantPast,
@@ -119,7 +147,7 @@ final class TransferJournalTests: XCTestCase {
         let path = root.appendingPathComponent("journal")
         let journal = TransferJournal(directory: path)
         let failureDestination = try TransferDestination.reserve(in: root)
-        let failed = try await journal.begin(destination: failureDestination)
+        let failed = try await journal.begin(destination: failureDestination, mediaIdentity: "v1:youtube:aBcDeFg-_12")
         let unfinished = try await journal.begin(destination: TransferDestination.reserve(in: root))
         let partial = failureDestination.directory.appendingPathComponent("partial.part")
         try Data([1]).write(to: partial)
@@ -127,6 +155,8 @@ final class TransferJournalTests: XCTestCase {
         await journal.stopTracking(unfinished)
 
         let records = try await TransferJournal(directory: path).recover()
+        XCTAssertEqual(records.first(where: { $0.id == failed })?.reviewAgainURL?.absoluteString,
+                       "https://www.youtube.com/watch?v=aBcDeFg-_12")
         let failures = try TransferJournal.Record.search(records, query: "sign-in required", state: .interrupted, failed: true)
         XCTAssertEqual(failures.map(\.id), [failed])
         XCTAssertFalse(try XCTUnwrap(failures.first).canRelink)

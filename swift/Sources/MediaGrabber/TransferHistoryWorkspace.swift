@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct TransferHistoryWorkspace: View {
     let journal: TransferJournal?
     @ObservedObject var library: LibraryStore
+    var reviewAgain: ((URL) -> Void)? = nil
     @State private var records: [TransferJournal.Record] = []
     @State private var results: [TransferJournal.Record] = []
     @State private var sharedEntries: [UUID: SharedArchiveReader.HistoryEntry] = [:]
@@ -156,6 +157,10 @@ struct TransferHistoryWorkspace: View {
                             TableColumn("Output", value: \.outputLabel)
                         }
                         HStack {
+                            if let reviewAgain, let url = selected?.reviewAgainURL {
+                                Button("Review Again…") { reviewAgain(url) }
+                                    .disabled(checking || relinking || importing)
+                            }
                             Button(fileCheck?.id == selected?.id && fileCheck?.evidence == .unavailable ? "Check Again" : "Check Files") {
                                 guard let selected else { return }
                                 checking = true
