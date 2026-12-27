@@ -610,15 +610,10 @@ private struct PreviewWorkspace: View {
                                     Text(message).font(.callout).foregroundColor(.secondary)
                                 }
                                 if batchReview.review.deferred > 0 {
-                                    Button("Select Deferred Checks") {
-                                        preview.select(Set(zip(batchReview.sources, batchReview.review.decisions).compactMap { id, decision in
-                                            decision == .deferred ? id : nil
-                                        }))
-                                        previewQuery = ""
-                                        forceCandidate = nil
-                                        clearBatchReview()
+                                    Button("Check More Items") {
+                                        checkSelectedDownloads(continueReview: true)
                                     }
-                                    .disabled(transferring || batchReviewTask != nil)
+                                    .disabled(transferring || batchReviewTask != nil || !canActOnVisibleSelection(preview.selected))
                                 }
                             }
                         }
@@ -694,7 +689,8 @@ private struct PreviewWorkspace: View {
             if let batch = intent.batch {
                 let scope = intent.hiddenSelectionCount > 0 ? "\nIncludes \(intent.hiddenSelectionCount) selections outside the current search." : ""
                 let unknown = batch.review.unknownIdentity > 0 ? "\n\(batch.review.unknownIdentity) ready items couldn’t be checked for duplicates." : ""
-                Text("\(batch.review.actionSummary)\n\(batch.review.summary)\(scope)\(unknown)\nDefault: \(intent.preferences.summary). Item overrides: \(intent.overrides.count). Eligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
+                let deferred = batch.review.deferred > 0 ? "\n\(batch.review.deferred) items still awaiting a file check will not start." : ""
+                Text("\(batch.review.actionSummary)\n\(batch.review.summary)\(scope)\(unknown)\(deferred)\nDefault: \(intent.preferences.summary). Item overrides: \(intent.overrides.count). Eligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
             } else {
                 Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path). Format: \(intent.preferences.summary).")
             }
@@ -806,8 +802,12 @@ private struct PreviewWorkspace: View {
 
     private func confirmDownload(_ intent: TransferIntent) {
         let hiddenNow = visiblePreview.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0
-        guard let review, preview.selected == intent.selection,
+        guard let review, batchReviewTask == nil, preview.selected == intent.selection,
               canActOnVisibleSelection(intent.selection), hiddenNow == intent.hiddenSelectionCount else { return }
+        if let batch = intent.batch {
+            guard let batchReview, batchReview.request == batch.request, batchReview.sources == batch.sources,
+                  batchReview.review == batch.review else { return }
+        }
         transferring = true
         runningBatch = intent.batch != nil
         review.yield(intent)
@@ -1167,20 +1167,26 @@ private struct PreviewWorkspace: View {
     }
 
     @MainActor
-    private func checkSelectedDownloads(thenChooseFolder: Bool = false) {
-        guard let journal, preview.selected.count > 1 else { return }
-        clearBatchReview()
+    private func checkSelectedDownloads(thenChooseFolder: Bool = false, continueReview: Bool = false) {
+        guard let journal, preview.selected.count > 1, batchReviewTask == nil,
+              !transferring, let request = preview.completedRequestID else { return }
         let selected = preview.selected
         let rows = preview.tableRows.filter { selected.contains($0.id) }
+        let sources = rows.map(\.id)
         let identities = rows.map { $0.item.mediaIdentity }
-        guard let request = preview.completedRequestID else { return }
-        batchReviewStatus = "Checking the selected downloads…"
+        let previous = batchReview.flatMap { current -> ArchiveBatchReview? in
+            guard continueReview, current.request == request, current.sources == sources,
+                  current.review.deferred > 0 else { return nil }
+            return current.review
+        }
+        if previous == nil { clearBatchReview() }
+        batchReviewStatus = previous == nil ? "Checking the selected downloads…" : "Checking more files in this selection…"
         batchReviewTask = Task { @MainActor in
             do {
-                let checked = try await journal.reviewBatch(identities)
+                let checked = try await journal.reviewBatch(identities, continuing: previous)
                 guard !Task.isCancelled, preview.completedRequestID == request, preview.selected == selected else { return }
-                batchReview = .init(request: request, sources: rows.map(\.id), review: checked)
-                batchArchiveLabels = Dictionary(uniqueKeysWithValues: zip(rows.map(\.id), checked.labels))
+                batchReview = .init(request: request, sources: sources, review: checked)
+                batchArchiveLabels = Dictionary(uniqueKeysWithValues: zip(sources, checked.labels))
                 batchReviewStatus = checked.emptyActionMessage ?? "Archive review only. No downloads were started."
                 if thenChooseFolder, checked.readyCount > 0, review != nil, !transferring,
                    preferences.subtitlesAreValid, !selectionNeedsMediaTools,

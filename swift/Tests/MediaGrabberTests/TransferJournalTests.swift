@@ -31,32 +31,72 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertNil(empty.selection)
     }
 
-    func testBatchReviewDefersChecksPastBudgetAndCanVerifyThemSeparately() async throws {
+    func testCheckingMoreKeepsTheFullBatchAndOnlyProbesUnfinishedItems() async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         let journal = TransferJournal(directory: root.appendingPathComponent("journal"))
-        let keys = (0..<33).map { "v1:youtube:\(String(format: "%011d", $0))" }
         let volume = UUID()
         let available: @Sendable (URL) -> UUID? = { _ in volume }
+        let keys = (0..<33).map { "v1:youtube:\(String(format: "%011d", $0))" }
+        var lastFolder: URL?
         for key in keys {
-            let attempt = try TransferDestination.reserve(in: root, volumeAt: available)
-            let file = attempt.directory.appendingPathComponent("media.mp4")
+            let target = try TransferDestination.reserve(in: root, volumeAt: available)
+            let file = target.directory.appendingPathComponent("fixture.mp4")
             try Data([1, 2, 3]).write(to: file)
-            let id = try await journal.begin(destination: attempt, mediaIdentity: key)
-            let evidence = try XCTUnwrap(attempt.captureEvidence(for: [file.path]))
+            let id = try await journal.begin(destination: target, mediaIdentity: key)
+            let evidence = try XCTUnwrap(target.captureEvidence(for: [file.path]))
             try await journal.complete(id, files: [file.path], fileEvidence: evidence)
+            lastFolder = target.directory
         }
-        let fresh = "v1:youtube:BBCDEFGHIJK"
-        let review = try await journal.reviewBatch((keys + [fresh]).map(Optional.some), volumeAt: available)
-        XCTAssertEqual(review.existing, 32)
-        XCTAssertEqual(review.deferred, 1)
-        XCTAssertEqual(review.uncertain, 0)
-        XCTAssertEqual(Array(review.decisions.suffix(2)), [.deferred, .ready])
+        let rows: [String?] = keys.map(Optional.some) + [keys[0], "v1:youtube:abcdefghijk", nil]
+        let first = try await journal.reviewBatch(rows, volumeAt: available)
+        XCTAssertEqual(first.existing, 32)
+        XCTAssertEqual(first.deferred, 1)
+        XCTAssertEqual(first.uncertain, 0)
+        XCTAssertEqual(Array(first.decisions.suffix(4)), [.deferred, .repeated, .ready, .ready])
+
+        let allowedFolder = try XCTUnwrap(lastFolder).path
+        let next = try await journal.reviewBatch(rows, continuing: first, volumeAt: { url in
+            XCTAssertEqual(url.path, allowedFolder, "Do not probe previously reviewed locations again")
+            return volume
+        })
+        XCTAssertEqual(next.existing, 33)
+        XCTAssertEqual(next.deferred, 0)
+        XCTAssertEqual(next.readyCount, 2)
+        XCTAssertEqual(Array(next.decisions.suffix(4)), [.existing, .repeated, .ready, .ready])
+        XCTAssertEqual(next.labels.count, rows.count)
         let retried = try await journal.reviewBatch([keys.last], volumeAt: available)
         XCTAssertEqual(retried.decisions, [.existing])
         let stored = try await journal.recover()
         XCTAssertEqual(stored.count, keys.count)
+    }
+
+    func testBatchReviewContinuationDoesNotReuseDecisionsForChangedSelection() throws {
+        let first = "v1:youtube:AAAAAAAAAAA", second = "v1:youtube:BBBBBBBBBBB"
+        let previous = try ArchiveBatchReview.evaluate([first, second], active: []) { key in
+            key == first ? .existing : nil
+        }
+        let updated = try ArchiveBatchReview.evaluate([second, first], active: [], continuing: previous) { key in
+            key == first ? .missing : .storageUnavailable
+        }
+        XCTAssertEqual(updated.decisions, [.held, .ready])
+        XCTAssertEqual(updated.missing, 1)
+        XCTAssertEqual(updated.existing, 0)
+    }
+
+    func testFreshActiveTransferOverridesEarlierReadyReview() throws {
+        let first = "v1:youtube:AAAAAAAAAAA", second = "v1:youtube:BBBBBBBBBBB"
+        let previous = try ArchiveBatchReview.evaluate([first, second], active: []) { key in
+            key == first ? .missing : nil
+        }
+        let updated = try ArchiveBatchReview.evaluate([first, second], active: [first], continuing: previous) { key in
+            XCTAssertEqual(key, second)
+            return .existing
+        }
+        XCTAssertEqual(updated.decisions, [.held, .existing])
+        XCTAssertEqual(updated.active, 1)
+        XCTAssertEqual(updated.readyCount, 0)
     }
 
     func testAttemptOrdinalsUseOnlyStableIdentityAndKeepEveryAttempt() throws {

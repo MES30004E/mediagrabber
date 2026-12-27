@@ -780,6 +780,16 @@ agrees with the native journal; a legacy primary-only row cannot mask a missing
 sidecar. This does not backfill old fallback
 records. Hosted Swift verification remains pending.
 
+Native Download offers **Check More Items** when a playlist exceeds one
+archive-review probe budget. It keeps the selected rows, search and item
+overrides intact, merges the new results into one summary, and only requests
+archive evidence for unchecked identities. **Check Selected Downloads Again**
+starts a fresh check after files or a drive have moved. These review results are
+session-local; each eligible transfer still claims ownership and makes a fresh
+admission decision. Pending items remain held if the user starts before all
+checks finish. The Swift regression uses 33 existing items plus new, repeated,
+and unknown-identity rows; hosted execution is pending.
+
 Native History's **Locate Output Folder** action can relink a completed native
 attempt with evidence for 2–16 sibling outputs. It verifies the exact recorded
 names and digests under the selected folder, refuses leaf symlinks, and saves
