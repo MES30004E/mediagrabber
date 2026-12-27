@@ -12,9 +12,7 @@ struct MediaGrabberApp: App {
         #if DEBUG
         if let fixture = NativeWindowSmoke.fixtureURL() {
             if let file = NativeWindowSmoke.relinkLibraryFile() {
-                let store = LibraryStore(file: file)
-                _ = store.add([fixture])
-                return store
+                return LibraryStore(file: file)
             }
             return LibraryStore(file: nil, previewFixture: fixture)
         }

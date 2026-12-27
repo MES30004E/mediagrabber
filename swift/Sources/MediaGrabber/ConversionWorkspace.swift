@@ -23,6 +23,7 @@ struct ConversionWorkspace: View {
     @State private var message = "Choose a local video to make an MP4 copy."
     @State private var output: URL?
     @State private var outputAdded = false
+    @State private var libraryWork: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -48,12 +49,13 @@ struct ConversionWorkspace: View {
         }
         .onChange(of: requestedSource) { _ in acceptRequestedSource() }
         .onChange(of: converting) { if !$0 { acceptRequestedSource() } }
+        .onChange(of: isVisible) { if !$0 { libraryWork?.cancel() } }
         #if DEBUG
         .task(id: isVisible) { @MainActor in
             if isVisible { NativeWindowSmoke.recordConversionWorkspace() }
         }
         #endif
-        .onDisappear { stop() }
+        .onDisappear { stop(); libraryWork?.cancel() }
         .fileImporter(isPresented: $choosingSource, allowedContentTypes: LocalMediaCatalog.videoPickerTypes) { result in
             if case .success(let url) = result { prepareSource(url) }
         }
@@ -129,7 +131,7 @@ struct ConversionWorkspace: View {
                 HStack {
                     Button("Show Converted File") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
                     Button(outputAdded ? "Added to Library" : "Add to Library") { addToLibrary(output) }
-                        .disabled(outputAdded || library.importing)
+                        .disabled(outputAdded || library.saving || libraryWork != nil)
                 }
             }
         }
@@ -164,14 +166,20 @@ struct ConversionWorkspace: View {
 
     @MainActor
     private func addToLibrary(_ output: URL) {
-        switch ConversionLibraryImport.run(output, to: library) {
-        case .added, .alreadyListed:
-            outputAdded = true
-            message = "The converted copy is in your Library."
-        case .unavailable:
-            message = "The converted copy is unavailable. Check the output folder or reconnect its drive."
-        case .saveFailed:
-            message = "The converted copy was kept, but the Library couldn’t save its reference."
+        guard libraryWork == nil else { return }
+        libraryWork = Task { @MainActor in
+            defer { libraryWork = nil }
+            let result = await ConversionLibraryImport.run(output, to: library)
+            guard !Task.isCancelled, self.output == output else { return }
+            switch result {
+            case .added, .alreadyListed:
+                outputAdded = true
+                message = "The converted copy is in your Library."
+            case .unavailable:
+                message = "The converted copy is unavailable. Check the output folder or reconnect its drive."
+            case .saveFailed:
+                message = "The converted copy was kept, but the Library couldn’t save its reference."
+            }
         }
     }
 

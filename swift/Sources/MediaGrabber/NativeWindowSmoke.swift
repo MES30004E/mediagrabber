@@ -190,6 +190,10 @@ enum NativeWindowSmoke {
             guard let state = fixtureDirectory() else { throw Failure.worker }
             try await verifyBundledWorker(state: state)
             guard let fixture = fixtureURL() else { throw Failure.library }
+            if relinkLibraryFile() != nil {
+                let seeded = await library.importSelected([fixture])
+                guard seeded?.accepted == [fixture] else { throw Failure.library }
+            }
             do {
                 let asset = try await LocalPlayback.asset(at: fixture)
                 try await LocalPlayback.verifyMutedPlayback(asset)
@@ -225,7 +229,7 @@ enum NativeWindowSmoke {
                     print("NATIVE_CONVERSION playable MP4 verified")
                     try await verifyTrackSelection(asset)
                     print("NATIVE_CONVERSION alternate audio and caption selection verified")
-                    guard ConversionLibraryImport.run(output, to: library) == .added,
+                    guard await ConversionLibraryImport.run(output, to: library) == .added,
                           library.catalog.entries.contains(where: { $0.url == output }) else { throw Failure.library }
                     libraryPlayback = output
                     screens.append(.convert)
@@ -335,7 +339,8 @@ enum NativeWindowSmoke {
         let originalBytes = try Data(contentsOf: fixture)
         try FileManager.default.copyItem(at: fixture, to: relocated)
         let history = try await journal.recover()
-        guard library.add([missing]) == [missing] else { throw Failure.libraryRelink }
+        let seeded = await library.importSelected([missing])
+        guard seeded?.accepted == [missing] else { throw Failure.libraryRelink }
         libraryRelinkFixture = (missing, relocated)
         defer {
             libraryRelinkFixture = nil

@@ -72,7 +72,7 @@ struct LibraryFile: Sendable {
 final class LibraryStore: ObservableObject {
     @Published private(set) var catalog = LocalMediaCatalog()
     @Published private(set) var message: String?
-    @Published private(set) var importing = false
+    @Published private(set) var saving = false
     private var writable = true
     private let file: LibraryFile?
 
@@ -96,115 +96,80 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    func add(_ urls: [URL]) -> [URL] {
-        addReporting(urls)?.accepted ?? []
-    }
-
-    func addReporting(_ urls: [URL]) -> ImportResult? {
-        guard writable, !importing else { return nil }
-        if urls.isEmpty { return ImportResult(accepted: [], added: 0, alreadyListed: 0, unsupported: 0) }
-        do {
-            let result = try update { next in Self.insert(urls, into: &next) }
-            message = nil
-            return result
-        } catch LibraryFile.InvalidCatalog.busy {
-            message = "The Library is being saved by another MediaGrabber instance. Try again."
-            return nil
-        } catch {
-            message = "The Library couldn’t save these files. The previous list is unchanged."
-            return nil
-        }
-    }
-
-    /// Serialize manual imports with same-process edits. The sidecar lock
-    /// still serializes the reload/replace transaction with other processes.
     @MainActor
     func importSelected(_ urls: [URL]) async -> ImportResult? {
-        guard writable, !importing, !Task.isCancelled, !urls.isEmpty else { return nil }
-        importing = true
-        defer { importing = false }
-        let file = self.file
-        let snapshot = catalog
-        do {
-            let (latest, result) = try await Task.detached(priority: .userInitiated) {
-                if let file { return try file.update { next in Self.insert(urls, into: &next) } }
-                var next = snapshot
-                let (result, _) = Self.insert(urls, into: &next)
-                return (next, result)
-            }.value
-            // An accepted filesystem transaction is published even if its
-            // view left the screen while the worker was saving the reference.
-            catalog = latest
-            message = nil
-            return result
-        } catch LibraryFile.InvalidCatalog.busy {
-            message = "The Library is being saved by another MediaGrabber instance. Try again."
-            return nil
-        } catch {
-            message = "The Library couldn’t save these files. The previous list is unchanged."
-            return nil
+        if urls.isEmpty { return ImportResult(accepted: [], added: 0, alreadyListed: 0, unsupported: 0) }
+        return await update(failureMessage: "The Library couldn’t save these files. The previous list is unchanged.") { next in
+            let count = next.entries.count
+            let accepted = next.add(urls)
+            let added = next.entries.count - count
+            return (ImportResult(accepted: accepted, added: added, alreadyListed: accepted.count - added,
+                                 unsupported: urls.count - accepted.count), added != 0)
         }
     }
 
-    private static func insert(_ urls: [URL], into catalog: inout LocalMediaCatalog) -> (ImportResult, Bool) {
-        let count = catalog.entries.count
-        let accepted = catalog.add(urls)
-        let added = catalog.entries.count - count
-        return (ImportResult(accepted: accepted, added: added, alreadyListed: accepted.count - added,
-                             unsupported: urls.count - accepted.count), added != 0)
-    }
-
-    func replaceReference(_ old: URL, with new: URL) -> Bool {
-        guard writable, !importing else { return false }
-        do {
-            let replaced = try update { next in
-                let replaced = next.replaceReference(old, with: new)
-                return (replaced, replaced)
-            }
-            guard replaced else {
-                message = "The Library entry changed, or the selected file is already listed."
-                return false
-            }
-            message = nil
-            return true
-        } catch LibraryFile.InvalidCatalog.busy {
-            message = "The Library is being saved by another MediaGrabber instance. Try again."
-            return false
-        } catch {
-            message = "The new file location couldn’t be saved. The Library entry is unchanged."
-            return false
+    @MainActor
+    func replaceReference(_ old: URL, with new: URL) async -> Bool {
+        let result: Bool? = await update(
+            failureMessage: "The new file location couldn’t be saved. The Library entry is unchanged.",
+            unchangedMessage: "The Library entry changed, or the selected file is already listed."
+        ) { next in
+            let replaced = next.replaceReference(old, with: new)
+            return (replaced, replaced)
         }
+        return result ?? false
     }
 
     /// Remove only the catalog reference; never touch the referenced file.
     @discardableResult
-    func removeReference(_ url: URL) -> Bool {
-        guard writable, !importing else { return false }
-        do {
-            let removed = try update { next in
-                let removed = next.removeReference(url)
-                return (removed, removed)
-            }
-            message = removed ? nil : "The Library entry is no longer listed."
-            return removed
-        } catch LibraryFile.InvalidCatalog.busy {
-            message = "The Library is being saved by another MediaGrabber instance. Try again."
-            return false
-        } catch {
-            message = "The Library entry couldn’t be removed. The previous list is unchanged."
-            return false
+    @MainActor
+    func removeReference(_ url: URL) async -> Bool {
+        let result: Bool? = await update(
+            failureMessage: "The Library entry couldn’t be removed. The previous list is unchanged.",
+            unchangedMessage: "The Library entry is no longer listed."
+        ) { next in
+            let removed = next.removeReference(url)
+            return (removed, removed)
         }
+        return result ?? false
     }
 
-    private func update<Result>(_ apply: (inout LocalMediaCatalog) -> (Result, Bool)) throws -> Result {
-        if let file {
-            let (latest, result) = try file.update(apply)
+    /// One accepted write at a time in this store. The sidecar lock protects
+    /// the latest saved snapshot across processes.
+    @MainActor
+    func update<Result: Sendable>(
+        failureMessage: String, unchangedMessage: String? = nil,
+        _ apply: @escaping @Sendable (inout LocalMediaCatalog) -> (Result, Bool)
+    ) async -> Result? {
+        guard writable, !Task.isCancelled, !saving else { return nil }
+        saving = true
+        defer { saving = false }
+        let file = self.file
+        let snapshot = catalog
+        do {
+            let (latest, result, changed) = try await Task.detached(priority: .userInitiated) { () -> (LocalMediaCatalog, Result, Bool) in
+                if let file {
+                    let (latest, (result, changed)) = try file.update { next in
+                        let result = apply(&next)
+                        return (result, result.1)
+                    }
+                    return (latest, result, changed)
+                }
+                var next = snapshot
+                let (result, changed) = apply(&next)
+                return (changed ? next : snapshot, result, changed)
+            }.value
+            // A committed snapshot must reach other windows even if the
+            // initiating view was canceled while it was being written.
             catalog = latest
+            message = changed ? nil : unchangedMessage
             return result
+        } catch LibraryFile.InvalidCatalog.busy {
+            message = "The Library is being saved by another MediaGrabber instance. Try again."
+            return nil
+        } catch {
+            message = failureMessage
+            return nil
         }
-        var next = catalog
-        let (result, changed) = apply(&next)
-        if changed { catalog = next }
-        return result
     }
 }

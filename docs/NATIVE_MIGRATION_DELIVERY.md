@@ -1099,9 +1099,12 @@ selected row no longer scans the filtered catalog on each redraw. Synthetic
 establish real-world playback, playlist extraction or long-running memory limits.
 Manual Library batch import reports new references, already listed references,
 and rejected selections without starting playback or scanning for missing files.
-Its catalog reload, sort, and atomic write run off the UI thread, still
-using the cross-process lock. An import already saving can finish if the user
-switches workspaces, but it won’t start playback in the closed view.
+All Library writes (batch import, verified History import, converted copy,
+relink, and reference removal) use the same off-thread reload, sort, and atomic
+save. The cross-process lock and catalog format are unchanged. A save already
+in progress can finish when the user switches workspaces; other windows receive
+the saved catalog, but the old view won’t start playback or take over a newer
+selection. Hosted verification of the Swift changes is pending.
 Library playback stops on a matching unmount. If storage appears at the saved
 location, Library prompts for an explicit Check Again; a mount notification
 alone does not verify the file or resume playback.

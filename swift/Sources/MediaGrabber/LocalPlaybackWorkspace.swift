@@ -183,6 +183,7 @@ struct LocalPlaybackWorkspace: View {
     @State private var replacement: Replacement?
     @State private var removingReference = false
     @State private var removalTarget: URL?
+    @State private var removalWork: Task<Void, Never>?
     @State private var referenceRefresh = UUID()
     @State private var referenceCheck: (ReferenceRequest, LocalPlayback.ReferenceAvailability)?
 
@@ -228,7 +229,7 @@ struct LocalPlaybackWorkspace: View {
             Text("Library").font(.title2.bold())
             HStack {
                 Button("Add Media…") { showingImporter = true }
-                    .disabled(library.importing)
+                    .disabled(library.saving)
                 Button("Open Selected") { if let marked { open(marked) } }
                     .disabled(markedEntry == nil)
                 Menu("Library Actions") {
@@ -242,15 +243,13 @@ struct LocalPlaybackWorkspace: View {
                         removalTarget = marked
                         removingReference = marked != nil
                     }
-                    .disabled(markedEntry == nil || library.importing)
+                    .disabled(markedEntry == nil || library.saving || removalWork != nil)
                 }
                 .fixedSize()
                 .confirmationDialog("Remove this Library entry?", isPresented: $removingReference,
                                     titleVisibility: .visible, presenting: removalTarget) { target in
                     Button("Remove from Library", role: .destructive) {
-                        guard library.removeReference(target) else { return }
-                        if selected == target { clear() }
-                        if marked == target { marked = nil }
+                        removeReference(target)
                     }
                     Button("Cancel", role: .cancel) { removalTarget = nil }
                 } message: { target in
@@ -268,7 +267,7 @@ struct LocalPlaybackWorkspace: View {
             if let message = library.message {
                 Text(message)
             }
-            if library.importing { ProgressView("Adding Library references…") }
+            if library.saving { ProgressView("Saving Library…") }
             if !library.catalog.entries.isEmpty {
                 HStack {
                     TextField("Search Library", text: $query)
@@ -317,7 +316,7 @@ struct LocalPlaybackWorkspace: View {
                         }
                         if availability == .unavailable && !(unavailable && selected == entry.url) {
                             Button("Locate File…") { chooseReplacement(for: .preview(entry.url)) }
-                                .disabled(work != nil || library.importing)
+                                .disabled(work != nil || library.saving)
                         }
                     }
                 }
@@ -343,7 +342,7 @@ struct LocalPlaybackWorkspace: View {
                     HStack {
                         Button("Check Again") { open(selected) }
                         Button("Locate File…") { chooseReplacement(for: .playback(selected)) }
-                            .disabled(library.importing)
+                            .disabled(library.saving)
                     }
                     .disabled(work != nil)
                 } else {
@@ -454,6 +453,7 @@ struct LocalPlaybackWorkspace: View {
         #endif
         .onDisappear {
             importWork?.cancel()
+            removalWork?.cancel()
             clear()
         }
     }
@@ -512,7 +512,7 @@ struct LocalPlaybackWorkspace: View {
     }
 
     private func chooseReplacement(for source: ReplacementSource, presentPicker: Bool = true) {
-        guard canReplace(source), work == nil, !library.importing else { return }
+        guard canReplace(source), work == nil, !library.saving else { return }
         replacementSource = source
         choosingReplacement = presentPicker
     }
@@ -582,20 +582,37 @@ struct LocalPlaybackWorkspace: View {
                     status = "The original location no longer appears unavailable. The Library entry is unchanged."
                     return
                 }
-                if library.replaceReference(target.source.url, with: candidate) {
+                let replaced = await library.replaceReference(target.source.url, with: candidate)
+                guard !Task.isCancelled, replaced else { return }
+                // The save may finish after the user selects another entry.
+                // Publish it to the catalog without taking over that selection.
+                switch target.source {
+                case .preview(let original) where marked == original:
                     marked = candidate
-                    switch target.source {
-                    case .preview:
+                    if selected == nil || selected == original {
                         clear()
                         status = "Library location updated."
-                    case .playback: open(candidate)
                     }
-                    return
+                case .playback(let original) where selected == original:
+                    if marked == original { marked = candidate }
+                    open(candidate)
+                default: break
                 }
             } catch {
                 if Task.isCancelled { return }
                 status = "The selected file couldn’t be played. The Library entry is unchanged."
             }
+        }
+    }
+
+    @MainActor
+    private func removeReference(_ target: URL) {
+        guard removalWork == nil else { return }
+        removalWork = Task { @MainActor in
+            defer { removalWork = nil }
+            guard await library.removeReference(target), !Task.isCancelled else { return }
+            if selected == target { clear() }
+            if marked == target { marked = nil }
         }
     }
 

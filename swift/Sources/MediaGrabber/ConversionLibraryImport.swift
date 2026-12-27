@@ -5,12 +5,12 @@ import Foundation
 enum ConversionLibraryImport {
     enum Result: Equatable { case added, alreadyListed, unavailable, saveFailed }
 
-    static func run(_ output: URL, to library: LibraryStore) -> Result {
+    static func run(_ output: URL, to library: LibraryStore) async -> Result {
         guard LocalMediaCatalog.kind(of: output) == .video,
-              (try? LocalPlayback.checkReadableFile(at: output)) != nil else { return .unavailable }
+              (try? await LocalPlayback.referenceAvailability(at: output)) == .readable else { return .unavailable }
         // Use the result under the catalog lock, rather than the window’s
         // cached snapshot: another instance may already have added the copy.
-        guard let result = library.addReporting([output]), !result.accepted.isEmpty else { return .saveFailed }
+        guard let result = await library.importSelected([output]), !result.accepted.isEmpty else { return .saveFailed }
         return result.added > 0 ? .added : .alreadyListed
     }
 }

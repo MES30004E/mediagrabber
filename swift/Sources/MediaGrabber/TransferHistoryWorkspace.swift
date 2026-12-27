@@ -169,7 +169,7 @@ struct TransferHistoryWorkspace: View {
                                 importing = true
                                 fileWork = Task { await importVerifiedMedia(for: selected.id) }
                             }
-                            .disabled(journal == nil || checking || relinking || importing || library.importing || selected?.state != .completed ||
+                            .disabled(journal == nil || checking || relinking || importing || library.saving || selected?.state != .completed ||
                                       selectedShared?.legacy == true)
                             let useFolder = selectedShared?.candidate.outputSet != nil ||
                                 (selectedShared == nil && selected?.canRelinkOutputFolder == true)
@@ -291,7 +291,7 @@ struct TransferHistoryWorkspace: View {
             let result: HistoryLibraryImport.Result
             if let entry = sharedEntries[id] {
                 let checked = try await journal.checkedSharedHistoryFiles(entry)
-                result = try HistoryLibraryImport.addVerified(checked, to: library)
+                result = try await HistoryLibraryImport.addVerified(checked, to: library)
             } else {
                 result = try await HistoryLibraryImport.run(id, journal: journal, library: library)
             }

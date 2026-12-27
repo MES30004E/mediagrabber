@@ -371,9 +371,8 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(record.fileEvidence?.map(\.path), result.finalFiles)
         let checked = try await journal.checkedCompletedFiles(record.id)
         XCTAssertEqual(checked.status, .verified)
-        let imported = try await MainActor.run {
-            try HistoryLibraryImport.addVerified(checked, to: LibraryStore(file: nil))
-        }
+        let library = await MainActor.run { LibraryStore(file: nil) }
+        let imported = try await HistoryLibraryImport.addVerified(checked, to: library)
         XCTAssertEqual(imported, .added(result.finalFiles.map { URL(fileURLWithPath: $0) }))
     }
 
