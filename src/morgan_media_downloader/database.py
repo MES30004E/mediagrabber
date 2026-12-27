@@ -33,22 +33,27 @@ class ArchiveFileBaseline:
     fingerprint: Fingerprint
 
 
+ArchiveOutputSet = tuple[tuple[str, ArchiveFileBaseline], ...]
+
+
 @dataclass(frozen=True, slots=True)
 class ArchiveLocation:
     candidate: ArchiveCandidate
     baseline: ArchiveFileBaseline | None
     relink: tuple[str, ArchiveFileBaseline] | None = None
+    files: ArchiveOutputSet | None = None
 
 
 class Database:
     _ARCHIVE_LOCATION_COLUMNS = (
         "c.attempt_id,c.media_identity,c.job_id,c.path,c.completed_at,"
         "b.volume_id,b.device,b.inode,b.size,b.modified_ns,b.changed_ns,b.sha256,"
-        "r.path,r.volume_id,r.device,r.inode,r.size,r.modified_ns,r.changed_ns,r.sha256"
+        "r.path,r.volume_id,r.device,r.inode,r.size,r.modified_ns,r.changed_ns,r.sha256,m.files"
     )
     _ARCHIVE_LOCATION_JOINS = (
         "LEFT JOIN archive_file_baselines_v1 b USING (attempt_id) "
-        "LEFT JOIN archive_relinks_v1 r USING (attempt_id)"
+        "LEFT JOIN archive_relinks_v1 r USING (attempt_id) "
+        "LEFT JOIN archive_output_sets_v1 m USING (attempt_id)"
     )
     _UPSERT_JOB = """INSERT INTO jobs(id,status,title,source_url,output_file,created_at,updated_at,payload)
                      VALUES(?,?,?,?,?,?,?,?)
@@ -115,6 +120,10 @@ class Database:
                     changed_ns INTEGER NOT NULL,
                     sha256 TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS archive_output_sets_v1 (
+                    attempt_id TEXT PRIMARY KEY NOT NULL,
+                    files TEXT NOT NULL CHECK(length(CAST(files AS BLOB)) <= 100000)
+                );
                 """
             )
 
@@ -151,29 +160,40 @@ class Database:
         return job.final_files == [job.output_file]
 
     def save_archive_completion(
-        self, job: DownloadJob, attempt_id: UUID, *, baseline: ArchiveFileBaseline | None = None,
+        self, job: DownloadJob, attempt_id: UUID, *, baseline: ArchiveFileBaseline | None = None, files: ArchiveOutputSet = (),
     ) -> None:
         """Commit a scheduler-fenced completion and its archive candidate.
 
         The caller must validate current attempt ownership before calling and
         supply any completion-time baseline. This method does not read files.
         """
-        self._save_completed_archive(job, attempt_id, baseline, persist_job=True)
+        self._save_completed_archive(job, attempt_id, baseline, files, persist_job=True)
 
     def record_native_archive_completion(
-        self, job: DownloadJob, attempt_id: UUID, *, baseline: ArchiveFileBaseline | None = None,
+        self, job: DownloadJob, attempt_id: UUID, *, baseline: ArchiveFileBaseline | None = None, files: ArchiveOutputSet = (),
     ) -> None:
         """Share evidence without importing the native job or its private payload."""
         if (job.options.destination_inode is None or job.options.destination_device is None
                 or job.resolved_media_identity != job.item.media_identity):
             raise ValueError("Native archive completion requires an owned destination and verified identity")
-        self._save_completed_archive(job, attempt_id, baseline, persist_job=False)
+        self._save_completed_archive(job, attempt_id, baseline, files, persist_job=False)
 
-    def _save_completed_archive(self, job, attempt_id, baseline, *, persist_job: bool) -> None:
+    def _save_completed_archive(self, job, attempt_id, baseline, files, *, persist_job: bool) -> None:
         if not isinstance(attempt_id, UUID) or not self.archive_candidate_eligible(job):
             raise ValueError("Archive completion requires an attempt, identity and primary final output")
         key = str(attempt_id)
         values = (job.item.media_identity, job.id, job.output_file)
+        manifest = None
+        if files:
+            payload = []
+            for path, item in files:
+                fp = item.fingerprint
+                payload.append(dict(path=path, volume=str(item.volume_id), device=fp.device, inode=str(fp.inode),
+                                    size=fp.size, modified_ns=fp.modified_ns, changed_ns=fp.changed_ns, sha256=fp.sha256))
+            manifest = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+            decoded = self._decode_output_set(manifest, job.output_file)
+            if not decoded or {path for path, _ in decoded} != set(job.final_files) or len(decoded) != len(job.final_files):
+                raise ValueError("Archive manifest must cover the entire final output set")
         with self._lock, self._connection:
             inserted = self._connection.execute(
                 """INSERT INTO archive_candidates_v1(attempt_id,media_identity,job_id,path,completed_at)
@@ -191,6 +211,8 @@ class Database:
                 self._connection.execute(self._UPSERT_JOB, self._job_values(job))
             if baseline is not None and self.archive_primary_is_only_output(job):
                 self._insert_archive_baseline(ArchiveCandidate(key, *values, job.updated_at), baseline)
+            if manifest is not None:
+                self._connection.execute("INSERT INTO archive_output_sets_v1 VALUES (?,?)", (key, manifest))
 
     def archive_locations(self, media_identities: Iterable[str]) -> list[ArchiveLocation]:
         """Read stored candidates and optional baselines without probing storage."""
@@ -237,13 +259,47 @@ class Database:
 
     def _archive_location(self, row) -> ArchiveLocation:
         original = self._decode_archive_baseline(row[5:12])
-        replacement = self._decode_archive_baseline(row[13:])
+        replacement = self._decode_archive_baseline(row[13:20])
+        if row[20] is not None:
+            return ArchiveLocation(ArchiveCandidate(*row[:5]), None, files=self._decode_output_set(row[20], row[3]))
         relink = None
         if (original is not None and replacement is not None and self.valid_archive_relink_path(row[12])
                 and original.fingerprint.sha256 == replacement.fingerprint.sha256
                 and original.fingerprint.size == replacement.fingerprint.size):
             relink = (row[12], replacement)
         return ArchiveLocation(ArchiveCandidate(*row[:5]), original, relink)
+
+    @classmethod
+    def _decode_output_set(cls, raw, primary):
+        if not isinstance(raw, str) or len(raw.encode("utf-8")) > 100_000:
+            return None
+        try:
+            entries = json.loads(raw)
+            if not isinstance(entries, list) or not 2 <= len(entries) <= 16:
+                return None
+            paths = set()
+            results = []
+            folder = Path(primary).parent
+            volume = None
+            total = 0
+            for entry in entries:
+                path = entry["path"]
+                if (not cls.valid_archive_relink_path(path) or len(path.encode("utf-8")) > 4096
+                        or Path(path).parent != folder or path in paths):
+                    return None
+                baseline = cls._decode_archive_baseline(tuple(entry[key] for key in (
+                    "volume", "device", "inode", "size", "modified_ns", "changed_ns", "sha256")))
+                if baseline is None or (volume is not None and baseline.volume_id != volume):
+                    return None
+                volume = baseline.volume_id
+                total += baseline.fingerprint.size
+                if total > 64 * 1024 * 1024:
+                    return None
+                paths.add(path)
+                results.append((path, baseline))
+            return tuple(results) if primary in paths else None
+        except (ValueError, KeyError, TypeError, RecursionError):
+            return None
 
     @staticmethod
     def valid_archive_relink_path(path: str | None) -> bool:
@@ -297,6 +353,7 @@ class Database:
                        (attempt_id,volume_id,device,inode,size,modified_ns,changed_ns,sha256)
                    SELECT attempt_id,?,?,?,?,?,?,? FROM archive_candidates_v1
                    WHERE attempt_id=? AND media_identity=? AND job_id=? AND path=? AND completed_at=?
+                     AND NOT EXISTS (SELECT 1 FROM archive_output_sets_v1 m WHERE m.attempt_id=archive_candidates_v1.attempt_id)
                    ON CONFLICT(attempt_id) DO NOTHING""",
                 (str(baseline.volume_id), fingerprint.device, str(fingerprint.inode), fingerprint.size,
                  fingerprint.modified_ns, fingerprint.changed_ns, fingerprint.sha256,

@@ -55,13 +55,13 @@ def check_archive_batch(
         volume = volume_at(path)
         return str(volume) if volume is not None else None
 
-    def probe(path: str, baseline: ArchiveFileBaseline | None) -> FileEvidence:
+    def probe(path: str, baseline: ArchiveFileBaseline | None, maximum_bytes: int = 64 * 1024 * 1024) -> FileEvidence:
         nonlocal probes
         if baseline is None or probes >= maximum_probes or stop_probe():
             return FileEvidence.UNVERIFIED
         probes += 1
         status, _ = check_file(Path(path), str(baseline.volume_id), volume_string, baseline.fingerprint,
-                               should_stop=stop_probe, maximum_bytes=64 * 1024 * 1024)
+                               should_stop=stop_probe, maximum_bytes=maximum_bytes)
         return FileEvidence.UNVERIFIED if stop_probe() else status
 
     candidates = database.archive_admission_locations(identities)
@@ -73,6 +73,18 @@ def check_archive_batch(
         locations, truncated = candidates[key]
         statuses = evidence[key] = [FileEvidence.UNVERIFIED] if truncated else []
         for location in locations:
+            if location.files is not None:
+                outcomes = [probe(path, baseline, baseline.fingerprint.size) for path, baseline in location.files]
+                if all(item == FileEvidence.VERIFIED for item in outcomes):
+                    statuses.append(FileEvidence.VERIFIED)
+                    break
+                if FileEvidence.UNAVAILABLE in outcomes:
+                    statuses.append(FileEvidence.UNAVAILABLE)
+                elif all(item == FileEvidence.MISSING for item in outcomes):
+                    statuses.append(FileEvidence.MISSING)
+                else:
+                    statuses.append(FileEvidence.UNVERIFIED)
+                continue
             if location.relink is not None:
                 linked = probe(*location.relink)
                 statuses.append(linked)

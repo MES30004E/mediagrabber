@@ -11,6 +11,47 @@ from morgan_media_downloader.database import ArchiveFileBaseline, Database
 from test_archive_database import completed_job
 
 
+def test_complete_manifest_survives_reopen_and_requires_every_output(tmp_path):
+    path = tmp_path / "archive.sqlite3"
+    db = Database(path)
+    volume = uuid4()
+    media = tmp_path / "fixture.mp4"
+    sidecar = tmp_path / "fixture.en.vtt"
+    job = completed_job(tmp_path)
+    job.final_files.append(str(sidecar))
+    entries = [BatchEntry(job.item.media_identity)]
+    evidence = []
+    try:
+        for output in (media, sidecar):
+            output.write_bytes(b"synthetic data")
+            _, fingerprint = check_file(output, str(volume), lambda _: str(volume))
+            evidence.append((str(output), ArchiveFileBaseline(volume, fingerprint)))
+        db.save_archive_completion(job, uuid4(), files=tuple(evidence))
+    finally:
+        db.close()
+    db = Database(path)
+    try:
+        mounted = lambda _: volume
+        candidate, = db.archive_candidates([job.item.media_identity])
+        assert not db.save_archive_baseline(candidate, evidence[0][1])
+        assert db.archive_baseline(candidate) is None
+        assert check_archive_batch(db, entries, volume_at=mounted) == (Admission.EXISTING,)
+        assert check_archive_batch(db, entries, volume_at=mounted, maximum_probes=1) == (Admission.NEEDS_VERIFICATION,)
+        sidecar.write_bytes(b"different data")
+        assert check_archive_batch(db, entries, volume_at=mounted) == (Admission.NEEDS_VERIFICATION,)
+        sidecar.unlink()
+        assert check_archive_batch(db, entries, volume_at=mounted) == (Admission.NEEDS_VERIFICATION,)
+        assert check_archive_batch(db, entries, volume_at=lambda _: None) == (Admission.STORAGE_UNAVAILABLE,)
+        media.unlink()
+        assert check_archive_batch(db, entries, volume_at=mounted) == (Admission.MISSING,)
+        assert len(db.archive_candidates([job.item.media_identity])) == 1
+        with db._connection:
+            db._connection.execute("UPDATE archive_output_sets_v1 SET files='[]'")
+        assert check_archive_batch(db, entries, volume_at=mounted) == (Admission.NEEDS_VERIFICATION,)
+    finally:
+        db.close()
+
+
 @pytest.mark.parametrize("count,expected", [(4, Admission.MISSING), (5, Admission.NEEDS_VERIFICATION)])
 def test_batch_never_calls_unchecked_older_attempts_deleted(tmp_path, count, expected):
     db = Database(tmp_path / "archive.sqlite3")

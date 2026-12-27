@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from morgan_media_downloader.archive_batch import check_archive_batch
-from morgan_media_downloader.archive_file import capture_completion_baseline
+from morgan_media_downloader.archive_file import capture_completion_baseline, capture_output_set
 from morgan_media_downloader.archive_policy import Admission, BatchEntry
 from morgan_media_downloader.backend.service import BackendService, Operation
 from morgan_media_downloader.database import Database
@@ -79,7 +79,7 @@ def test_capabilities_report_only_media_presence_not_discovery_paths(monkeypatch
     assert '/private/fixture/' not in json.dumps(messages)
 
 
-@pytest.mark.parametrize('case', ['verified', 'mismatch', 'cancelled', 'foreign', 'bad_database', 'sidecar'])
+@pytest.mark.parametrize('case', ['verified', 'mismatch', 'cancelled', 'foreign', 'bad_database', 'sidecar', 'missing_sidecar'])
 @pytest.mark.parametrize('key', ['v1:youtube:abcdefghijk', 'v1:vimeo:123456789', 'v1:dailymotion:kAb1Cd2Ef3'])
 def test_native_transfer_shares_only_owned_terminal_archive_evidence(tmp_path, monkeypatch, case, key):
     volume = uuid4()
@@ -103,9 +103,10 @@ def test_native_transfer_shares_only_owned_terminal_archive_evidence(tmp_path, m
         output.write_bytes(b'terminal media')
         job.output_file = str(output)
         job.final_files = [str(output)]
-        if case == 'sidecar':
+        if case in ('sidecar', 'missing_sidecar'):
             sidecar = output.with_suffix('.vtt')
-            sidecar.write_bytes(b'WEBVTT\n')
+            if case == 'sidecar':
+                sidecar.write_bytes(b'WEBVTT\n')
             job.final_files.append(str(sidecar))
         job.resolved_media_identity = key if case != 'mismatch' else ''
         job.status = JobStatus.COMPLETED
@@ -116,6 +117,8 @@ def test_native_transfer_shares_only_owned_terminal_archive_evidence(tmp_path, m
     monkeypatch.setattr('morgan_media_downloader.backend.service.download_job', download)
     monkeypatch.setattr('morgan_media_downloader.backend.service.capture_completion_baseline',
                         lambda path, stop: capture_completion_baseline(path, stop, volume_at=lambda _: volume))
+    monkeypatch.setattr('morgan_media_downloader.backend.service.capture_output_set',
+                        lambda paths, primary, stop: capture_output_set(paths, primary, stop, volume_at=lambda _: volume))
     worker._download(op, Configuration())
     assert op.finished
     assert bool(events(messages, 'job.cancelled')) == (case == 'cancelled')
@@ -130,13 +133,15 @@ def test_native_transfer_shares_only_owned_terminal_archive_evidence(tmp_path, m
             assert check_archive_batch(db, [BatchEntry(key)], volume_at=lambda _: volume) == (Admission.EXISTING,)
         finally:
             db.close()
-    elif case == 'sidecar':
+    elif case in ('sidecar', 'missing_sidecar'):
         assert events(messages, 'download.completed')[0]['payload']['final_files'] == [str(output), str(output.with_suffix('.vtt'))]
         db = Database(archive)
         try:
             location, = db.archive_locations([key])
             assert location.baseline is None
-            assert check_archive_batch(db, [BatchEntry(key)], volume_at=lambda _: volume) == (Admission.NEEDS_VERIFICATION,)
+            expected = Admission.EXISTING if case == 'sidecar' else Admission.NEEDS_VERIFICATION
+            assert check_archive_batch(db, [BatchEntry(key)], volume_at=lambda _: volume) == (expected,)
+            assert (location.files is not None) == (case == 'sidecar')
         finally:
             db.close()
     elif case == 'bad_database':

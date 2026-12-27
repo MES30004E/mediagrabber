@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from ..archive_file import capture_completion_baseline
+from ..archive_file import capture_completion_baseline, capture_output_set
 from ..auth import requires_authentication
 from ..database import ArchiveFileBaseline, Database
 from ..downloader import AnalysisCapacityExceeded, analyse_with_authentication, download_job
@@ -364,7 +364,7 @@ class BackendService:
                                      'Download failed. Check the source and settings.')})
                 else:
                     if archive is not None:
-                        self._publish_native_archive(op, result, archive[0])
+                        self._publish_native_archive(op, result, *archive)
                     self._event(op, EventType.DOWNLOAD_COMPLETED, {'status': result.status.value,
                         'final_files': [safe_text(v, 8192) for v in result.final_files[:100]],
                         'warnings': [safe_text(v) for v in result.warnings[:100]],
@@ -383,7 +383,7 @@ class BackendService:
                     op.finished = True
                     op.job = None
 
-    def _native_archive_evidence(self, op, result) -> tuple[ArchiveFileBaseline | None] | None:
+    def _native_archive_evidence(self, op, result):
         if (self.shared_archive is None or op.stop.is_set() or not Database.archive_candidate_eligible(result)
                 or result.resolved_media_identity != result.item.media_identity):
             return None
@@ -399,10 +399,9 @@ class BackendService:
             before = output.lstat()
             if not stat.S_ISREG(before.st_mode):
                 return None
-            # Keep a candidate, but never claim the whole output set was
-            # verified by hashing only the primary file.
-            captured = (capture_completion_baseline(output, op.stop.is_set)
-                        if Database.archive_primary_is_only_output(result) else None)
+            single = Database.archive_primary_is_only_output(result)
+            captured = capture_completion_baseline(output, op.stop.is_set) if single else None
+            files = () if single else capture_output_set(result.final_files, result.output_file, op.stop.is_set)
             after = output.lstat()
             if (not owned_destination() or not stat.S_ISREG(after.st_mode)
                     or (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) !=
@@ -410,9 +409,10 @@ class BackendService:
                 return None
         except OSError:
             return None
-        return (ArchiveFileBaseline(*captured) if captured else None,)
+        return (ArchiveFileBaseline(*captured) if captured else None,
+                tuple((path, ArchiveFileBaseline(*item)) for path, item in files))
 
-    def _publish_native_archive(self, op, result, baseline):
+    def _publish_native_archive(self, op, result, baseline, files):
         # Optional archive bookkeeping must not turn a finished transfer into
         # a failed download. Emit a safe diagnostic, not a private path or SQL.
         try:
@@ -423,7 +423,7 @@ class BackendService:
                 raise OSError("Invalid archive target")
             database = Database(path, timeout=0.2)
             try:
-                database.record_native_archive_completion(result, UUID(op.attempt_id), baseline=baseline)
+                database.record_native_archive_completion(result, UUID(op.attempt_id), baseline=baseline, files=files)
             finally:
                 database.close()
         except (OSError, ValueError, sqlite3.Error):

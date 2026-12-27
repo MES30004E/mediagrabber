@@ -128,6 +128,46 @@ final class SharedArchiveReaderTests: XCTestCase {
 
     private func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "''") + "'" }
 
+    func testSharedOutputSetRequiresEveryFileAndDoesNotGrantSingleFileRelink() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = root.appendingPathComponent("downloads.sqlite3")
+        let volume = UUID(), attempt = UUID()
+        let volumes: @Sendable (URL) -> UUID? = { _ in volume }
+        let destination = try TransferDestination.reserve(in: root, volumeAt: volumes)
+        let media = destination.directory.appendingPathComponent("synthetic.wav")
+        let sidecar = destination.directory.appendingPathComponent("synthetic.en.vtt")
+        try Data([1, 2, 3]).write(to: media)
+        try Data("WEBVTT\n".utf8).write(to: sidecar)
+        let evidence = try XCTUnwrap(destination.captureEvidence(for: [media.path, sidecar.path]))
+        let manifest = try JSONSerialization.data(withJSONObject: evidence.map {
+            ["path": $0.path, "volume": volume.uuidString, "size": $0.size, "sha256": $0.sha256] as [String: Any]
+        })
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(database.path, &handle), SQLITE_OK)
+        let db = try XCTUnwrap(handle)
+        defer { sqlite3_close(db) }
+        try sql(db, """
+            CREATE TABLE archive_candidates_v1 (attempt_id TEXT PRIMARY KEY, media_identity TEXT, job_id TEXT, path TEXT, completed_at TEXT);
+            CREATE TABLE archive_output_sets_v1 (attempt_id TEXT PRIMARY KEY, files TEXT NOT NULL);
+            INSERT INTO archive_candidates_v1 VALUES ('\(attempt.uuidString.lowercased())', \(quote(key)), '\(UUID())', \(quote(media.path)), '2026-12-19T00:00:00Z');
+            INSERT INTO archive_output_sets_v1 VALUES ('\(attempt.uuidString.lowercased())', \(quote(String(decoding: manifest, as: UTF8.self))));
+            """)
+        let reader = SharedArchiveReader(database: database)
+        let entry = try XCTUnwrap(reader.historyEntry(attempt))
+        XCTAssertNil(entry.candidate.original)
+        XCTAssertEqual(entry.check(volumeAt: volumes).verifiedURLs, [media, sidecar])
+        XCTAssertEqual(try reader.snapshots([key])[key]?.admission(force: false, volumeAt: volumes), .existing)
+        try FileManager.default.removeItem(at: sidecar)
+        XCTAssertEqual(try reader.snapshot(key).admission(force: true, volumeAt: volumes), .needsVerification)
+        XCTAssertEqual(entry.check(volumeAt: { _ in nil }).status, .unavailable)
+        try FileManager.default.removeItem(at: media)
+        XCTAssertEqual(try reader.snapshot(key).admission(force: false, volumeAt: volumes), .missing)
+        try sql(db, "UPDATE archive_output_sets_v1 SET files='[]';")
+        XCTAssertEqual(try reader.snapshot(key).admission(force: false, volumeAt: volumes), .needsVerification)
+    }
+
     func testLegacySharedPrimaryCannotMaskMissingNativeSidecar() async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

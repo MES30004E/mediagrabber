@@ -21,6 +21,16 @@ struct SharedArchiveReader: Sendable {
         var original: Location?
         var relink: Location?
         var attemptID: UUID? = nil
+        var outputSet: [Location]? = nil
+
+        func checkOutputSet(volumeAt: @escaping @Sendable (URL) -> UUID?) -> TransferJournal.CheckedFiles? {
+            guard let outputSet, let first = outputSet.first else { return nil }
+            let folder = URL(fileURLWithPath: first.path).deletingLastPathComponent().path
+            let paths = outputSet.map(\.path)
+            let status = TransferDestination.recheckArchive(directory: folder, volumeID: first.volume,
+                files: paths, evidence: outputSet.map(\.file), volumeAt: volumeAt)
+            return .init(status: status, verifiedURLs: status == .verified ? paths.map { URL(fileURLWithPath: $0) } : [])
+        }
     }
 
     struct HistoryEntry: Equatable, Identifiable, Sendable {
@@ -33,6 +43,7 @@ struct SharedArchiveReader: Sendable {
         var fallbackJobID: UUID? = nil
 
         func check(volumeAt: @escaping @Sendable (URL) -> UUID?) -> TransferJournal.CheckedFiles {
+            if let checked = candidate.checkOutputSet(volumeAt: volumeAt) { return checked }
             var unavailable = false
             var unknown = candidate.original == nil
             for location in [candidate.relink, candidate.original].compactMap({ $0 }) {
@@ -63,6 +74,15 @@ struct SharedArchiveReader: Sendable {
             var offline = false
             for candidate in eligible {
                 if Task.isCancelled { return .needsVerification }
+                if let checked = candidate.checkOutputSet(volumeAt: volumeAt) {
+                    switch checked.status {
+                    case .verified: return force ? .forced : .existing
+                    case .missing: break
+                    case .unavailable: offline = true
+                    case .unverified: unknown = true
+                    }
+                    continue
+                }
                 let original = candidate.original
                 if original == nil { unknown = true }
                 for location in [candidate.relink, original].compactMap({ $0 }) {
@@ -93,9 +113,9 @@ struct SharedArchiveReader: Sendable {
         let empty = Snapshot(candidates: [], truncated: false)
         return try withSnapshot(default: empty) { connection, tables in
             guard tables.contains("archive_candidates_v1") else { return empty }
-            let (columns, joins) = Self.locations(tables)
+            let (columns, joins, manifest) = Self.locations(tables)
             let sql = """
-                SELECT c.path,\(columns),c.attempt_id
+                SELECT c.path,\(columns),c.attempt_id,\(manifest)
                 FROM archive_candidates_v1 c \(joins)
                 WHERE c.media_identity = ? ORDER BY c.rowid DESC LIMIT 5
                 """
@@ -108,7 +128,7 @@ struct SharedArchiveReader: Sendable {
                 case SQLITE_DONE: return Snapshot(candidates: candidates, truncated: false)
                 case SQLITE_ROW:
                     if candidates.count == 4 { return Snapshot(candidates: candidates, truncated: true) }
-                    candidates.append(Self.candidate(statement, attemptIndex: 8))
+                    candidates.append(Self.candidate(statement, attemptIndex: 8, manifestIndex: 9))
                 default: throw Failure.unavailable
                 }
             }
@@ -121,7 +141,7 @@ struct SharedArchiveReader: Sendable {
         guard !keys.isEmpty else { return [:] }
         return try withSnapshot(default: [:]) { connection, tables in
             guard tables.contains("archive_candidates_v1") else { return [:] }
-            let (columns, joins) = Self.locations(tables)
+            let (columns, joins, manifest) = Self.locations(tables)
             let sorted = keys.sorted()
             var result: [String: Snapshot] = [:]
             for start in stride(from: 0, to: sorted.count, by: 200) {
@@ -135,7 +155,7 @@ struct SharedArchiveReader: Sendable {
                             WHERE a.media_identity = s.key ORDER BY a.rowid DESC LIMIT 5
                         )
                     )
-                    SELECT c.path,\(columns),c.media_identity,c.attempt_id
+                    SELECT c.path,\(columns),c.media_identity,c.attempt_id,\(manifest)
                     FROM latest l JOIN archive_candidates_v1 c ON c.rowid = l.id \(joins)
                     ORDER BY c.rowid DESC
                     """)
@@ -147,7 +167,7 @@ struct SharedArchiveReader: Sendable {
                     let step = sqlite3_step(statement)
                     if step == SQLITE_DONE { break }
                     guard step == SQLITE_ROW, let key = Self.text(statement, 8, limit: 64) else { throw Failure.unavailable }
-                    candidates[key, default: []].append(Self.candidate(statement, attemptIndex: 9))
+                    candidates[key, default: []].append(Self.candidate(statement, attemptIndex: 9, manifestIndex: 10))
                 }
                 for (key, rows) in candidates {
                     result[key] = Snapshot(candidates: Array(rows.prefix(4)), truncated: rows.count > 4)
@@ -197,7 +217,7 @@ struct SharedArchiveReader: Sendable {
 
     private static func legacyHistory(_ connection: OpaquePointer) throws -> RecentHistory {
         let statement = try prepare(connection, """
-            SELECT output_file,NULL,NULL,NULL,NULL,NULL,NULL,NULL,id,updated_at,title,id
+            SELECT output_file,NULL,NULL,NULL,NULL,NULL,NULL,NULL,id,updated_at,title,id,NULL
             FROM jobs WHERE status IN ('Completed','Completed with warnings') AND output_file != ''
             ORDER BY updated_at DESC,id LIMIT 501
             """)
@@ -233,13 +253,13 @@ struct SharedArchiveReader: Sendable {
 
     private static func history(id: UUID?, connection: OpaquePointer, tables: Set<String>) throws -> RecentHistory {
         guard tables.contains("archive_candidates_v1") else { return RecentHistory() }
-        let (columns, joins) = Self.locations(tables)
+        let (columns, joins, manifest) = Self.locations(tables)
         let hasJobs = try tables.contains("jobs") && Self.hasJobColumns(connection, requiring: ["id", "title"])
         let title = hasJobs ? "j.title" : "NULL"
         let jobJoin = hasJobs ? "LEFT JOIN jobs j ON j.id = c.job_id" : ""
         let restriction = id == nil ? "ORDER BY c.rowid DESC LIMIT 501" : "WHERE c.attempt_id IN (?, ?) LIMIT 2"
         let statement = try Self.prepare(connection, """
-            SELECT c.path,\(columns),c.attempt_id,c.completed_at,\(title),c.job_id
+            SELECT c.path,\(columns),c.attempt_id,c.completed_at,\(title),c.job_id,\(manifest)
             FROM archive_candidates_v1 c \(joins) \(jobJoin) \(restriction)
             """)
         defer { sqlite3_finalize(statement) }
@@ -368,14 +388,16 @@ struct SharedArchiveReader: Sendable {
         return try read(connection, tableNames(connection))
     }
 
-    private static func locations(_ tables: Set<String>) -> (String, String) {
+    private static func locations(_ tables: Set<String>) -> (String, String, String) {
         let baselines = tables.contains("archive_file_baselines_v1")
         let relinks = baselines && tables.contains("archive_relinks_v1")
         let originals = baselines ? "b.volume_id,b.size,b.sha256" : "NULL,NULL,NULL"
         let replacements = relinks ? "r.path,r.volume_id,r.size,r.sha256" : "NULL,NULL,NULL,NULL"
         let baselineJoin = baselines ? "LEFT JOIN archive_file_baselines_v1 b USING(attempt_id)" : ""
         let relinkJoin = relinks ? "LEFT JOIN archive_relinks_v1 r USING(attempt_id)" : ""
-        return ("\(originals),\(replacements)", "\(baselineJoin) \(relinkJoin)")
+        let sets = tables.contains("archive_output_sets_v1")
+        let setJoin = sets ? "LEFT JOIN archive_output_sets_v1 m USING(attempt_id)" : ""
+        return ("\(originals),\(replacements)", "\(baselineJoin) \(relinkJoin) \(setJoin)", sets ? "m.files" : "NULL")
     }
 
     private static func bind(_ statement: OpaquePointer, _ value: String, at index: Int32 = 1) throws {
@@ -385,12 +407,44 @@ struct SharedArchiveReader: Sendable {
         guard result == SQLITE_OK else { throw Failure.unavailable }
     }
 
-    private static func candidate(_ row: OpaquePointer, attemptIndex: Int32) -> Candidate {
+    private static func candidate(_ row: OpaquePointer, attemptIndex: Int32, manifestIndex: Int32) -> Candidate {
+        let attempt = text(row, attemptIndex, limit: 36).flatMap { UUID(uuidString: $0) }
+        if sqlite3_column_type(row, manifestIndex) != SQLITE_NULL {
+            let manifest = text(row, manifestIndex, limit: 100_000)
+            let primary = text(row, 0, limit: 4096)
+            return Candidate(original: nil, relink: nil, attemptID: attempt, outputSet: outputSet(manifest, primary: primary))
+        }
         let original = location(row, at: 0)
         let link = location(row, at: 4)
         let relink = original?.file.size == link?.file.size && original?.file.sha256 == link?.file.sha256 ? link : nil
-        let attempt = text(row, attemptIndex, limit: 36).flatMap { UUID(uuidString: $0) }
         return Candidate(original: original, relink: relink, attemptID: attempt)
+    }
+
+    private struct ManifestFile: Decodable {
+        let path: String
+        let volume: UUID
+        let size: Int64
+        let sha256: String
+    }
+
+    private static func outputSet(_ manifest: String?, primary: String?) -> [Location]? {
+        guard let manifest, let primary, validPath(primary),
+              let files = try? JSONDecoder().decode([ManifestFile].self, from: Data(manifest.utf8)),
+              (2...16).contains(files.count), let volume = files.first?.volume else { return nil }
+        let parent = URL(fileURLWithPath: primary).deletingLastPathComponent().path
+        var paths = Set<String>()
+        var remaining: Int64 = 64 * 1024 * 1024
+        var output: [Location] = []
+        for file in files {
+            guard validPath(file.path), !file.path.utf8.contains(0), file.path.utf8.count <= 4096,
+                  URL(fileURLWithPath: file.path).deletingLastPathComponent().path == parent,
+                  paths.insert(file.path).inserted, file.volume == volume, file.size > 0, file.size <= remaining,
+                  file.sha256.utf8.count == 64,
+                  file.sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+            remaining -= file.size
+            output.append(.init(path: file.path, volume: volume, file: .init(path: file.path, size: file.size, sha256: file.sha256)))
+        }
+        return paths.contains(primary) ? output : nil
     }
 
     private static func historyEntry(_ row: OpaquePointer, precise: ISO8601DateFormatter,
@@ -403,13 +457,13 @@ struct SharedArchiveReader: Sendable {
         let title = TransferJournal.titleForHistory(text(row, 10, limit: 4096))
         let jobID = text(row, 11, limit: 36).flatMap { UUID(uuidString: $0) }
         return HistoryEntry(id: id, completed: date, path: path, title: title,
-                            candidate: candidate(row, attemptIndex: 8), fallbackJobID: jobID)
+                            candidate: candidate(row, attemptIndex: 8, manifestIndex: 12), fallbackJobID: jobID)
     }
 
     private func tableNames(_ db: OpaquePointer) throws -> Set<String> {
         let statement = try Self.prepare(db, """
             SELECT name FROM sqlite_master WHERE type='table' AND name IN
-            ('archive_candidates_v1','archive_file_baselines_v1','archive_relinks_v1','jobs')
+            ('archive_candidates_v1','archive_file_baselines_v1','archive_relinks_v1','archive_output_sets_v1','jobs')
             """)
         defer { sqlite3_finalize(statement) }
         var result = Set<String>()

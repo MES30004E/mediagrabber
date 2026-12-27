@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from . import DISPLAY_NAME, __version__
 from .archive_batch import check_archive_batch
-from .archive_file import capture_completion_baseline
+from .archive_file import capture_completion_baseline, capture_output_set
 from .archive_lease import ArchiveIdentityLease, claim_archive_identity
 from .archive_policy import Admission, BatchEntry
 from .database import ArchiveFileBaseline, Database
@@ -143,7 +143,8 @@ def _analysis_operation(values: list[str], proxy: str | None, settings: AppSetti
 @dataclass(frozen=True)
 class _DownloadResult:
     job: DownloadJob
-    baseline: ArchiveFileBaseline
+    baseline: ArchiveFileBaseline | None = None
+    files: tuple[tuple[str, ArchiveFileBaseline], ...] = ()
 
 
 def _media_download_operation(job: DownloadJob, proxy: str | None, settings: AppSettings,
@@ -157,11 +158,15 @@ def _media_download_operation(job: DownloadJob, proxy: str | None, settings: App
                         lambda value: progress(copy.deepcopy(value)), cancel_event, runtime,
                         lambda category, message, level: progress({"console": (category, message, level),
                                                                    "job_id": owned.id}), circuit)
-    if (result.resolved_media_identity == result.item.media_identity and Database.archive_candidate_eligible(result)
-            and Database.archive_primary_is_only_output(result)):
-        evidence = capture_completion_baseline(Path(result.output_file), cancel_event.is_set)
-        if evidence is not None:
-            return _DownloadResult(result, ArchiveFileBaseline(*evidence))
+    if result.resolved_media_identity == result.item.media_identity and Database.archive_candidate_eligible(result):
+        if Database.archive_primary_is_only_output(result):
+            evidence = capture_completion_baseline(Path(result.output_file), cancel_event.is_set)
+            if evidence is not None:
+                return _DownloadResult(result, ArchiveFileBaseline(*evidence))
+        else:
+            files = capture_output_set(result.final_files, result.output_file, cancel_event.is_set)
+            if files:
+                return _DownloadResult(result, files=tuple((path, ArchiveFileBaseline(*item)) for path, item in files))
     return result
 
 
@@ -1564,13 +1569,14 @@ class MainWindow(QMainWindow):
 
     def _job_result(self, result: DownloadJob | _DownloadResult):
         job, baseline = (result.job, result.baseline) if isinstance(result, _DownloadResult) else (result, None)
+        files = result.files if isinstance(result, _DownloadResult) else ()
         attempt = self._dispatch_attempts.get(job.id)
         if attempt is None or job.id not in self.active or job.id not in self.jobs:
             return
-        self._job_changed(job, archive_attempt=attempt, archive_baseline=baseline)
+        self._job_changed(job, archive_attempt=attempt, archive_baseline=baseline, archive_files=files)
 
     def _job_changed(self, job: DownloadJob, *, archive_attempt: UUID | None = None,
-                     archive_baseline: ArchiveFileBaseline | None = None):
+                     archive_baseline: ArchiveFileBaseline | None = None, archive_files=()):
         current = self.jobs.get(job.id)
         if current and current.collection_id and not job.collection_id:
             job.collection_id=current.collection_id; job.collection_name=current.collection_name
@@ -1588,7 +1594,9 @@ class MainWindow(QMainWindow):
         try:
             if (archive_attempt is not None and job.resolved_media_identity == job.item.media_identity
                     and self.database.archive_candidate_eligible(job)):
-                if archive_baseline is None:
+                if archive_files:
+                    self.database.save_archive_completion(job, archive_attempt, files=archive_files)
+                elif archive_baseline is None:
                     self.database.save_archive_completion(job, archive_attempt)
                 else:
                     self.database.save_archive_completion(job, archive_attempt, baseline=archive_baseline)

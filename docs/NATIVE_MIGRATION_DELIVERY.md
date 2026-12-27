@@ -768,13 +768,16 @@ Once a candidate verifies, it stops searching that identity. If the visible
 copies are missing and older rows were not checked, the result is Needs
 Verification; confirmed unavailable storage still holds. Unchecked history is
 not deleted or treated as missing. This bounds lookup work independently of
-primary-output-only evidence. New shared rows retain multi-file attempts
-without a primary-only baseline; they cannot establish a verified duplicate
-or authorize a single-file relink. Native review remains authoritative for its
-whole file list and ignores a legacy shared primary-only row linked to that same
-attempt. An independently verified copy remains eligible. This does not
-retroactively classify older fallback-only rows or add cross-app multi-file
-hashing and relinking. Hosted verification of the Swift regression is pending.
+primary-output-only evidence. New multi-file attempts can persist a complete
+manifest in the additive `archive_output_sets_v1` table (2–16 sibling files on
+one volume, at most 64 MiB combined, bounded capture time). A verified set can
+prevent a duplicate; a partial, changed or malformed set is unverified, all
+files missing on the expected mounted volume is missing, and an unavailable
+volume holds. No single-file baseline is created for these rows, so older
+readers stay conservative and single-file relink is not offered. Native review
+continues to use its own journal for linked multi-file attempts rather than
+falling back to a legacy primary-only row. This does not backfill old fallback
+records or relink a set; hosted Swift verification remains pending.
 Native reviewed admission and fallback dispatch now use the same nonblocking
 per-identity lease next to the archive database. The fallback holds it through
 owned worker settlement and rechecks file evidence before invoking the engine;

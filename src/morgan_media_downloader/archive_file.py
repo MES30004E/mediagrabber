@@ -131,6 +131,7 @@ def macos_volume_at(path: Path) -> UUID | None:
 def capture_completion_baseline(
     path: Path, cancelled: Callable[[], bool],
     *, volume_at: Callable[[Path], UUID | None] = macos_volume_at,
+    maximum_bytes: int = 64 * 1024 * 1024,
 ) -> tuple[UUID, Fingerprint] | None:
     """Best-effort bounded reads from the worker, not from GUI callbacks."""
     deadline = time.monotonic() + 4
@@ -152,10 +153,47 @@ def capture_completion_baseline(
         return str(current) if current is not None else None
 
     evidence, fingerprint = check_file(path, str(volume), volume_string, should_stop=should_stop,
-                                       maximum_bytes=64 * 1024 * 1024)
+                                       maximum_bytes=maximum_bytes)
     if evidence == FileEvidence.VERIFIED and fingerprint is not None and not should_stop():
         return volume, fingerprint
     return None
+
+
+def capture_output_set(paths: list[str], primary: str, cancelled: Callable[[], bool], *,
+                       volume_at: Callable[[Path], UUID | None] = macos_volume_at):
+    """Capture a complete set under one byte/time budget, without following leaf symlinks."""
+    if not 2 <= len(paths) <= 16 or len(set(paths)) != len(paths) or primary not in paths:
+        return ()
+    folder = Path(primary).parent
+    deadline = time.monotonic() + 4
+    def stop():
+        return cancelled() or time.monotonic() >= deadline
+    files = [Path(path) for path in paths]
+    if any(not path.is_absolute() or ".." in path.parts or path.parent != folder or "\0" in raw
+           or len(raw.encode("utf-8")) > 4096 or path.suffix.casefold() in {".part", ".ytdl", ".aria2"}
+           for path, raw in zip(files, paths)):
+        return ()
+    try:
+        output = []
+        volume = None
+        remaining = 64 * 1024 * 1024
+        for path, raw in zip(files, paths):
+            if stop() or remaining == 0:
+                return ()
+            captured = capture_completion_baseline(path, stop, volume_at=volume_at, maximum_bytes=remaining)
+            if captured is None or (volume is not None and captured[0] != volume):
+                return ()
+            volume = captured[0]
+            remaining -= captured[1].size
+            output.append((raw, captured))
+        if stop():
+            return ()
+        for path, (_, (_, fp)) in zip(files, output):
+            if _stamp(path.lstat()) != (fp.device, fp.inode, fp.size, fp.modified_ns, fp.changed_ns):
+                return ()
+        return tuple(output) if not stop() else ()
+    except (OSError, ValueError):
+        return ()
 
 
 def verify_relink(
