@@ -34,8 +34,19 @@ actor TransferJournal {
         var failureKind: FailureKind? = nil
 
         func matchesShared(_ entry: SharedArchiveReader.HistoryEntry) -> Bool {
-            guard archiveAttempt == entry.id, canRelink, let original = entry.candidate.original else { return false }
+            guard archiveAttempt == entry.id else { return false }
+            if entry.candidate.outputSet != nil { return matchesSharedOutputSet(entry.candidate) }
+            guard canRelink, let original = entry.candidate.original else { return false }
             return volumeID == original.volume && fileEvidence?.first == original.file
+        }
+
+        func matchesSharedOutputSet(_ candidate: SharedArchiveReader.Candidate) -> Bool {
+            // Do not discard an existing journal-only relink when joining a
+            // record written by an older app to the shared archive.
+            guard let archiveAttempt, candidate.attemptID == archiveAttempt, canRelinkOutputFolder,
+                  outputFolderRelink == nil, let volumeID, let fileEvidence, let outputSet = candidate.outputSet,
+                  outputSet.count == fileEvidence.count, outputSet.allSatisfy({ $0.volume == volumeID }) else { return false }
+            return fileEvidence.sorted { $0.path < $1.path } == outputSet.map(\.file).sorted { $0.path < $1.path }
         }
 
         var canRelink: Bool {
@@ -294,7 +305,7 @@ actor TransferJournal {
                 if DispatchTime.now() >= deadline { return nil }
                 // A verified copy makes other locations irrelevant to this review.
                 if native == .existing { return .existing }
-                let fallback = evidence?.admission(force: false, excluding: Self.partialSharedAttempts(records),
+                let fallback = evidence?.admission(force: false, excluding: Self.partialSharedAttempts(records, in: evidence),
                                                    volumeAt: boundedVolume) ?? .new
                 if DispatchTime.now() >= deadline { return nil }
                 let outcome = Self.mergeAdmission(native, fallback)
@@ -324,7 +335,7 @@ actor TransferJournal {
             do {
                 for record in locations.prefix(4) {
                     if let archive, let attempt = record.archiveAttempt,
-                       let entry = try archive.historyEntry(attempt), record.matchesShared(entry) { continue }
+                       let entry = try archive.historyEntry(attempt), record.canRelink, record.matchesShared(entry) { continue }
                     local.append(record)
                 }
             } catch { return .needsVerification }
@@ -337,7 +348,7 @@ actor TransferJournal {
             if native == .existing || native == .forced { return native }
             do {
                 let snapshot = try archive.snapshot(key)
-                let fallback = snapshot.admission(force: force, excluding: Self.partialSharedAttempts(locations),
+                let fallback = snapshot.admission(force: force, excluding: Self.partialSharedAttempts(locations, in: snapshot),
                                                   volumeAt: volumeAt)
                 guard !Task.isCancelled, try archive.snapshot(key) == snapshot else { return .needsVerification }
                 return Self.mergeAdmission(native, fallback)
@@ -354,10 +365,14 @@ actor TransferJournal {
         return decision
     }
 
-    private static func partialSharedAttempts(_ records: [Record]) -> Set<UUID> {
-        // Older workers recorded only the primary file for these attempts.
-        // Keep the journal authoritative for its entire output set.
-        Set(records.compactMap { $0.files.count > 1 ? $0.archiveAttempt : nil })
+    private static func partialSharedAttempts(_ records: [Record], in snapshot: SharedArchiveReader.Snapshot?) -> Set<UUID> {
+        // The shared candidate may be used only if its entire set agrees;
+        // a legacy primary-only row cannot conceal a missing sidecar.
+        Set(records.compactMap { record in
+            guard record.files.count > 1, let attempt = record.archiveAttempt,
+                  snapshot?.candidates.contains(where: { record.matchesSharedOutputSet($0) }) != true else { return nil }
+            return attempt
+        })
     }
 
     private static func mergeAdmission(_ native: Admission, _ fallback: Admission) -> Admission {
@@ -449,7 +464,10 @@ actor TransferJournal {
         guard expected.canRelinkOutputFolder, selected.isFileURL,
               selected.host == nil || selected.host == "" || selected.host == "localhost",
               !selected.path.utf8.contains(0) else { throw Failure.relinkNotVerified }
+        let archive = sharedArchive
         let replacement = try await runExplicitProbe {
+            if let archive, let attempt = expected.archiveAttempt, let entry = try archive.historyEntry(attempt),
+               expected.matchesSharedOutputSet(entry.candidate) { throw Failure.invalidTransition }
             let folder = selected.resolvingSymlinksInPath()
             guard let volume = volumeAt(folder) else { throw Failure.relinkNotVerified }
             let candidate = Record.OutputFolderRelink(directory: folder.path, volumeID: volume)

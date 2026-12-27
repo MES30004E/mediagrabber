@@ -487,7 +487,12 @@ struct TransferHistoryWorkspace: View {
         var sharedEntries: [UUID: SharedArchiveReader.HistoryEntry] = [:]
         for entry in shared {
             if let index = archivePositions[entry.id], native[index].matchesShared(entry) {
-                combined[index].relink = entry.candidate.relink.map { .init(volumeID: $0.volume, file: $0.file) }
+                if entry.candidate.outputSet != nil {
+                    sharedEntries[native[index].id] = entry
+                    combined[index].outputFolderRelink = entry.candidate.outputFolderRelink
+                } else {
+                    combined[index].relink = entry.candidate.relink.map { .init(volumeID: $0.volume, file: $0.file) }
+                }
                 continue
             }
             guard !ids.contains(entry.id) && !outputs.contains(entry.path) else { continue }

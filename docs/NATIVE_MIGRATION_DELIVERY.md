@@ -775,8 +775,9 @@ prevent a duplicate; a partial, changed or malformed set is unverified, all
 files missing on the expected mounted volume is missing, and an unavailable
 volume holds. No single-file baseline is created for these rows, so older
 readers stay conservative and single-file relink is not offered. Native review
-continues to use its own journal for linked multi-file attempts rather than
-falling back to a legacy primary-only row. This does not backfill old fallback
+uses a linked archive output set only when every path, volume, size, and digest
+agrees with the native journal; a legacy primary-only row cannot mask a missing
+sidecar. This does not backfill old fallback
 records. Hosted Swift verification remains pending.
 
 Native History's **Locate Output Folder** action can relink a completed native
@@ -789,8 +790,10 @@ native duplicate review prefer the verified folder. For a shared-archive-only
 download, Native History uses the same folder picker and stores the verified
 folder and volume separately in `archive_output_relinks_v1`. Both readers
 recheck the whole relocated set and fall back to the unchanged original
-manifest. The transaction rejects stale selections; older readers ignore the
-additive table. A native-only journal relink is not published to the fallback.
+manifest. A native row with the same complete evidence uses that shared picker
+and location rather than writing a second journal relink. Existing journal-only
+relinks remain authoritative until explicitly migrated. The shared transaction
+rejects stale selections; older readers ignore the additive table.
 The Swift regression covers reopening, missing and
 changed members, symlinks, stale selections and unavailable storage; it has
 not yet run on hosted macOS.
