@@ -499,6 +499,8 @@ final class PreviewTests: XCTestCase {
         let latest = try await reopened.latestBatchReceipt()
         let receiptID = try XCTUnwrap(latest?.id)
         let records = try await reopened.recover()
+        let fresh = try TransferJournal.Record.batchFreshReview(records, receipt: XCTUnwrap(latest))
+        XCTAssertEqual(fresh?.links ?? [], failFirst || authFailure ? ["https://www.youtube.com/watch?v=AbCdEF123_-"] : [])
         let events = await MainActor.run { updates.events }
         let expectedStatuses: [BatchRun.Status]
         if changeVerifiedCopy { expectedStatuses = [.checking, .held] }

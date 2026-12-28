@@ -93,6 +93,25 @@ actor TransferJournal {
             return TransferJournal.freshReviewURL(for: mediaIdentity)
         }
 
+        /// The History snapshot is newest-first. Build a review in attempt
+        /// order without recovering URLs or inferring which rows never started.
+        static func batchFreshReview(_ records: [Self], receipt: BatchReceipt) throws -> FreshReviewInput? {
+            guard receipt.state != .running else { return nil }
+            var review = FreshReviewInput(links: [])
+            var seen = Set<String>()
+            for row in records.reversed() {
+                try Task.checkCancellation()
+                guard row.batchID == receipt.id, row.state == .interrupted else { continue }
+                guard let link = row.reviewAgainURL?.absoluteString else {
+                    review.missingLinkCount += 1
+                    continue
+                }
+                if seen.insert(link).inserted { review.links.append(link) }
+                else { review.duplicateLinkCount += 1 }
+            }
+            return review.links.isEmpty && review.missingLinkCount == 0 ? nil : review
+        }
+
         static func matching(_ records: [Self], query: String, state: State? = nil) -> [Self] {
             let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
             return records.filter { $0.matches(term: term, state: state) }

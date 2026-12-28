@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 struct TransferHistoryWorkspace: View {
     let journal: TransferJournal?
     @ObservedObject var library: LibraryStore
-    var reviewAgain: ((URL) -> Void)? = nil
+    var reviewAgain: ((FreshReviewInput) -> Void)? = nil
     @State private var records: [TransferJournal.Record] = []
     @State private var results: [TransferJournal.Record] = []
     @State private var sharedEntries: [UUID: SharedArchiveReader.HistoryEntry] = [:]
@@ -33,6 +33,10 @@ struct TransferHistoryWorkspace: View {
     @State private var searchWork: Task<Void, Never>?
     @State private var refreshWork: Task<Void, Never>?
     @State private var resolvedSearch: SearchKey?
+    @State private var batchSuggestion: FreshReviewInput?
+    @State private var confirmingBatchReview = false
+    @State private var recoveryWork: Task<Void, Never>?
+    @State private var recoveryNotice: String?
 
     private enum Status { case loading, ready, failed }
     private enum Filter: String, CaseIterable, Sendable {
@@ -67,6 +71,12 @@ struct TransferHistoryWorkspace: View {
     }
 
     private var searchKey: SearchKey { SearchKey(query: query, filter: filter, batchID: batchScope) }
+
+    private var scopedReceipt: BatchReceipt? {
+        guard let id = batchScope else { return nil }
+        if latestBatch?.id == id { return latestBatch }
+        return previousBatch?.id == id ? previousBatch : nil
+    }
 
     var body: some View {
         let searchIsCurrent = resolvedSearch == searchKey
@@ -107,6 +117,25 @@ struct TransferHistoryWorkspace: View {
                     .fixedSize()
                     .disabled(checking || importing || relinking)
                 }
+                if let receipt = scopedReceipt, receipt.state != .running, let reviewAgain {
+                    Button("Review Failed or Interrupted Attempts…") { prepareBatchReview(receipt) }
+                        .disabled(checking || importing || relinking || recoveryWork != nil || confirmingBatchReview)
+                        .help("Uses recorded attempts across the saved batch, not just this page or search.")
+                        .confirmationDialog("Prepare a fresh review from History?", isPresented: $confirmingBatchReview,
+                                            titleVisibility: .visible, presenting: batchSuggestion) { suggestion in
+                            if !suggestion.links.isEmpty {
+                                Button("Continue to Download") {
+                                    guard batchScope == receipt.id, batchSuggestion == suggestion else { return }
+                                    batchSuggestion = nil
+                                    reviewAgain(suggestion)
+                                }
+                            }
+                            Button(suggestion.links.isEmpty ? "OK" : "Cancel", role: .cancel) { batchSuggestion = nil }
+                        } message: { suggestion in
+                            Text("\(suggestion.links.count) links can be rebuilt. Repeated links omitted: \(suggestion.duplicateLinkCount). Original link required: \(suggestion.missingLinkCount). Items that never started are not recorded. This won’t reuse sign-in or resume partial files.")
+                        }
+                }
+                if let recoveryNotice { Text(recoveryNotice).foregroundColor(.secondary) }
                 if sharedHistoryUnavailable {
                     Text("The shared archive couldn’t be read. Native transfer attempts are still shown.")
                         .foregroundColor(.secondary)
@@ -171,7 +200,7 @@ struct TransferHistoryWorkspace: View {
                         }
                         HStack {
                             if let reviewAgain, let url = selected?.reviewAgainURL {
-                                Button("Review Again…") { reviewAgain(url) }
+                                Button("Review Again…") { reviewAgain(.init(links: [url.absoluteString])) }
                                     .disabled(checking || relinking || importing)
                             }
                             Button(fileCheck?.id == selected?.id && fileCheck?.evidence == .unavailable ? "Check Again" : "Check Files") {
@@ -226,8 +255,14 @@ struct TransferHistoryWorkspace: View {
         }
         .onChange(of: query) { _ in if status == .ready { updateResults() } }
         .onChange(of: filter) { _ in if status == .ready { updateResults() } }
-        .onChange(of: batchScope) { _ in if status == .ready { updateResults() } }
-        .onDisappear { fileWork?.cancel(); searchWork?.cancel(); refreshWork?.cancel() }
+        .onChange(of: batchScope) { _ in
+            resetBatchReview()
+            if status == .ready { updateResults() }
+        }
+        .onChange(of: confirmingBatchReview) { presented in
+            if !presented { batchSuggestion = nil }
+        }
+        .onDisappear { fileWork?.cancel(); searchWork?.cancel(); refreshWork?.cancel(); resetBatchReview() }
         .fileImporter(isPresented: $pickingRelink, allowedContentTypes:
             folderRelinkTarget != nil || sharedRelinkTarget?.candidate.outputSet != nil ? [.folder] : [.data]) { result in
             guard let journal, let id = relinkTarget, !relinking else { return }
@@ -412,9 +447,48 @@ struct TransferHistoryWorkspace: View {
     @MainActor
     private func startRefresh() {
         guard refreshWork == nil else { return }
+        resetBatchReview()
         refreshWork = Task { @MainActor in
             defer { refreshWork = nil }
             await refresh()
+        }
+    }
+
+    @MainActor
+    private func resetBatchReview() {
+        recoveryWork?.cancel()
+        recoveryWork = nil
+        batchSuggestion = nil
+        confirmingBatchReview = false
+        recoveryNotice = nil
+    }
+
+    @MainActor
+    private func prepareBatchReview(_ receipt: BatchReceipt) {
+        guard recoveryWork == nil, batchScope == receipt.id else { return }
+        let snapshot = records
+        recoveryNotice = nil
+        recoveryWork = Task { @MainActor in
+            defer { if !Task.isCancelled { recoveryWork = nil } }
+            let operation = Task.detached(priority: .userInitiated) {
+                try TransferJournal.Record.batchFreshReview(snapshot, receipt: receipt)
+            }
+            do {
+                let suggestion = try await withTaskCancellationHandler { try await operation.value }
+                    onCancel: { operation.cancel() }
+                try Task.checkCancellation()
+                guard batchScope == receipt.id else { return }
+                if let suggestion {
+                    batchSuggestion = suggestion
+                    confirmingBatchReview = true
+                } else {
+                    recoveryNotice = "No failed or interrupted attempts were found in this saved batch. Unreadable or unrecorded items cannot be recovered here."
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                recoveryNotice = "A fresh review couldn’t be prepared. History was not changed."
+            }
         }
     }
 

@@ -183,7 +183,7 @@ private struct MainWorkspace: View {
     @Binding var savedDownloadFolder: Data
     @State private var destination: Destination? = .download
     @State private var conversionInput: URL?
-    @State private var historyReviewInput: URL?
+    @State private var historyReviewInput: FreshReviewInput?
     @State private var previewPlayback: URL?
 
     private enum Destination: Hashable { case download, library, history, convert }
@@ -231,8 +231,8 @@ private struct MainWorkspace: View {
                             : nil, previewPlayback: previewPlayback)
                 }
                 if destination == .history {
-                    TransferHistoryWorkspace(journal: journal, library: library, reviewAgain: service != nil ? { url in
-                        historyReviewInput = url
+                    TransferHistoryWorkspace(journal: journal, library: library, reviewAgain: service != nil ? { suggestion in
+                        historyReviewInput = suggestion
                         destination = .download
                     } : nil)
                 }
@@ -268,7 +268,7 @@ private struct MainWorkspace: View {
 private struct PreviewWorkspace: View {
     let service: PreviewService?
     let journal: TransferJournal?
-    @Binding var historyReviewInput: URL?
+    @Binding var historyReviewInput: FreshReviewInput?
     let isVisible: Bool
     @ObservedObject var readiness: NativeReadinessCheck
     @Binding var savedDownloadFolder: Data
@@ -396,17 +396,21 @@ private struct PreviewWorkspace: View {
                 VStack(alignment: .leading, spacing: 12) {
                 Text("Download").font(.title2.bold())
                     .id("download-heading")
-                if let link = historyReviewInput {
+                if let suggestion = historyReviewInput {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Review a previous download").font(.headline)
-                        Text(link.absoluteString).lineLimit(1).truncationMode(.middle)
+                        Text(suggestion.links.count == 1 ? "Review a previous download" : "Review previous downloads").font(.headline)
+                        if suggestion.links.count == 1, let link = suggestion.links.first {
+                            Text(link).lineLimit(1).truncationMode(.middle)
+                        } else {
+                            Text("\(suggestion.links.count) links from recorded attempts.").foregroundColor(.secondary)
+                        }
                         Text("Start a fresh analysis. For restricted media, you may need the original link and an authorized session.")
                             .font(.callout).foregroundColor(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         HStack {
-                            Button("Use History Link") {
+                            Button(suggestion.links.count == 1 ? "Use History Link" : "Use History Links") {
                                 switch historyInputAction {
-                                case .use: useHistoryInput(link)
+                                case .use: useHistoryInput(suggestion)
                                 case .confirmReplacement: confirmingHistoryInput = true
                                 case .unavailable: break
                                 }
@@ -825,8 +829,8 @@ private struct PreviewWorkspace: View {
                 Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path). Format: \(intent.preferences.summary).")
             }
         }
-        .alert("Replace the current Download input?", isPresented: $confirmingHistoryInput, presenting: historyReviewInput) { link in
-            Button("Replace Input") { useHistoryInput(link) }
+        .alert("Replace the current Download input?", isPresented: $confirmingHistoryInput, presenting: historyReviewInput) { suggestion in
+            Button("Replace Input") { useHistoryInput(suggestion) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("This replaces the current links, search terms, and any staged input groups. Nothing will run until you choose Analyse.")
@@ -1196,10 +1200,17 @@ private struct PreviewWorkspace: View {
 
     private var canUseHistoryInput: Bool { historyInputAction != .unavailable }
 
-    private func useHistoryInput(_ link: URL) {
-        guard canUseHistoryInput, historyReviewInput == link else { return }
-        stageReviewInput(link.absoluteString,
-            message: "History link ready. If needed, choose Authentication, then Analyse. No download has started.")
+    private func useHistoryInput(_ suggestion: FreshReviewInput) {
+        guard canUseHistoryInput, historyReviewInput == suggestion, !suggestion.links.isEmpty else { return }
+        let text = suggestion.links.joined(separator: "\n")
+        if text.utf8.count > PreviewState.maximumGroupedInputBytes {
+            status = "Too many History links to stage at once. Use individual attempts instead."
+            return
+        }
+        let next = PreviewState.inputIssue(suggestion.links) == nil
+            ? "Choose Authentication if needed, then Analyse."
+            : "Choose Split Input for Review to stage smaller groups."
+        stageReviewInput(text, message: "History input ready. \(next) No download has started.")
     }
 
     private func stageReviewInput(_ text: String, message: String) {

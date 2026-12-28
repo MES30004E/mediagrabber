@@ -4,7 +4,7 @@ import SwiftUI
 struct BatchRunPanel: View {
     @ObservedObject var run: BatchRun
     let pause: BatchPause?
-    let stageFreshReview: (BatchRun.FreshReview) -> Void
+    let stageFreshReview: (FreshReviewInput) -> Void
     @State private var page = 0
     @State private var filter = BatchRun.Filter.all
     @State private var clearing = false
@@ -12,7 +12,7 @@ struct BatchRunPanel: View {
     @State private var selection = Set<UUID>()
     @State private var cancelledMessage: String?
     @State private var confirmingFreshReview = false
-    @State private var freshReview: BatchRun.FreshReview?
+    @State private var freshReview: FreshReviewInput?
     @State private var expanded = true
     #if DEBUG
     @State private var mountedCompleted: Set<UUID> = []

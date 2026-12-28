@@ -64,12 +64,6 @@ final class BatchRun: ObservableObject {
 
     enum Start: Equatable, Sendable { case start, cancelled }
 
-    struct FreshReview {
-        let links: [String]
-        let missingLinkCount: Int
-        let duplicateLinkCount: Int
-    }
-
     let id = UUID()
     private var items: [Int: Item]
     private var positions: [UUID: Int]
@@ -189,7 +183,7 @@ final class BatchRun: ObservableObject {
         return .start
     }
 
-    func freshReview(for selection: Set<UUID>) -> FreshReview? {
+    func freshReview(for selection: Set<UUID>) -> FreshReviewInput? {
         guard finished, !selection.isEmpty else { return nil }
         var links: [String] = []
         var seen = Set<String>()
@@ -205,7 +199,7 @@ final class BatchRun: ObservableObject {
             }
         }
         guard !links.isEmpty || missing > 0 else { return nil }
-        return FreshReview(links: links, missingLinkCount: missing, duplicateLinkCount: duplicates)
+        return FreshReviewInput(links: links, missingLinkCount: missing, duplicateLinkCount: duplicates)
     }
 
     func clearCompleted(_ confirmed: Set<UUID>) {

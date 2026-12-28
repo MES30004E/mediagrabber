@@ -1388,3 +1388,13 @@ Cancel All Waiting remain batch-wide and say so at confirmation. This does
 not change transfer scheduling or what can be resumed after a restart.
 Swift model coverage includes 5,000 items and finish/clear transitions;
 hosted Swift execution and visual review of the picker are pending.
+
+In History, the Last Batch and Previous Batch filters now offer **Review
+Failed or Interrupted Attempts** after the batch stops running. The app
+uses recorded attempts from that receipt, regardless of the current page
+or text search. It rebuilds supported links in attempt order and reports
+repeated or unavailable links. Pending, completed and unrecorded items
+aren’t recovered. The links are staged only after the user accepts them in
+Download, and replacing an existing draft still needs confirmation. No
+credentials, original URLs or replay instructions are added to the journal.
+Hosted Swift verification is pending, including the reopened worker fixture.

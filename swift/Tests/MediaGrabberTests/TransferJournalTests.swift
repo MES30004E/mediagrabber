@@ -236,6 +236,41 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertEqual(TransferHistoryWorkspace.statusLabel(for: .unverified), "Completed — unverified")
     }
 
+    func testBatchReviewFromHistoryOnlyUsesRecordedInterruptedAttemptsInThatReceipt() throws {
+        let batch = UUID(), other = UUID()
+        let start = Date(timeIntervalSince1970: 100)
+        func record(_ offset: TimeInterval, _ identity: String?, _ state: TransferJournal.Record.State,
+                    _ group: UUID?) -> TransferJournal.Record {
+            .init(id: UUID(), directory: "/fixture", started: start.addingTimeInterval(offset),
+                mediaIdentity: identity, state: state, files: [], batchID: group)
+        }
+        let records = [
+            record(7, "v1:youtube:ZZZZZZZZZZZ", .interrupted, nil),
+            record(6, "v1:youtube:YYYYYYYYYYY", .interrupted, other),
+            record(5, "v1:dailymotion:kPrivateID", .interrupted, batch),
+            record(4, "v1:youtube:aBcDeFg-_12", .interrupted, batch),
+            record(3, "v1:youtube:XXXXXXXXXXX", .pending, batch),
+            record(2, "v1:youtube:WWWWWWWWWWW", .completed, batch),
+            record(1, "v1:vimeo:987654", .interrupted, batch),
+            record(0, "v1:youtube:aBcDeFg-_12", .interrupted, batch),
+        ]
+        let receipt = BatchReceipt(id: batch, started: start, selectedCount: 6, state: .interrupted)
+        let review = try XCTUnwrap(TransferJournal.Record.batchFreshReview(records, receipt: receipt))
+        XCTAssertEqual(review.links, ["https://www.youtube.com/watch?v=aBcDeFg-_12", "https://vimeo.com/987654"])
+        XCTAssertEqual(review.duplicateLinkCount, 1)
+        XCTAssertEqual(review.missingLinkCount, 1)
+    }
+
+    func testBatchReviewFromHistoryCannotStageRunningOrUnlinkedReceipts() throws {
+        let id = UUID()
+        let row = TransferJournal.Record(id: UUID(), directory: "/fixture", started: .distantPast,
+            mediaIdentity: "v1:vimeo:123456", state: .interrupted, files: [], batchID: id)
+        var receipt = BatchReceipt(id: id, started: .distantPast, selectedCount: 2)
+        XCTAssertNil(try TransferJournal.Record.batchFreshReview([row], receipt: receipt))
+        receipt.state = .interrupted
+        XCTAssertNil(try TransferJournal.Record.batchFreshReview([], receipt: receipt))
+    }
+
     func testLatestBatchReceiptKeepsCountsAndProjectsAnAbandonedOwnerAsInterrupted() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let directory = root.appendingPathComponent("journal")
