@@ -1284,3 +1284,12 @@ item normally; **Stop Batch** also works while waiting. The pause is only
 in memory and does not claim to suspend an active transfer or restore it
 after app exit. Swift regressions cover cancellation at the pause boundary and
 the real worker sequence; hosted execution is pending.
+
+In **Batch Items**, **Cancel Selected Waiting Items** applies one confirmation
+to the selected waiting rows on the current page. Dispatch and confirmation
+share one main-actor check: any row already checking files or downloading is
+left alone, and a cancelled row never reserves a folder or calls the worker.
+Cancelled rows remain visible and contribute to the batch receipt once it
+saves; older receipts still decode without this count. This is neither
+removal of files nor cancellation of the active transfer. Swift model,
+receipt and real-worker regressions still need hosted execution.

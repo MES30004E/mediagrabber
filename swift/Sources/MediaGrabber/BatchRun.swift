@@ -1,7 +1,8 @@
 import Combine
 import Foundation
 
-/// View state for one confirmed batch. This has no storage or dispatch authority.
+/// Live state for one confirmed batch. User changes can veto waiting items,
+/// but never admit an item or grant storage or cleanup authority.
 @MainActor
 final class BatchRun: ObservableObject {
     static let pageSize = 200
@@ -13,6 +14,7 @@ final class BatchRun: ObservableObject {
         case existing = "Skipped — existing copy", repeated = "Skipped — repeated"
         case held = "Held", deferred = "Held — file check pending", failed = "Failed"
         case interrupted = "Interrupted", notStarted = "Not started"
+        case cancelled = "Cancelled before start"
 
         var isCompleted: Bool { self == .completed || self == .completedWithWarnings }
 
@@ -44,15 +46,20 @@ final class BatchRun: ObservableObject {
         let status: Status
     }
 
+    enum Start: Equatable, Sendable { case start, cancelled }
+
     let id = UUID()
     private var items: [Item]
     private var states: [UUID: Status]
     private(set) var completedIDs: Set<UUID> = []
     private var finished = false
+    private var waitingIDs: Set<UUID>
+    private(set) var cancelledCount = 0
 
     init(items: [Item]) {
         self.items = items
         states = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.initial) })
+        waitingIDs = Set(items.lazy.filter { $0.initial == .waiting }.map(\.id))
     }
 
     var completedCount: Int { completedIDs.count }
@@ -76,6 +83,7 @@ final class BatchRun: ObservableObject {
               prior != update.status, prior == .waiting || prior == .checking || prior == .downloading else { return }
         objectWillChange.send()
         states[update.id] = update.status
+        if update.status != .waiting { waitingIDs.remove(update.id) }
         if update.status.isCompleted { completedIDs.insert(update.id) }
     }
 
@@ -83,6 +91,27 @@ final class BatchRun: ObservableObject {
         guard !finished else { return }
         objectWillChange.send()
         finished = true
+    }
+
+    func waiting(in selection: Set<UUID>) -> Set<UUID> {
+        finished ? [] : waitingIDs.intersection(selection)
+    }
+
+    @discardableResult
+    func cancelWaiting(_ confirmed: Set<UUID>) -> Int {
+        let cancelled = waiting(in: confirmed)
+        guard !cancelled.isEmpty else { return 0 }
+        objectWillChange.send()
+        for id in cancelled { states[id] = .cancelled }
+        waitingIDs.subtract(cancelled)
+        cancelledCount += cancelled.count
+        return cancelled.count
+    }
+
+    func beginChecking(_ id: UUID) -> Start {
+        guard !finished, waitingIDs.contains(id) else { return .cancelled }
+        apply(.init(id: id, status: .checking))
+        return .start
     }
 
     func clearCompleted(_ confirmed: Set<UUID>) {

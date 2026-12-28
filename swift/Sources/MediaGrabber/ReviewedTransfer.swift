@@ -25,11 +25,13 @@ enum ReviewedTransfer {
         var failed: Int? = nil
         // A subset of held items, never added again to accountedFor.
         var deferredChecks: Int? = nil
+        var cancelled: Int? = nil
 
-        var accountedFor: Int { completed + existing + held + repeated + (failed ?? 0) }
+        var accountedFor: Int { completed + existing + held + repeated + (failed ?? 0) + (cancelled ?? 0) }
         var summary: String {
             "\(completed) downloaded (\(warnings) with warnings), \(existing) existing, \(held) held, \(repeated) repeated" +
             ((failed ?? 0) == 0 ? "" : ", \(failed ?? 0) failed") +
+            ((cancelled ?? 0) == 0 ? "" : ", \(cancelled ?? 0) cancelled") +
             ((deferredChecks ?? 0) == 0 ? "" : "; \(deferredChecks ?? 0) held pending a file check")
         }
     }
@@ -116,6 +118,7 @@ enum ReviewedTransfer {
         forceVerified: Bool = false,
         confirmedParent: TransferDestination.ConfirmedParent? = nil,
         pause: BatchPause? = nil,
+        run: BatchRun? = nil,
         batchPaused: @escaping @MainActor @Sendable () -> Void = {},
         itemStarted: @escaping @MainActor @Sendable (Int, Int, TransferStop) -> Void = { _, _, _ in },
         itemUpdated: @escaping @MainActor @Sendable (BatchRun.Update) -> Void = { _ in },
@@ -153,21 +156,24 @@ enum ReviewedTransfer {
             do {
                 try await pause?.waitBeforeNextItem(onWait: batchPaused)
                 try Task.checkCancellation()
-                await itemUpdated(.init(id: row.id, status: .checking))
-                let stop = TransferStop(owner: owner)
-                let nextDownload = result.completed + (result.failed ?? 0) + 1
-                let currentTotal = eligibleCount
-                let output = try await transfer(row.item, preview: preview, owner: owner, parent: parent,
-                    journal: journal, force: forceVerified && decision == .existing,
-                    preferences: overrides[row.id] ?? preferences, confirmedParent: boundParent,
-                    stop: stop, timeoutNanoseconds: 300_000_000_000, continueOnSettledFailure: true,
-                    started: { _ in
-                        itemUpdated(.init(id: row.id, status: .downloading))
-                        itemStarted(nextDownload, currentTotal, stop)
-                    }, progress: progress)
-                result.completed += 1
-                if !output.warnings.isEmpty { result.warnings += 1 }
-                await itemUpdated(.init(id: row.id, status: output.warnings.isEmpty ? .completed : .completedWithWarnings))
+                let disposition = await run?.beginChecking(row.id)
+                if disposition != .cancelled {
+                    await itemUpdated(.init(id: row.id, status: .checking))
+                    let stop = TransferStop(owner: owner)
+                    let nextDownload = result.completed + (result.failed ?? 0) + 1
+                    let currentTotal = eligibleCount - (await run?.cancelledCount ?? 0)
+                    let output = try await transfer(row.item, preview: preview, owner: owner, parent: parent,
+                        journal: journal, force: forceVerified && decision == .existing,
+                        preferences: overrides[row.id] ?? preferences, confirmedParent: boundParent,
+                        stop: stop, timeoutNanoseconds: 300_000_000_000, continueOnSettledFailure: true,
+                        started: { _ in
+                            itemUpdated(.init(id: row.id, status: .downloading))
+                            itemStarted(nextDownload, currentTotal, stop)
+                        }, progress: progress)
+                    result.completed += 1
+                    if !output.warnings.isEmpty { result.warnings += 1 }
+                    await itemUpdated(.init(id: row.id, status: output.warnings.isEmpty ? .completed : .completedWithWarnings))
+                }
             } catch let held as Held {
                 eligibleCount -= 1
                 if held.reason == .existing { result.existing += 1 }
@@ -177,6 +183,7 @@ enum ReviewedTransfer {
                 result.failed = (result.failed ?? 0) + 1
                 await itemUpdated(.init(id: row.id, status: .failed))
             } catch {
+                if let count = await run?.cancelledCount, count > 0 { result.cancelled = count }
                 let cancelled = Task.isCancelled || error is CancellationError || (error as? BackendError) == .cancelled
                 let needsAuthentication = (error as? BackendError) == .authenticationRequired
                 let timedOut = !cancelled && (error as? BackendError) == .timeout
@@ -188,6 +195,7 @@ enum ReviewedTransfer {
                     cancelled: cancelled, needsAuthentication: needsAuthentication, timedOut: timedOut,
                     destinationChanged: !cancelled && destinationUnavailable(error))
             }
+            if let count = await run?.cancelledCount, count > 0 { result.cancelled = count }
             do { try await journal.updateBatchReceipt(receipt, result: result) }
             catch {
                 try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted, interruption: .recording)

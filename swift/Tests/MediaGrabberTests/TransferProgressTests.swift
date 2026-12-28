@@ -4,6 +4,24 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferProgressTests: XCTestCase {
+    func testCancelledWaitingItemsAreAccountedForInReceipts() throws {
+        let result = ReviewedTransfer.BatchResult(completed: 1, cancelled: 2)
+        XCTAssertEqual(ReviewedTransfer.BatchProgress(selected: 4, result: result).remaining, 1)
+        XCTAssertTrue(result.summary.contains("2 cancelled"))
+        let receipt = BatchReceipt(id: UUID(), started: .distantPast, selectedCount: 3, state: .finished, result: result)
+        XCTAssertTrue(receipt.valid)
+        let decoded = try JSONDecoder().decode(BatchReceipt.self, from: JSONEncoder().encode(receipt))
+        XCTAssertEqual(decoded.result.cancelled, 2)
+        var invalid = decoded
+        invalid.result.cancelled = 3
+        XCTAssertFalse(invalid.valid)
+
+        let old = #"{"completed":1,"warnings":0,"existing":0,"held":0,"repeated":0}"#
+        let previous = try JSONDecoder().decode(ReviewedTransfer.BatchResult.self, from: Data(old.utf8))
+        XCTAssertNil(previous.cancelled)
+        XCTAssertEqual(previous.accountedFor, 1)
+    }
+
     func testDeferredChecksRemainAHeldSubsetInProgressAndReceipts() throws {
         let result = ReviewedTransfer.BatchResult(completed: 2, held: 3, deferredChecks: 2)
         XCTAssertEqual(result.accountedFor, 5)

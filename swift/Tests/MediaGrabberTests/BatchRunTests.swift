@@ -4,6 +4,24 @@ import XCTest
 
 final class BatchRunTests: XCTestCase {
     @MainActor
+    func testCancelCheckedSelectionLeavesAlreadyStartingAndHeldRowsAlone() async {
+        let started = UUID(), queued = UUID(), held = UUID()
+        let run = BatchRun(items: [
+            .init(id: started, title: "Already starting", initial: .waiting),
+            .init(id: queued, title: "Waiting", initial: .waiting),
+            .init(id: held, title: "Offline", initial: .held),
+        ])
+        let confirmed = run.waiting(in: [started, queued, held])
+        XCTAssertEqual(confirmed, [started, queued])
+        XCTAssertEqual(run.beginChecking(started), .start)
+        XCTAssertEqual(run.cancelWaiting(confirmed), 1)
+        XCTAssertEqual(run.beginChecking(queued), .cancelled)
+        XCTAssertEqual(run.page(0).map(\.status), [.checking, .cancelled, .held])
+        run.finish()
+        XCTAssertTrue(run.waiting(in: confirmed).isEmpty)
+    }
+
+    @MainActor
     func testForceShowsVerifiedCopiesAsWaitingAndNeverPromotesHeldRows() async {
         let decisions: [ArchiveBatchReview.Decision] = [.ready, .existing, .held, .deferred, .repeated]
         XCTAssertEqual(decisions.map { BatchRun.Status(decision: $0, forceVerified: false) },

@@ -253,6 +253,10 @@ final class PreviewTests: XCTestCase {
         try await checkReviewedBatch(pauseBatch: true)
     }
 
+    func testCancellingSelectedWaitingItemNeverStartsItOrCreatesAnAttempt() async throws {
+        try await checkReviewedBatch(cancelWaiting: true)
+    }
+
     func testStoppingPausedReviewedBatchPreservesFirstItemAndNeverStartsSecond() async throws {
         try await checkReviewedBatch(pauseBatch: true, stopPaused: true)
     }
@@ -312,7 +316,7 @@ final class PreviewTests: XCTestCase {
     private func checkReviewedBatch(failFirst: Bool = false, holdSecond: Bool = false,
                                     authFailure: Bool = false, replaceParent: Bool = false,
                                     forceVerified: Bool = false, changeVerifiedCopy: Bool = false,
-                                    pauseBatch: Bool = false, stopPaused: Bool = false) async throws {
+                                    pauseBatch: Bool = false, stopPaused: Bool = false, cancelWaiting: Bool = false) async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -348,7 +352,7 @@ final class PreviewTests: XCTestCase {
         )).using(try XCTUnwrap(NativeConnection(mode: .socks, host: "127.0.0.1", port: "1080").configuration),
                  authentication: .init(allowBrowserSession: true, browser: .firefox))
         let firstStart = changeVerifiedCopy ? nil : expectation(description: "First eligible transfer starts")
-        let secondStart = holdSecond || authFailure || replaceParent || stopPaused ? nil : expectation(description: "Second eligible transfer starts")
+        let secondStart = holdSecond || authFailure || replaceParent || stopPaused || cancelWaiting ? nil : expectation(description: "Second eligible transfer starts")
         let paused = pauseBatch ? expectation(description: "Batch reaches the pause boundary") : nil
         let pause = pauseBatch ? await MainActor.run { BatchPause() } : nil
         let updates = await MainActor.run { BatchUpdates() }
@@ -361,13 +365,18 @@ final class PreviewTests: XCTestCase {
                     if forceVerified && $0 == "v1:youtube:AbCdEF123_-" { return .existing }
                     return holdSecond && $0 == "v1:youtube:BBCDEFGHIJK" ? .needsVerification : .new
                 }
+                let run: BatchRun? = cancelWaiting ? await MainActor.run {
+                    BatchRun(items: zip(rows, review.decisions).map { row, decision in
+                        .init(id: row.id, title: row.item.title, initial: .init(decision: decision, forceVerified: false))
+                    })
+                } : nil
                 return try await ReviewedTransfer.batch(selection: preview.state, preview: preview, owner: owner,
                     parent: destination, journal: journal,
                     confirmed: .init(request: preview.requestID, sources: rows.map(\.id), review: review),
                     preferences: .init(quality: .compact, output: .mkv, subtitles: .sidecar,
                                        subtitleSource: .automatic, subtitleLanguage: "zh-Hant"),
                     overrides: [override: .init(output: .mp3)], forceVerified: forceVerified,
-                    pause: pause, batchPaused: {
+                    pause: pause, run: run, batchPaused: {
                         paused?.fulfill()
                         if stopPaused {
                             withUnsafeCurrentTask { $0?.cancel() }
@@ -389,6 +398,9 @@ final class PreviewTests: XCTestCase {
                         XCTAssertEqual(total, holdSecond ? 1 : 2)
                         if index == 1, let firstStart {
                             pause?.pause()
+                            if let run {
+                                XCTAssertEqual(run.cancelWaiting([rows[0].id, rows[1].id, rows[2].id]), 1)
+                            }
                             firstStart.fulfill()
                         }
                         else if index == 2, let secondStart { secondStart.fulfill() }
@@ -409,8 +421,9 @@ final class PreviewTests: XCTestCase {
                     })
             }
             XCTAssertFalse(authFailure || replaceParent || stopPaused)
-            XCTAssertEqual(result, .init(completed: changeVerifiedCopy ? 0 : ((holdSecond || failFirst) ? 1 : 2),
-                                         held: changeVerifiedCopy ? 2 : (holdSecond ? 1 : 0), repeated: 1, failed: failFirst ? 1 : nil))
+            XCTAssertEqual(result, .init(completed: changeVerifiedCopy ? 0 : ((holdSecond || failFirst || cancelWaiting) ? 1 : 2),
+                                         held: changeVerifiedCopy ? 2 : (holdSecond ? 1 : 0), repeated: 1,
+                                         failed: failFirst ? 1 : nil, cancelled: cancelWaiting ? 1 : nil))
             let receipt = try await journal.latestBatchReceipt()
             XCTAssertEqual(receipt?.state, .finished)
             XCTAssertEqual(receipt?.result, result)
@@ -447,16 +460,16 @@ final class PreviewTests: XCTestCase {
         if changeVerifiedCopy { expectedStatuses = [.checking, .held] }
         else if authFailure { expectedStatuses = [.checking, .downloading] }
         else if replaceParent { expectedStatuses = [.checking, .downloading, .completed, .checking] }
-        else if holdSecond || stopPaused { expectedStatuses = [.checking, .downloading, .completed] }
+        else if holdSecond || stopPaused || cancelWaiting { expectedStatuses = [.checking, .downloading, .completed] }
         else { expectedStatuses = [.checking, .downloading, failFirst ? .failed : .completed,
                                     .checking, .downloading, .completed] }
         XCTAssertEqual(events.map(\.status), expectedStatuses)
-        XCTAssertEqual(Set(events.map(\.id)).count, holdSecond || authFailure || stopPaused ? 1 : 2)
-        let attempts = changeVerifiedCopy ? 0 : (holdSecond || authFailure || replaceParent || stopPaused ? 1 : 2)
+        XCTAssertEqual(Set(events.map(\.id)).count, holdSecond || authFailure || stopPaused || cancelWaiting ? 1 : 2)
+        let attempts = changeVerifiedCopy ? 0 : (holdSecond || authFailure || replaceParent || stopPaused || cancelWaiting ? 1 : 2)
         XCTAssertEqual(records.count, attempts + (forceVerified ? 1 : 0))
         if let original { XCTAssertEqual(try Data(contentsOf: original), Data([7, 8, changeVerifiedCopy ? 0 : 9])) }
         XCTAssertEqual(records.filter { $0.state == .completed && $0.archiveAttempt != nil }.count,
-                       (authFailure || changeVerifiedCopy) ? 0 : ((failFirst || holdSecond || replaceParent || stopPaused) ? 1 : 2))
+                       (authFailure || changeVerifiedCopy) ? 0 : ((failFirst || holdSecond || replaceParent || stopPaused || cancelWaiting) ? 1 : 2))
         XCTAssertEqual(records.filter { $0.state == .interrupted }.count, failFirst || authFailure ? 1 : 0)
         XCTAssertEqual(records.compactMap(\.failureKind), authFailure ? [.authentication] : (failFirst ? [.download] : []))
         XCTAssertTrue(records.filter(\.hasConfirmedFailure).allSatisfy { $0.files.isEmpty && $0.archiveAttempt == nil })

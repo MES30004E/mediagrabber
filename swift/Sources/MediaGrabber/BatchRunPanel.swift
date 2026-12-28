@@ -5,6 +5,9 @@ struct BatchRunPanel: View {
     @ObservedObject var run: BatchRun
     @State private var page = 0
     @State private var clearing = false
+    @State private var cancelling = false
+    @State private var selection = Set<UUID>()
+    @State private var cancelledMessage: String?
     @State private var expanded = true
     #if DEBUG
     @State private var mountedCompleted: Set<UUID> = []
@@ -15,10 +18,13 @@ struct BatchRunPanel: View {
     }
 
     @State private var request: ClearRequest?
+    @State private var cancelRequest: ClearRequest?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             let displayedPage = min(page, max(0, run.pageCount - 1))
+            let rows = run.page(displayedPage)
+            let selectedWaiting = run.waiting(in: selection.intersection(rows.map(\.id)))
             DisclosureGroup("Batch Items", isExpanded: $expanded) {
                 if run.pageCount == 0 {
                     Text("No items to show. Download records are still in History.")
@@ -33,12 +39,12 @@ struct BatchRunPanel: View {
                 } else {
                     if run.pageCount > 1 {
                         HStack {
-                            Button("Previous Page") { page = displayedPage - 1 }.disabled(displayedPage == 0)
+                            Button("Previous Page") { selection.removeAll(); page = displayedPage - 1 }.disabled(displayedPage == 0)
                             Text("Page \(displayedPage + 1) of \(run.pageCount)").foregroundColor(.secondary)
-                            Button("Next Page") { page = displayedPage + 1 }.disabled(displayedPage + 1 >= run.pageCount)
+                            Button("Next Page") { selection.removeAll(); page = displayedPage + 1 }.disabled(displayedPage + 1 >= run.pageCount)
                         }
                     }
-                    Table(run.page(displayedPage)) {
+                    Table(rows, selection: $selection) {
                         TableColumn("Item", value: \.title)
                         TableColumn("Status") { row in
                             Text(row.status.rawValue)
@@ -67,6 +73,22 @@ struct BatchRunPanel: View {
             } message: { target in
                 Text("Remove \(target.ids.count) completed items from this list? Files and download History will be kept.")
             }
+            Button("Cancel Selected Waiting Items…") {
+                guard !selectedWaiting.isEmpty else { return }
+                cancelRequest = ClearRequest(ids: selectedWaiting)
+                cancelling = true
+            }
+            .disabled(selectedWaiting.isEmpty)
+            .alert("Cancel waiting items?", isPresented: $cancelling, presenting: cancelRequest) { target in
+                Button("Cancel Waiting Items", role: .destructive) {
+                    let count = run.cancelWaiting(target.ids)
+                    cancelledMessage = count > 0 ? "Cancelled \(count) waiting items." : "No selected items were still waiting."
+                    cancelRequest = nil
+                }
+                Button("Keep Items", role: .cancel) { cancelRequest = nil }
+            } message: { target in
+                Text("Cancel up to \(target.ids.count) selected items on this page? Items that have started checking or downloading will keep running.")
+            }
             #if DEBUG
             .onChange(of: mountedCompleted) { ids in
                 // Test the mounted controls' handlers without requiring
@@ -78,6 +100,7 @@ struct BatchRunPanel: View {
                 confirmClear(target)
             }
             #endif
+            if let cancelledMessage { Text(cancelledMessage).font(.callout).foregroundColor(.secondary) }
         }
     }
 
@@ -89,6 +112,7 @@ struct BatchRunPanel: View {
 
     private func confirmClear(_ target: ClearRequest) {
         run.clearCompleted(target.ids)
+        selection.subtract(target.ids)
         page = min(page, max(0, run.pageCount - 1))
         request = nil
     }

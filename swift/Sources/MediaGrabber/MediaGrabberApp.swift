@@ -494,7 +494,8 @@ private struct PreviewWorkspace: View {
                     Text(inputIssue.message).foregroundColor(.secondary)
                 }
                 if transferring {
-                    if runningBatch && !stopPending, let batchPause, (batchProgress?.remaining ?? 0) > 0 {
+                    if runningBatch && !stopPending, let batchPause,
+                       pauseRequested || (batchProgress?.remaining ?? 0) > 0 {
                         if batchPaused {
                             Label("Batch paused. Waiting items will not start.", systemImage: "pause.circle")
                                 .foregroundColor(.secondary)
@@ -1141,16 +1142,17 @@ private struct PreviewWorkspace: View {
                                 batchPause = pause
                                 let selected = intent.selection
                                 let rows = value.state.tableRows.filter { selected.contains($0.id) }
-                                batchRun = BatchRun(items: zip(rows, batch.review.decisions).map { row, decision in
+                                let currentRun = BatchRun(items: zip(rows, batch.review.decisions).map { row, decision in
                                     .init(id: row.id, title: row.item.title,
                                           initial: .init(decision: decision, forceVerified: intent.force))
                                 })
+                                batchRun = currentRun
                                 review?.finish()
                                 review = nil
                                 let result = try await ReviewedTransfer.batch(selection: preview, preview: value,
                                     owner: owner, parent: intent.parent, journal: journal, confirmed: batch, preferences: intent.preferences,
                                     overrides: intent.overrides, forceVerified: intent.force, confirmedParent: intent.confirmedParent,
-                                    pause: pause, batchPaused: {
+                                    pause: pause, run: currentRun, batchPaused: {
                                         guard !stopPending else { return }
                                         batchPaused = true
                                         status = "Batch paused."
