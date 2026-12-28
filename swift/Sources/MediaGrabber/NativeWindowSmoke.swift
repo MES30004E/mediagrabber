@@ -261,13 +261,8 @@ enum NativeWindowSmoke {
             }
             expectsTracks = screens.contains(.convert)
             currentLibraryPreview = libraryPlayback
-            for (appearanceName, label) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-                guard let appearance = NSAppearance(named: appearanceName) else { throw Failure.appearance }
-                // SwiftUI may propagate an explicit hosting-view appearance
-                // from the application. Change the debug process's appearance
-                // as well as the window, without changing macOS preferences.
-                NSApplication.shared.appearance = appearance
-                window.appearance = appearance
+            for style in [NativeAppearance.light, .dark] {
+                let appearanceName = try setCaptureAppearance(style, window: window)
                 for screen in screens {
                     libraryPlayerReady = false
                     if screen == .history { historyAttemptMounted = false }
@@ -293,7 +288,7 @@ enum NativeWindowSmoke {
                         }
                         guard historyAttemptMounted else { throw Failure.downloadHistory }
                     }
-                    try await captureSizes(of: window, appearance: appearanceName, label: "\(screen.rawValue)-\(label)", to: destination)
+                    try await captureSizes(of: window, appearance: appearanceName, label: "\(screen.rawValue)-\(style.rawValue)", to: destination)
                 }
             }
             guard let downloadPage else { throw Failure.downloadPage }
@@ -438,11 +433,9 @@ enum NativeWindowSmoke {
         }
         guard let receipt = finishedReceipt,
               receipt.selectedCount == 2, receipt.result.completed == 2 else { throw Failure.batchClear }
-        for (appearanceName, label) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-            guard let appearance = NSAppearance(named: appearanceName) else { throw Failure.appearance }
-            NSApplication.shared.appearance = appearance
-            window.appearance = appearance
-            try await captureSizes(of: window, appearance: appearanceName, label: "batch-\(label)", to: destination)
+        for style in [NativeAppearance.light, .dark] {
+            let appearanceName = try setCaptureAppearance(style, window: window)
+            try await captureSizes(of: window, appearance: appearanceName, label: "batch-\(style.rawValue)", to: destination)
         }
         batchCapturesFinished = true
         for _ in 0..<60 {
@@ -522,6 +515,14 @@ enum NativeWindowSmoke {
               verified == .verified else { throw Failure.history }
         print("NATIVE_HISTORY synthetic completed and interrupted records recovered")
         return (pendingID, output)
+    }
+
+    private static func setCaptureAppearance(_ style: NativeAppearance, window: NSWindow) throws -> NSAppearance.Name {
+        guard let name = style.appearanceName else { throw Failure.appearance }
+        style.apply()
+        guard let applied = NSApplication.shared.appearance, applied.name == name else { throw Failure.appearance }
+        window.appearance = applied
+        return name
     }
 
     private static func captureSizes(of window: NSWindow, appearance: NSAppearance.Name, label: String, to destination: URL) async throws {

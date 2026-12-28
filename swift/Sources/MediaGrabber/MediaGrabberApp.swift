@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct MediaGrabberApp: App {
     @StateObject private var library = MediaGrabberApp.makeLibrary()
     @State private var journal = MediaGrabberApp.transferJournal()
+    @AppStorage("NativeAppearance-v1") private var savedAppearance = NativeAppearance.system.rawValue
 
     private static func makeLibrary() -> LibraryStore {
         #if DEBUG
@@ -78,7 +79,29 @@ struct MediaGrabberApp: App {
             let allowsTransfers = BundledWorker.permitsReviewedDownloads(service?.configuration,
                 packaging: packaging, enabled: downloadsEnabled) || Self.experimentalState() != nil
             MainWorkspace(service: service, library: library, journal: journal, allowsTransfers: allowsTransfers)
+                .onAppear { applyAppearance(NativeAppearance(savedValue: savedAppearance)) }
+                .onChange(of: savedAppearance) { value in applyAppearance(NativeAppearance(savedValue: value)) }
         }
+        Settings {
+            NativeSettings(appearance: Binding(
+                get: { NativeAppearance(savedValue: savedAppearance) },
+                set: { value in
+                    savedAppearance = value.rawValue
+                    applyAppearance(value)
+                }
+            ))
+            .onAppear { applyAppearance(NativeAppearance(savedValue: savedAppearance)) }
+        }
+    }
+
+    @MainActor
+    private func applyAppearance(_ appearance: NativeAppearance) {
+        #if DEBUG
+        // The isolated packaged smoke owns its appearance overrides and does
+        // not exercise or write preferences from a normal app launch.
+        guard NativeWindowSmoke.fixtureDirectory() == nil else { return }
+        #endif
+        appearance.apply()
     }
 
     private static var workspaceSmokeEnabled: Bool {

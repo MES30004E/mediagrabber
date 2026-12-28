@@ -1329,3 +1329,14 @@ the review screen. Media-enabled private review retains 30 images; the
 analysis-only set stays at 18. No current-tip bundle or screenshots were
 produced locally. Hosted execution and inspection of the actual frames are
 still required.
+
+Native **MediaGrabber → Settings** (⌘,) now exposes System, Light and Dark.
+The [SwiftUI Settings scene](https://developer.apple.com/documentation/swiftui/settings)
+provides the standard menu and shortcut. The app stores only the appearance
+choice in its own preferences; it does not change macOS defaults or the
+Python fallback’s settings. Missing or unrecognized choices follow macOS.
+The [AppKit application appearance](https://developer.apple.com/documentation/appkit/nsapplication/appearance)
+keeps SwiftUI and native controls under the same app-wide preference. The
+packaged window smoke uses the same appearance setter without writing a
+preference. Native Settings launch, live switching, persistence across
+relaunch and human review remain to be qualified on macOS.

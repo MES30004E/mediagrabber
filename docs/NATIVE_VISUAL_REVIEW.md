@@ -41,6 +41,11 @@ Open the full-size PNGs before recording findings:
   fullscreen. Record each result with the exact revision, workspace, size/theme,
   and whether it was a screenshot inspection or a manual interaction. These
   interactions are not exercised by PNG capture alone.
+- In a disposable preview profile, open Settings with ⌘,. Switch between
+  System, Light and Dark and check both Settings and the main window. Relaunch
+  to verify the saved choice, then select System and check that it follows
+  macOS again. The automated capture changes only the running preview’s
+  appearance and does not exercise the Settings picker or persistence.
 - Review Batch Items and the Clear Completed confirmation on a disposable
   batch. The `batch-*` captures show the real two-item loopback batch before
   clearing. Check whether the table, outcomes and Clear Completed action are
