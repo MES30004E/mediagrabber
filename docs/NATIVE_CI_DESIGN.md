@@ -62,6 +62,10 @@ and own-window captures in three workspaces. A green Swift job does not prove
 the separate media-enabled run. That run additionally requires a frozen worker
 to download a generated loopback video, verify it through History and import it
 into Library, and exercise local conversion, playback and track selection.
+The media-enabled check also runs a two-item loopback batch. It observes both
+completed rows in the mounted table, calls the mounted Clear Completed handlers,
+then reopens History and verifies both files against their completion evidence.
+It does not use Accessibility or click a system confirmation dialog.
 Neither job uploads screenshots or qualifies live accounts, normal Finder
 installation, human visual/accessibility review, signing with Developer ID,
 or notarisation. Local Apple tools and the installation destination remain

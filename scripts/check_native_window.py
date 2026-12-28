@@ -66,17 +66,19 @@ WORKSPACE_HISTORY_CHECK = "NATIVE_HISTORY completed loopback transfer reached th
 WORKSPACE_PAGE_CHECK = "NATIVE_DOWNLOAD table page=200 total=240"
 WORKSPACE_LIBRARY_RELINK_CHECK = "NATIVE_LIBRARY unavailable entry relinked without moving media"
 WORKSPACE_HISTORY_REFRESH_CHECK = "NATIVE_HISTORY refresh followed selection and restored a valid page"
+WORKSPACE_BATCH_CLEAR_CHECK = "NATIVE_BATCH cleared 2 completed rows and kept both outputs and History"
 CONVERT_AVAILABILITY = {
     False: "NATIVE_CONVERT workspace unavailable",
     True: "NATIVE_CONVERT workspace available",
 }
 
 DOWNLOAD_FIXTURE_PATH = "/synthetic-download.mp4"
+BATCH_FIXTURE_PATH = "/synthetic-batch-second.mp4"
 
 
 @contextmanager
 def serve_download_fixture(source: Path):
-    """Serve one generated asset, without exposing files or forwarding requests."""
+    """Serve one generated asset at two fixed paths, without exposing files."""
     payload = source.read_bytes()
     if not 0 < len(payload) < 2_000_000:
         raise ValueError("Expected a bounded synthetic download fixture")
@@ -86,7 +88,8 @@ def serve_download_fixture(source: Path):
             pass
 
         def send_fixture(self, *, body):
-            if self.path != DOWNLOAD_FIXTURE_PATH or self.headers.get("Authorization") or self.headers.get("Cookie"):
+            if (self.path not in (DOWNLOAD_FIXTURE_PATH, BATCH_FIXTURE_PATH)
+                    or self.headers.get("Authorization") or self.headers.get("Cookie")):
                 self.send_error(404)
                 return
             self.send_response(200)
@@ -149,6 +152,11 @@ def verify_runtime(stdout: str, *, media_tools: bool, expected_revision: str | N
         raise ValueError("Analysis-only smoke reported a signed-package History refresh")
     if require_download_workspace and lines.count(WORKSPACE_HISTORY_REFRESH_CHECK) != 1:
         raise ValueError("Expected exactly one mounted History refresh result")
+    batch_markers = [line for line in lines if line.startswith("NATIVE_BATCH ")]
+    if not media_tools and batch_markers:
+        raise ValueError("Analysis-only smoke reported a signed-package batch")
+    if require_download_workspace and batch_markers != [WORKSPACE_BATCH_CLEAR_CHECK]:
+        raise ValueError("Expected exactly one mounted batch clear result")
     reported = [line for line in lines if line.startswith("NATIVE_CONVERT ")]
     if reported != [CONVERT_AVAILABILITY[media_tools]]:
         raise ValueError("The launched native app did not report the expected Convert workspace availability")
@@ -202,12 +210,12 @@ def main(executable: str, *, media_tools: bool = False, require_download_workspa
         if port is not None:
             env["MEDIAGRABBER_SMOKE_DOWNLOAD_PORT"] = port
         workdir = {} if cwd is None else {"cwd": cwd}
-        result = subprocess.run([executable, "--native-window-smoke"], env=env, timeout=110 if media_tools else 60,
+        result = subprocess.run([executable, "--native-window-smoke"], env=env, timeout=145 if media_tools else 60,
                                 stdout=subprocess.PIPE, text=True, **workdir)
     # Retain only the app's known diagnostic strata, never arbitrary stdout.
     safe_results = REQUIRED_NATIVE_CHECKS | REQUIRED_CONVERSION_CHECKS | {
         REQUIRED_DOWNLOAD_CHECK, WORKSPACE_DOWNLOAD_CHECK, WORKSPACE_HISTORY_CHECK, WORKSPACE_PAGE_CHECK,
-        WORKSPACE_LIBRARY_RELINK_CHECK, WORKSPACE_HISTORY_REFRESH_CHECK,
+        WORKSPACE_LIBRARY_RELINK_CHECK, WORKSPACE_HISTORY_REFRESH_CHECK, WORKSPACE_BATCH_CLEAR_CHECK,
         *CONVERT_AVAILABILITY.values(),
     }
     for line in result.stdout.splitlines():

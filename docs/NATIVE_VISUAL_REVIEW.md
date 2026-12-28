@@ -20,8 +20,9 @@ The preview uses its own AppKit window capture. It does not take a desktop
 screenshot, require Accessibility permission, sign into a site, or use the
 normal application catalog, queue or browser profile. The launcher supplies a
 disposable home, state and temporary directory and does not pass inherited
-credentials or development-worker overrides. The media-enabled preview uses the
-existing generated loopback transfer; it does not fetch outside media.
+credentials or development-worker overrides. The media-enabled preview uses
+generated loopback transfers, including a two-item batch; it does not fetch
+outside media.
 
 If a run passes, the private directory contains 18 analysis-only or 24
 media-enabled PNGs and `review.json` with the running revision, packaging type
@@ -40,6 +41,10 @@ Open the full-size PNGs before recording findings:
   fullscreen. Record each result with the exact revision, workspace, size/theme,
   and whether it was a screenshot inspection or a manual interaction. These
   interactions are not exercised by PNG capture alone.
+- Review Batch Items and the Clear Completed confirmation on a disposable
+  batch. The automated run exercises the mounted handlers and checks file
+  preservation, but the saved Download captures are of the review table, not
+  the batch or the confirmation dialog.
 
 Hosted validation still runs the existing ephemeral mode with no image upload.
 There is no locally available native bundle for the current development tip, so

@@ -35,7 +35,13 @@ def test_loopback_fixture_serves_one_generated_asset_without_auth(tmp_path):
             assert response.read() == b""
         with opener.open(target, timeout=3) as response:
             assert response.read() == b"synthetic media"
-        for request in (Request(root + "/unrelated"), Request(target, headers={"Cookie": "synthetic=1"})):
+        second = root + check_native_window.BATCH_FIXTURE_PATH
+        with opener.open(second, timeout=3) as response:
+            assert response.read() == b"synthetic media"
+        for request in (
+            Request(root + "/unrelated"), Request(target, headers={"Cookie": "synthetic=1"}),
+            Request(second, headers={"Authorization": "Bearer synthetic"}),
+        ):
             with pytest.raises(HTTPError) as rejected:
                 opener.open(request, timeout=3)
             assert rejected.value.code == 404
@@ -251,7 +257,7 @@ def test_native_download_workspace_gate_cannot_be_satisfied_by_direct_service_sm
         )
     check_native_window.verify_runtime(
         f"{service_only}\n{marker}\n{history}\n{page}\n{check_native_window.WORKSPACE_LIBRARY_RELINK_CHECK}"
-        "\nNATIVE_HISTORY refresh followed selection and restored a valid page",
+        f"\nNATIVE_HISTORY refresh followed selection and restored a valid page\n{check_native_window.WORKSPACE_BATCH_CLEAR_CHECK}",
         media_tools=True, require_download_workspace=True,
     )
     with pytest.raises(ValueError, match="Download workspace completion"):
@@ -284,6 +290,7 @@ def test_packaged_capture_requires_one_mounted_paginated_table_result(evidence):
         check_native_window.REQUIRED_DOWNLOAD_CHECK, check_native_window.WORKSPACE_DOWNLOAD_CHECK,
         check_native_window.WORKSPACE_HISTORY_CHECK, check_native_window.WORKSPACE_LIBRARY_RELINK_CHECK,
         "NATIVE_HISTORY refresh followed selection and restored a valid page", "NATIVE_CONVERT workspace available",
+        check_native_window.WORKSPACE_BATCH_CLEAR_CHECK,
     ])
     check_native_window.verify_runtime(f"{log}\n{expected}", media_tools=True, require_download_workspace=True)
     with pytest.raises(ValueError, match="mounted Download results page"):
@@ -298,6 +305,7 @@ def test_signed_workspace_gate_requires_exactly_one_mounted_library_relink(count
         check_native_window.REQUIRED_DOWNLOAD_CHECK, check_native_window.WORKSPACE_DOWNLOAD_CHECK,
         check_native_window.WORKSPACE_HISTORY_CHECK, "NATIVE_DOWNLOAD table page=200 total=240",
         "NATIVE_HISTORY refresh followed selection and restored a valid page", "NATIVE_CONVERT workspace available",
+        check_native_window.WORKSPACE_BATCH_CLEAR_CHECK,
     ])
     check_native_window.verify_runtime(f"{log}\n{marker}", media_tools=True, require_download_workspace=True)
     with pytest.raises(ValueError, match="mounted Library relink"):
@@ -313,11 +321,31 @@ def test_signed_workspace_gate_requires_mounted_history_refresh_evidence(count):
         check_native_window.REQUIRED_DOWNLOAD_CHECK, check_native_window.WORKSPACE_DOWNLOAD_CHECK,
         check_native_window.WORKSPACE_HISTORY_CHECK, check_native_window.WORKSPACE_LIBRARY_RELINK_CHECK,
         "NATIVE_DOWNLOAD table page=200 total=240", "NATIVE_CONVERT workspace available",
+        check_native_window.WORKSPACE_BATCH_CLEAR_CHECK,
     ])
     check_native_window.verify_runtime(f"{log}\n{marker}", media_tools=True, require_download_workspace=True)
     with pytest.raises(ValueError, match="mounted History refresh"):
         check_native_window.verify_runtime("\n".join([log, *([marker] * count)]),
                                            media_tools=True, require_download_workspace=True)
+    analysis = "\n".join([*check_native_window.REQUIRED_NATIVE_CHECKS, "NATIVE_CONVERT workspace unavailable", marker])
+    with pytest.raises(ValueError, match="Analysis-only smoke"):
+        check_native_window.verify_runtime(analysis, media_tools=False)
+
+
+def test_signed_workspace_requires_exactly_one_batch_clear_preservation_result():
+    marker = "NATIVE_BATCH cleared 2 completed rows and kept both outputs and History"
+    log = "\n".join([
+        *check_native_window.REQUIRED_NATIVE_CHECKS, *check_native_window.REQUIRED_CONVERSION_CHECKS,
+        check_native_window.REQUIRED_DOWNLOAD_CHECK, check_native_window.WORKSPACE_DOWNLOAD_CHECK,
+        check_native_window.WORKSPACE_HISTORY_CHECK, check_native_window.WORKSPACE_LIBRARY_RELINK_CHECK,
+        check_native_window.WORKSPACE_HISTORY_REFRESH_CHECK, check_native_window.WORKSPACE_PAGE_CHECK,
+        "NATIVE_CONVERT workspace available",
+    ])
+    check_native_window.verify_runtime(f"{log}\n{marker}", media_tools=True, require_download_workspace=True)
+    wrong_count = marker.replace("2", "1")
+    for evidence in ("", f"{marker}\n{marker}", wrong_count, f"{marker}\n{wrong_count}"):
+        with pytest.raises(ValueError, match="mounted batch clear"):
+            check_native_window.verify_runtime(f"{log}\n{evidence}", media_tools=True, require_download_workspace=True)
     analysis = "\n".join([*check_native_window.REQUIRED_NATIVE_CHECKS, "NATIVE_CONVERT workspace unavailable", marker])
     with pytest.raises(ValueError, match="Analysis-only smoke"):
         check_native_window.verify_runtime(analysis, media_tools=False)

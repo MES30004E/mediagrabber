@@ -20,10 +20,13 @@ enum NativeWindowSmoke {
     struct WorkspaceDownload {
         let input: String
         let parent: URL
+        var count = 1
     }
     private static var workspaceDownload: WorkspaceDownload?
     private static var workspaceDownloadResult: DownloadCompleted?
     private static var workspaceDownloadFinished = false
+    private(set) static var checkingBatchClear = false
+    private(set) static var batchClearFinished = false
     private static var expectedHistoryAttempt: UUID?
     private static var historyAttemptMounted = false
     private static var historyRefreshReady = false
@@ -78,6 +81,10 @@ enum NativeWindowSmoke {
         guard workspaceDownloadEnabled, !workspaceDownloadFinished else { return }
         workspaceDownloadResult = result
         workspaceDownloadFinished = true
+    }
+
+    static func recordBatchClear() {
+        if checkingBatchClear { batchClearFinished = true }
     }
 
     static func recordHistoryRow(_ record: TransferJournal.Record) {
@@ -218,6 +225,7 @@ enum NativeWindowSmoke {
             if let source = conversionFixture() {
                 guard let worker = conversionWorker else { throw Failure.worker }
                 try await verifyLoopbackDownload(state: state, journal: journal, library: library)
+                try await verifyLoopbackBatch(state: state, journal: journal)
                 try await verifyLibraryRelink(fixture, library: library, journal: journal, show: show)
                 try await verifyHistoryRefresh(state: state, show: show)
                 do {
@@ -401,6 +409,35 @@ enum NativeWindowSmoke {
         print("NATIVE_DOWNLOAD workspace confirmed transfer retained in History")
     }
 
+    private static func verifyLoopbackBatch(state: URL, journal: TransferJournal) async throws {
+        guard workspaceDownloadEnabled, let port = loopbackPort else { throw Failure.batchClear }
+        let prior = try await journal.recover()
+        let priorIDs = Set(prior.map(\.id))
+        let root = "http://127.0.0.1:\(port)"
+        checkingBatchClear = true
+        defer { checkingBatchClear = false }
+        workspaceDownload = WorkspaceDownload(
+            input: "\(root)/synthetic-download.mp4\n\(root)/synthetic-batch-second.mp4", parent: state, count: 2)
+        for _ in 0..<450 {
+            if batchClearFinished { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard batchClearFinished,
+              let receipt = try await journal.latestBatchReceipt(), receipt.state == .finished,
+              receipt.selectedCount == 2, receipt.result.completed == 2 else { throw Failure.batchClear }
+        let after = try await journal.recover()
+        guard after.filter({ priorIDs.contains($0.id) }) == prior else { throw Failure.batchClear }
+        let completed = after.filter { !priorIDs.contains($0.id) }
+        guard completed.count == 2, completed.allSatisfy({ $0.state == .completed && $0.files.count == 1 }),
+              Set(completed.map(\.directory)).count == 2 else { throw Failure.batchClear }
+        for record in completed {
+            // Checks the current files against evidence written before Clear
+            // Completed. No pathname lookup is trusted as proof by itself.
+            guard try await journal.checkCompletedFiles(record.id) == .verified else { throw Failure.batchClear }
+        }
+        print("NATIVE_BATCH cleared 2 completed rows and kept both outputs and History")
+    }
+
     private static func verifyTrackSelection(_ asset: AVAsset) async throws {
         let tracks = await PlaybackTracks.load(for: asset)
         guard let audio = tracks.groups.first(where: { $0.title == "Audio" }),
@@ -515,7 +552,7 @@ enum NativeWindowSmoke {
 
     private enum Failure: String, Error {
         case window, geometry, appearance, image, worker, library, libraryRelink, history, historyRefresh, conversion
-        case downloadAnalysis, downloadTransfer, downloadPlayback, downloadHistory, downloadPage
+        case downloadAnalysis, downloadTransfer, downloadPlayback, downloadHistory, downloadPage, batchClear
     }
 }
 #endif

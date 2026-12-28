@@ -909,8 +909,15 @@ private struct PreviewWorkspace: View {
 
     @MainActor
     private func runDownloadWorkspaceSmoke() async {
-        guard NativeWindowSmoke.workspaceDownloadEnabled,
-              let request = await NativeWindowSmoke.nextWorkspaceDownload() else { return }
+        guard NativeWindowSmoke.workspaceDownloadEnabled else { return }
+        for _ in 0..<2 {
+            guard let request = await NativeWindowSmoke.nextWorkspaceDownload(),
+                  await runWorkspaceDownload(request) else { return }
+        }
+    }
+
+    @MainActor
+    private func runWorkspaceDownload(_ request: NativeWindowSmoke.WorkspaceDownload) async -> Bool {
         // The hosted fixture supplies the picker result; the workspace still
         // runs Analysis and its normal selection, confirmation and transfer code.
         input = request.input
@@ -920,17 +927,22 @@ private struct PreviewWorkspace: View {
             if (smokeFolderControlMounted && review != nil) || work == nil || Task.isCancelled { break }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
-        guard !Task.isCancelled, smokeFolderControlMounted, review != nil, preview.tableRows.count == 1,
-              let id = preview.tableRows.first?.id else {
+        let ids = Set(preview.tableRows.map(\.id))
+        guard !Task.isCancelled, smokeFolderControlMounted, review != nil, ids.count == request.count else {
             work?.cancel()
             NativeWindowSmoke.finishWorkspaceDownload(nil)
-            return
+            return false
         }
-        selectDownloadRows([id], onPage: [id])
+        selectDownloadRows(ids, onPage: ids)
+        if request.count > 1 {
+            checkSelectedDownloads()
+            await batchReviewTask?.value
+            guard batchReview?.review.readyCount == request.count else { return false }
+        }
         await receiveDownloadFolder(.success(request.parent))
-        guard confirming, let intent = proposed, intent.source == id, !transferring else {
+        guard confirming, let intent = proposed, intent.selection == ids, !transferring else {
             NativeWindowSmoke.finishWorkspaceDownload(nil)
-            return
+            return false
         }
         confirming = false
         confirmDownload(intent)
@@ -941,10 +953,19 @@ private struct PreviewWorkspace: View {
         guard !Task.isCancelled, work == nil else {
             work?.cancel()
             NativeWindowSmoke.finishWorkspaceDownload(nil)
-            return
+            return false
+        }
+        if request.count > 1 {
+            for _ in 0..<60 {
+                if NativeWindowSmoke.batchClearFinished || Task.isCancelled { break }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            guard !Task.isCancelled, NativeWindowSmoke.batchClearFinished else { return false }
+            batchRun = nil
         }
         showSmokeReview()
-        NativeWindowSmoke.finishWorkspaceDownload(smokeDownloadResult)
+        if request.count == 1 { NativeWindowSmoke.finishWorkspaceDownload(smokeDownloadResult) }
+        return true
     }
     #endif
 

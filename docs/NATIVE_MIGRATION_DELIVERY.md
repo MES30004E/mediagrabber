@@ -1270,5 +1270,9 @@ Completed** confirms one count and removes only the rows completed when that
 confirmation opened. Files, the archive, and History are unaffected. The
 list remains while navigating between workspaces in the same window and is
 replaced on the next analysis. It is not a durable or restartable queue.
-Swift model and worker-event tests are in place; they and the mounted table
-still need hosted macOS verification.
+The signed media-enabled smoke now requires a two-item loopback batch. The
+mounted table must show both completions and then show the cleared list; the
+probe checks both outputs and History afterwards. It uses the same clear
+handlers as the UI but does not simulate a click on the OS dialog. The Python
+gate rejects missing, duplicate, or contradictory evidence. Hosted execution
+and visual review of the Swift controls are still pending.
