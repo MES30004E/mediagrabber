@@ -259,6 +259,7 @@ private struct PreviewWorkspace: View {
     @State private var transferring = false
     @State private var transferProgress: TransferProgressSnapshot?
     @State private var batchProgress: ReviewedTransfer.BatchProgress?
+    @State private var batchRun: BatchRun?
     @State private var stopControl: TransferStop?
     @State private var stopPending = false
     @State private var discardingReview = false
@@ -511,7 +512,8 @@ private struct PreviewWorkspace: View {
                         ProgressView(stopControl == nil ? "Checking download history…" : "Preparing transfer…")
                     }
                 }
-                if preview.stage == .ready && !preview.tableRows.isEmpty {
+                if let batchRun { BatchRunPanel(run: batchRun).id(batchRun.id) }
+                if batchRun == nil && preview.stage == .ready && !preview.tableRows.isEmpty {
                     if let access = preview.reviewAccess {
                         Text(access.message)
                             .font(.callout).foregroundColor(.secondary)
@@ -1029,6 +1031,7 @@ private struct PreviewWorkspace: View {
         let service = base.using(route, authentication: authentication)
         guard inputIssue == nil else { return }
         clearBatchReview()
+        batchRun = nil
         canSplitFailedGroup = false
         // Explicit opt-in for one worker scope; a new Analyse starts public.
         let cookieExport = authentication.importedFile
@@ -1053,6 +1056,7 @@ private struct PreviewWorkspace: View {
                 transferring = false
                 transferProgress = nil
                 batchProgress = nil
+                batchRun?.finish()
                 stopControl = nil
                 stopPending = false
                 discardingReview = false
@@ -1087,6 +1091,12 @@ private struct PreviewWorkspace: View {
                             let scoped = intent.parent.startAccessingSecurityScopedResource()
                             defer { if scoped { intent.parent.stopAccessingSecurityScopedResource() } }
                             if let batch = intent.batch {
+                                let selected = intent.selection
+                                let rows = value.state.tableRows.filter { selected.contains($0.id) }
+                                batchRun = BatchRun(items: zip(rows, batch.review.decisions).map { row, decision in
+                                    .init(id: row.id, title: row.item.title,
+                                          initial: .init(decision: decision, forceVerified: intent.force))
+                                })
                                 review?.finish()
                                 review = nil
                                 let result = try await ReviewedTransfer.batch(selection: preview, preview: value,
@@ -1096,6 +1106,8 @@ private struct PreviewWorkspace: View {
                                         stopControl = stop
                                         transferProgress = nil
                                         status = "Downloading item \(index) of \(count)…"
+                                    }, itemUpdated: { update in
+                                        batchRun?.apply(update)
                                     }, batchProgress: { update in
                                         if batchProgress != nil {
                                             transferProgress = nil

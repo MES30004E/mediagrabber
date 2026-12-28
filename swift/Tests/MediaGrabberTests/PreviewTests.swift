@@ -257,6 +257,11 @@ final class PreviewTests: XCTestCase {
         try await checkReviewedBatch(holdSecond: true, forceVerified: true, changeVerifiedCopy: true)
     }
 
+    @MainActor
+    private final class BatchUpdates {
+        var events: [BatchRun.Update] = []
+    }
+
     func testReviewedBatchStopsForSignInAndRecordsWhy() async throws {
         try await checkReviewedBatch(authFailure: true)
     }
@@ -335,6 +340,7 @@ final class PreviewTests: XCTestCase {
                  authentication: .init(allowBrowserSession: true, browser: .firefox))
         let firstStart = changeVerifiedCopy ? nil : expectation(description: "First eligible transfer starts")
         let secondStart = holdSecond || authFailure || replaceParent ? nil : expectation(description: "Second eligible transfer starts")
+        let updates = await MainActor.run { BatchUpdates() }
         do {
             let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
                 XCTAssertEqual(preview.state.selected.count, 3)
@@ -355,6 +361,8 @@ final class PreviewTests: XCTestCase {
                         if index == 1, let firstStart { firstStart.fulfill() }
                         else if index == 2, let secondStart { secondStart.fulfill() }
                         else { XCTFail("Skipped or held item was counted as a transfer") }
+                    }, itemUpdated: { update in
+                        updates.events.append(update)
                     }, batchProgress: { progress in
                         if changeVerifiedCopy, progress.result.held == 1, let original {
                             do { try Data([7, 8, 0]).write(to: original) }
@@ -398,6 +406,16 @@ final class PreviewTests: XCTestCase {
         let starts = [firstStart, secondStart].compactMap { $0 }
         if !starts.isEmpty { await fulfillment(of: starts, timeout: 1) }
         let records = try await journal.recover()
+        let events = await MainActor.run { updates.events }
+        let expectedStatuses: [BatchRun.Status]
+        if changeVerifiedCopy { expectedStatuses = [.checking, .held] }
+        else if authFailure { expectedStatuses = [.checking, .downloading] }
+        else if replaceParent { expectedStatuses = [.checking, .downloading, .completed, .checking] }
+        else if holdSecond { expectedStatuses = [.checking, .downloading, .completed] }
+        else { expectedStatuses = [.checking, .downloading, failFirst ? .failed : .completed,
+                                    .checking, .downloading, .completed] }
+        XCTAssertEqual(events.map(\.status), expectedStatuses)
+        XCTAssertEqual(Set(events.map(\.id)).count, holdSecond || authFailure ? 1 : 2)
         let attempts = changeVerifiedCopy ? 0 : (holdSecond || authFailure || replaceParent ? 1 : 2)
         XCTAssertEqual(records.count, attempts + (forceVerified ? 1 : 0))
         if let original { XCTAssertEqual(try Data(contentsOf: original), Data([7, 8, changeVerifiedCopy ? 0 : 9])) }

@@ -35,7 +35,7 @@ publishing a bundle or using local Apple build tools.
 | Priority / milestone | State and dependencies | Acceptance / evidence still required |
 | --- | --- | --- |
 | P0 native analysis + Direction A (U01/U05) | SwiftUI preview, scoped worker and signed synthetic workspace smoke exercised on hosted macOS. Local changes add sticky actions, populated Download captures and cancellable searches. | Requalify latest exact source and packaged builds. Review populated windows and exercise keyboard, resizing and live authenticated playlist flows. |
-| P0 durable queue, history and ownership (Q/D rows) | Native journal, per-identity leases, and sequential reviewed batches with interruption receipts. The Python scheduler remains the fallback; receipts cannot replay or restart work. | Shared durable scheduler ownership, old DB fixtures, fault injection, scoped clear/restart, one confirmation, actual native 100/800/1000/5000 and long-run retention gates. |
+| P0 durable queue, history and ownership (Q/D rows) | Native journal, per-identity leases, sequential reviewed batches, interruption receipts and a paged per-item run list with display-only Clear Completed. The Python scheduler remains the fallback; receipts cannot replay or restart work. | Shared durable scheduler ownership, old DB fixtures, fault injection, durable scoped clear/restart, actual native 100/800/1000/5000 and long-run retention gates. Hosted and visual review of the new run list are pending. |
 | P0 duplicate/archive (Q08) | Native review reads indexed candidates from the shared SQLite archive, checks file and volume evidence, offers Force and verified single-file relink, and rechecks eligible items before transfer. | Qualify real cross-volume failures, multi-file/large-file evidence and scale; preserve trusted identity reconciliation, no-overwrite and independent Library imports. |
 | P1 branding (RB01) | Native staged bundle retains the original icon. The fallback spec emits `MediaGrabber.app` and new archives use MediaGrabber; readers accept historical assets and preserve the fallback bundle ID, original icon and storage/registration identifiers. | Verify exact hosted fallback bundle, About/menu and Dock/Finder. The existing local replacement destination remains unchanged until the storage decision. |
 | P1 Library and playback (V rows) | Independent persistent imports, search/sort/filter, selected-file thumbnails, AVKit playback and track menus. Selected-file, playback-open and playback-failure storage checks run off the main actor; neither readability nor a thumbnail proves playability or identity. | Hosted storage-check regressions, actual populated visual/playback review, compatible format matrix, seek/fullscreen/track controls with real fixtures and recovery from a slow or disconnected drive. |
@@ -1262,3 +1262,13 @@ directory. A replacement or different mounted volume stops the batch instead
 of receiving later items; files from completed items are kept. The folder
 snapshot is never persisted. Hosted filesystem and worker regressions are
 pending, along with real external-drive testing.
+
+Confirmed native batches show an in-memory **Batch Items** list in Download.
+It displays the forwarded item result, distinguishes interrupted items from
+those that never started, and renders up to 200 rows per page. **Clear
+Completed** confirms one count and removes only the rows completed when that
+confirmation opened. Files, the archive, and History are unaffected. The
+list remains while navigating between workspaces in the same window and is
+replaced on the next analysis. It is not a durable or restartable queue.
+Swift model and worker-event tests are in place; they and the mounted table
+still need hosted macOS verification.

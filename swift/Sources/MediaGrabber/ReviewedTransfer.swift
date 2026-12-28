@@ -116,6 +116,7 @@ enum ReviewedTransfer {
         forceVerified: Bool = false,
         confirmedParent: TransferDestination.ConfirmedParent? = nil,
         itemStarted: @escaping @MainActor @Sendable (Int, Int, TransferStop) -> Void = { _, _, _ in },
+        itemUpdated: @escaping @MainActor @Sendable (BatchRun.Update) -> Void = { _ in },
         batchProgress: @escaping @MainActor @Sendable (BatchProgress) -> Void = { _ in },
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void = { _ in }
     ) async throws -> BatchResult {
@@ -149,6 +150,7 @@ enum ReviewedTransfer {
         for (row, decision) in eligible {
             do {
                 try Task.checkCancellation()
+                await itemUpdated(.init(id: row.id, status: .checking))
                 let stop = TransferStop(owner: owner)
                 let nextDownload = result.completed + (result.failed ?? 0) + 1
                 let currentTotal = eligibleCount
@@ -156,15 +158,21 @@ enum ReviewedTransfer {
                     journal: journal, force: forceVerified && decision == .existing,
                     preferences: overrides[row.id] ?? preferences, confirmedParent: boundParent,
                     stop: stop, timeoutNanoseconds: 300_000_000_000, continueOnSettledFailure: true,
-                    started: { _ in itemStarted(nextDownload, currentTotal, stop) }, progress: progress)
+                    started: { _ in
+                        itemUpdated(.init(id: row.id, status: .downloading))
+                        itemStarted(nextDownload, currentTotal, stop)
+                    }, progress: progress)
                 result.completed += 1
                 if !output.warnings.isEmpty { result.warnings += 1 }
+                await itemUpdated(.init(id: row.id, status: output.warnings.isEmpty ? .completed : .completedWithWarnings))
             } catch let held as Held {
                 eligibleCount -= 1
                 if held.reason == .existing { result.existing += 1 }
                 else { result.held += 1 }
+                await itemUpdated(.init(id: row.id, status: held.reason == .existing ? .existing : .held))
             } catch is SettledFailure {
                 result.failed = (result.failed ?? 0) + 1
+                await itemUpdated(.init(id: row.id, status: .failed))
             } catch {
                 let cancelled = Task.isCancelled || error is CancellationError || (error as? BackendError) == .cancelled
                 let needsAuthentication = (error as? BackendError) == .authenticationRequired
