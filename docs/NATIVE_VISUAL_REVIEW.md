@@ -64,6 +64,11 @@ Open the full-size PNGs before recording findings:
   visible and easy to reach, especially in the compact window. The automated
   run exercises the mounted clear handlers and checks file preservation, but
   does not capture or click the confirmation dialog.
+- On Download, paste synthetic text with the Paste button and cancel a
+  replacement of an existing draft. Drag an HTTP(S) browser address to the
+  separate drop target and check that the draft is staged, not submitted.
+  Check keyboard focus, compact layout, and that dragging a Finder file does
+  not import it. No live download is needed.
 
 Hosted validation still runs the existing ephemeral mode with no image upload.
 There is no locally available native bundle for the current development tip, so

@@ -5,6 +5,32 @@ import XCTest
 @testable import MediaGrabber
 
 final class PreviewTests: XCTestCase {
+    func testStagedPastePreservesSearchAliasesAndOffersWholeInputGrouping() throws {
+        let lines = [":ytwatchlater", "an ordinary search"] + (0..<100).map { "fixture \($0)" }
+        let payload = try PreviewState.stagedInput(lines.joined(separator: "\r\n"))
+        XCTAssertEqual(payload, lines.joined(separator: "\n"))
+        XCTAssertEqual(PreviewState.inputGroups(from: payload)?.flatMap { $0 }, lines)
+    }
+
+    func testStagedPasteRejectsHiddenCharactersAndUnsplittableLines() {
+        XCTAssertThrowsError(try PreviewState.stagedInput("https://example.test/a\0b")) {
+            XCTAssertEqual($0 as? PreviewState.InputIssue, .invalidCharacters)
+        }
+        XCTAssertThrowsError(try PreviewState.stagedInput(String(repeating: "x", count: 65_537))) {
+            XCTAssertEqual($0 as? PreviewState.InputIssue, .tooLarge)
+        }
+    }
+
+    func testBrowserDropAcceptsWebLinksWithoutRewritingPrivateParameters() throws {
+        let raw = "https://example.test/watch?v=fixture&key=sample%23value"
+        XCTAssertEqual(try PreviewState.stagedInput(raw, webLinkOnly: true), raw)
+        for unsupported in ["file:///tmp/movie.mp4", "custom://example.test/media", "https://user:pass@example.test/media",
+                            "https://example.test/first\nhttps://example.test/second", "a search"] {
+            XCTAssertThrowsError(try PreviewState.stagedInput(unsupported, webLinkOnly: true)) {
+                XCTAssertEqual($0 as? PreviewState.InputIssue, .unsupportedDrop)
+            }
+        }
+    }
     func testHistoryInputRequiresConfirmationToReplaceADraftAndCannotInterruptWork() {
         XCTAssertEqual(PreviewState.historyInputAction(input: "",
                                                        hasInputGroups: false, isBusy: false), .use)

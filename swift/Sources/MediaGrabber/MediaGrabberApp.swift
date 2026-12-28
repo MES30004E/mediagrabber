@@ -273,6 +273,11 @@ private struct PreviewWorkspace: View {
     @ObservedObject var readiness: NativeReadinessCheck
     @Binding var savedDownloadFolder: Data
     @State private var confirmingHistoryInput = false
+    @State private var confirmingStagedInput = false
+    @State private var stagedExternalInput: String?
+    @State private var dropTargeted = false
+    @State private var pendingDrop: UUID?
+    @State private var dropLoad: Progress?
     @State private var input = ""
     @State private var parsedInputs: [String] = []
     @State private var inputIssue: PreviewState.InputIssue? = .empty
@@ -415,14 +420,7 @@ private struct PreviewWorkspace: View {
                         }
                     }
                 }
-                Text("Links or search terms").font(.headline)
-                TextEditor(text: $input)
-                    .font(.body)
-                    .focused($inputFocused)
-                    .accessibilityLabel("Links or search terms")
-                    .frame(height: 76)
-                    .border(Color.secondary.opacity(0.4))
-                    .disabled(work != nil || !isVisible)
+                downloadInputControls
                 if !transferring {
                     DisclosureGroup("Download Readiness") {
                         ReadinessControls(readiness: readiness, service: service, transfersEnabled: journal != nil)
@@ -856,12 +854,27 @@ private struct PreviewWorkspace: View {
             guard loadedPreferences, journal != nil, let data = value.savedData(), data != savedPreferences else { return }
             savedPreferences = data
         }
-        .onChange(of: input) { updateInputs($0) }
+        .onChange(of: input) { value in
+            clearPendingDrop()
+            dismissStagedInput()
+            updateInputs(value)
+        }
         .onChange(of: previewQuery) { _ in previewPage = 0 }
         .onChange(of: isVisible) { visible in
             // The workspace stays mounted to retain review and transfers.
             // Its hidden editor must not keep receiving keyboard input.
             inputFocused = visible && work == nil
+            if !visible {
+                clearPendingDrop()
+                dismissStagedInput()
+            }
+        }
+        .task(id: pendingDrop) { @MainActor in
+            guard let ticket = pendingDrop else { return }
+            do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
+            guard !Task.isCancelled, pendingDrop == ticket else { return }
+            clearPendingDrop()
+            status = "The browser link couldn’t be read. Copy and paste it instead."
         }
         .task(id: key) { @MainActor in
             guard !Task.isCancelled, key == filterKey else { return }
@@ -906,7 +919,107 @@ private struct PreviewWorkspace: View {
             .padding(20)
             .frame(minWidth: 530)
         }
-        .onDisappear { work?.cancel(); clearBatchReview() }
+        .onDisappear { work?.cancel(); clearPendingDrop(); clearBatchReview() }
+    }
+
+    private var downloadInputControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Links or search terms").font(.headline)
+                Spacer()
+                Button("Paste") {
+                    guard canStageExternalInput else { return }
+                    receiveExternalInput(NSPasteboard.general.string(forType: .string), webLinkOnly: false)
+                }
+                .disabled(!canStageExternalInput || pendingDrop != nil)
+            }
+            TextEditor(text: $input)
+                .font(.body)
+                .focused($inputFocused)
+                .accessibilityLabel("Links or search terms")
+                .frame(height: 76)
+                .border(Color.secondary.opacity(0.4))
+                .disabled(work != nil || !isVisible)
+            Text(pendingDrop != nil ? "Reading browser link…" : "Drop a browser link here")
+                .font(.callout)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(6)
+                .background(dropTargeted ? Color.accentColor.opacity(0.15) : Color.clear)
+                .contentShape(Rectangle())
+                .onDrop(of: [.url], isTargeted: $dropTargeted, perform: acceptBrowserDrop)
+                .confirmationDialog("Replace the current Download input?", isPresented: $confirmingStagedInput,
+                                    titleVisibility: .visible, presenting: stagedExternalInput) { text in
+                    Button("Replace Input") {
+                        let isCurrent = stagedExternalInput == text
+                        stagedExternalInput = nil
+                        guard isCurrent, isVisible, work == nil, !readiness.isChecking else { return }
+                        stageExternalInput(text)
+                    }
+                    Button("Cancel", role: .cancel) { stagedExternalInput = nil }
+                } message: { _ in
+                    Text("This replaces the current links, search terms, and staged groups. Nothing starts until you choose Analyse.")
+                }
+        }
+    }
+
+    private var canStageExternalInput: Bool {
+        canUseHistoryInput && !confirmingHistoryInput && !confirmingStagedInput && !checkingDownloadFolder
+    }
+
+    private func clearPendingDrop() {
+        let load = dropLoad
+        pendingDrop = nil
+        dropLoad = nil
+        load?.cancel()
+    }
+
+    private func dismissStagedInput() {
+        confirmingStagedInput = false
+        stagedExternalInput = nil
+    }
+
+    private func acceptBrowserDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard canStageExternalInput, pendingDrop == nil, providers.count == 1,
+              let item = providers.first, item.canLoadObject(ofClass: NSURL.self) else { return false }
+        let ticket = UUID()
+        pendingDrop = ticket
+        dropLoad = item.loadObject(ofClass: NSURL.self) { value, _ in
+            let text = (value as? NSURL)?.absoluteString
+            Task { @MainActor in
+                guard pendingDrop == ticket else { return }
+                pendingDrop = nil
+                dropLoad = nil
+                guard canStageExternalInput else { return }
+                receiveExternalInput(text, webLinkOnly: true)
+            }
+        }
+        return true
+    }
+
+    private func receiveExternalInput(_ value: String?, webLinkOnly: Bool) {
+        guard canStageExternalInput else { return }
+        do {
+            let text = try PreviewState.stagedInput(value ?? "", webLinkOnly: webLinkOnly)
+            if historyInputAction == .use && historyReviewInput == nil {
+                stageExternalInput(text)
+            } else {
+                stagedExternalInput = text
+                confirmingStagedInput = true
+            }
+        } catch let issue as PreviewState.InputIssue {
+            if issue == .empty {
+                status = webLinkOnly ? "The dropped link couldn’t be read." : "The clipboard has no links or search text."
+            } else {
+                status = issue.message
+            }
+        } catch {
+            status = "The input couldn’t be read."
+        }
+    }
+
+    private func stageExternalInput(_ text: String) {
+        stageReviewInput(text, message: "Input ready. Choose Analyse, or split it into review groups if needed.")
     }
 
     private func selectDownloadRows(_ selected: Set<UUID>, onPage page: Set<UUID>) {
@@ -1146,6 +1259,7 @@ private struct PreviewWorkspace: View {
         guard isVisible, let base = service, work == nil, let route = connection.configuration,
               inputIssue == nil, readiness.beginReview() else { return }
         let service = base.using(route, authentication: authentication)
+        clearPendingDrop()
         clearBatchReview()
         batchRun = nil
         canSplitFailedGroup = false

@@ -39,7 +39,7 @@ struct PreviewState {
     // Workspace staging only. Each submitted group still uses the wire budget.
     static let maximumGroupedInputBytes = 512 * 1024
     enum InputIssue: Error, Equatable {
-        case empty, tooMany(Int), tooLarge, invalidCharacters
+        case empty, tooMany(Int), tooLarge, invalidCharacters, unsupportedDrop
 
         var message: String {
             switch self {
@@ -47,6 +47,7 @@ struct PreviewState {
             case .tooMany(let limit): return "Analyse up to \(limit) links or searches at a time. A playlist URL counts as one."
             case .tooLarge: return "The pasted input is too large. Split it into smaller requests."
             case .invalidCharacters: return "An entry contains hidden control characters. Paste plain links or search terms instead."
+            case .unsupportedDrop: return "Drop one HTTP or HTTPS link without embedded sign-in details, or paste text into Download."
             }
         }
     }
@@ -72,6 +73,28 @@ struct PreviewState {
         text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
+    }
+
+    /// Staging is local only. Preserve individual requests and permit the
+    /// existing explicit grouping step, but never stage an invalid line.
+    static func stagedInput(_ text: String, webLinkOnly: Bool = false) throws -> String {
+        guard text.utf8.count <= maximumGroupedInputBytes else { throw InputIssue.tooLarge }
+        guard !text.utf8.contains(where: { ($0 < 32 && $0 != 9 && $0 != 10 && $0 != 13) || $0 == 127 }) else {
+            throw InputIssue.invalidCharacters
+        }
+        let lines = inputs(from: text)
+        guard !lines.isEmpty else { throw InputIssue.empty }
+        if webLinkOnly {
+            guard lines.count == 1, let components = URLComponents(string: lines[0]),
+                  let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
+                  let host = components.host, !host.isEmpty, components.user == nil, components.password == nil else {
+                throw InputIssue.unsupportedDrop
+            }
+        }
+        for line in lines {
+            if let issue = inputIssue([line]) { throw issue }
+        }
+        return lines.joined(separator: "\n")
     }
 
     static func inputIssue(_ inputs: [String], limit: Int = maximumInputs) -> InputIssue? {

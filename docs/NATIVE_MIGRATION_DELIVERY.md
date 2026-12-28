@@ -1368,3 +1368,13 @@ the label before displaying it. Older workers remain compatible and show
 “not reported.” The packaged smoke requires the bundled worker to report a
 valid version. This does not qualify the installed runtime for particular
 sites, check the latest release, or activate an update.
+
+Download now has a **Paste** action and a separate browser-link drop target.
+Pasted lists and search terms go through bounded input validation and the
+existing explicit grouping flow. A drop accepts one HTTP(S) link, not local
+files or a URL containing user information. The app reads clipboard text only
+when Paste is chosen; neither action starts analysis, a transfer, or an
+authenticated session. Replacing an existing draft or staged group takes one
+confirmation. Late drop results are discarded after edits, navigation, or
+analysis, and an unresponsive provider is cancelled after five seconds.
+Swift input tests and native browser/paste interaction still need macOS QA.
