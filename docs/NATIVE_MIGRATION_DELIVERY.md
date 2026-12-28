@@ -1378,3 +1378,13 @@ authenticated session. Replacing an existing draft or staged group takes one
 confirmation. Late drop results are discarded after edits, navigation, or
 analysis, and an unresponsive provider is cancelled after five seconds.
 Swift input tests and native browser/paste interaction still need macOS QA.
+
+**Batch Items** can now show Waiting, In Progress, Completed, Unfinished,
+or Held or Skipped across the live batch. Each filtered page keeps original
+playlist order. Status changes update a positional index instead of
+rebuilding thousands of rows; only the current page is rendered. Page
+selection cannot act on rows that moved offscreen. Clear Completed and
+Cancel All Waiting remain batch-wide and say so at confirmation. This does
+not change transfer scheduling or what can be resumed after a restart.
+Swift model coverage includes 5,000 items and finish/clear transitions;
+hosted Swift execution and visual review of the picker are pending.

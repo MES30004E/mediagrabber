@@ -6,6 +6,7 @@ struct BatchRunPanel: View {
     let pause: BatchPause?
     let stageFreshReview: (BatchRun.FreshReview) -> Void
     @State private var page = 0
+    @State private var filter = BatchRun.Filter.all
     @State private var clearing = false
     @State private var cancelling = false
     @State private var selection = Set<UUID>()
@@ -31,9 +32,11 @@ struct BatchRunPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            let displayedPage = min(page, max(0, run.pageCount - 1))
-            let rows = run.page(displayedPage)
-            let selected = selection.intersection(rows.map(\.id))
+            let pageCount = run.pageCount(in: filter)
+            let displayedPage = min(page, max(0, pageCount - 1))
+            let rows = run.page(displayedPage, in: filter)
+            let visibleIDs = rows.map(\.id)
+            let selected = selection.intersection(visibleIDs)
             let selectedWaiting = run.waiting(in: selected)
             DisclosureGroup("Batch Items", isExpanded: $expanded) {
                 if run.pageCount == 0 {
@@ -47,33 +50,51 @@ struct BatchRunPanel: View {
                         }
                         #endif
                 } else {
-                    if run.pageCount > 1 {
-                        HStack {
-                            Button("Previous Page") { selection.removeAll(); page = displayedPage - 1 }.disabled(displayedPage == 0)
-                            Text("Page \(displayedPage + 1) of \(run.pageCount)").foregroundColor(.secondary)
-                            Button("Next Page") { selection.removeAll(); page = displayedPage + 1 }.disabled(displayedPage + 1 >= run.pageCount)
+                    HStack {
+                        Picker("Status", selection: $filter) {
+                            ForEach(BatchRun.Filter.allCases, id: \.self) { scope in
+                                Text(scope.rawValue).tag(scope)
+                            }
                         }
+                        .fixedSize()
+                        Text("\(run.count(in: filter)) of \(run.count(in: .all)) items").foregroundColor(.secondary)
                     }
-                    Table(rows, selection: $selection) {
-                        TableColumn("Item", value: \.title)
-                        TableColumn("Status") { row in
-                            Text(row.status.rawValue)
-                                #if DEBUG
-                                .task(id: row.status) { @MainActor in
-                                    if NativeWindowSmoke.checkingBatchClear && row.status.isCompleted {
-                                        mountedCompleted.insert(row.id)
+                    .onChange(of: filter) { _ in selection.removeAll(); page = 0 }
+                    if rows.isEmpty {
+                        Text("No batch items match this status.").foregroundColor(.secondary)
+                    } else {
+                        if pageCount > 1 {
+                            HStack {
+                                Button("Previous Page") { selection.removeAll(); page = displayedPage - 1 }.disabled(displayedPage == 0)
+                                Text("Page \(displayedPage + 1) of \(pageCount)").foregroundColor(.secondary)
+                                Button("Next Page") { selection.removeAll(); page = displayedPage + 1 }.disabled(displayedPage + 1 >= pageCount)
+                            }
+                        }
+                        Table(rows, selection: $selection) {
+                            TableColumn("Item", value: \.title)
+                            TableColumn("Status") { row in
+                                Text(row.status.rawValue)
+                                    #if DEBUG
+                                    .task(id: row.status) { @MainActor in
+                                        if NativeWindowSmoke.checkingBatchClear && row.status.isCompleted {
+                                            mountedCompleted.insert(row.id)
+                                        }
                                     }
-                                }
-                                #endif
+                                    #endif
+                            }
                         }
+                        .frame(minHeight: 140, idealHeight: 210, maxHeight: 240)
+                        .accessibilityIdentifier("batch-run-items")
                     }
-                    .frame(minHeight: 140, idealHeight: 210, maxHeight: 240)
-                    .accessibilityIdentifier("batch-run-items")
                 }
+            }
+            .onChange(of: visibleIDs) { ids in
+                selection.formIntersection(ids)
+                page = min(page, max(0, run.pageCount(in: filter) - 1))
             }
             Button("Clear Completed…", action: requestClear)
             .disabled(run.completedCount == 0)
-            .help("Clear completed rows from this list without removing the files or their history.")
+            .help("Clear completed rows across this batch without removing the files or their history.")
             .confirmationDialog("Clear completed batch items?", isPresented: $clearing,
                                 titleVisibility: .visible, presenting: request) { target in
                 Button("Clear Completed") {
@@ -81,11 +102,13 @@ struct BatchRunPanel: View {
                 }
                 Button("Cancel", role: .cancel) { request = nil }
             } message: { target in
-                Text("Remove \(target.ids.count) completed items from this list? Files and download History will be kept.")
+                Text("Remove \(target.ids.count) completed items across this batch? Files and download History will be kept.")
             }
             Menu("Cancel Waiting Items") {
                 Button("Selected on This Page…") {
-                    requestCancellation(run.waiting(in: selected), allPages: false)
+                    let currentPage = min(page, max(0, run.pageCount(in: filter) - 1))
+                    let visible = run.visibleSelection(selection, on: currentPage, in: filter)
+                    requestCancellation(run.waiting(in: visible), allPages: false)
                 }
                 .disabled(selectedWaiting.isEmpty)
                 Button("All Waiting in This Batch…") {
@@ -104,9 +127,12 @@ struct BatchRunPanel: View {
                 let scope = target.allPages ? "waiting items across this batch" : "selected items on this page"
                 Text("Cancel up to \(target.ids.count) \(scope)? Items that have started checking or downloading will keep running.")
             }
-            if let review = run.freshReview(for: selected) {
+            if run.freshReview(for: selected) != nil {
                 Button("Review Selected Unfinished Items…") {
-                    freshReview = review
+                    let currentPage = min(page, max(0, run.pageCount(in: filter) - 1))
+                    let visible = run.visibleSelection(selection, on: currentPage, in: filter)
+                    guard let current = run.freshReview(for: visible) else { return }
+                    freshReview = current
                     confirmingFreshReview = true
                 }
                 .alert("Review unfinished items?", isPresented: $confirmingFreshReview, presenting: freshReview) { target in
@@ -154,7 +180,7 @@ struct BatchRunPanel: View {
     private func confirmClear(_ target: ClearRequest) {
         run.clearCompleted(target.ids)
         selection.subtract(target.ids)
-        page = min(page, max(0, run.pageCount - 1))
+        page = min(page, max(0, run.pageCount(in: filter) - 1))
         request = nil
     }
 }

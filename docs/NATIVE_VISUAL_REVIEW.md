@@ -64,6 +64,10 @@ Open the full-size PNGs before recording findings:
   visible and easy to reach, especially in the compact window. The automated
   run exercises the mounted clear handlers and checks file preservation, but
   does not capture or click the confirmation dialog.
+- On a disposable batch, switch Batch Items to Waiting, In Progress and
+  Unfinished as rows change state. Check the count and the empty filter state.
+  Page-scoped actions must not touch hidden rows; confirm that Clear Completed
+  still describes its whole-batch scope even from a different filter.
 - On Download, paste synthetic text with the Paste button and cancel a
   replacement of an existing draft. Drag an HTTP(S) browser address to the
   separate drop target and check that the draft is staged, not submitted.

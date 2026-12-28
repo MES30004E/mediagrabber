@@ -131,4 +131,48 @@ final class BatchRunTests: XCTestCase {
         XCTAssertTrue(run.page(24).isEmpty)
         XCTAssertEqual(run.page(23).last?.title, "Fixture 4799")
     }
+
+    @MainActor
+    func testFilteredPagesKeepBatchOrderWhenEarlierItemsChangeStatus() async {
+        let items = (0..<5_000).map { BatchRun.Item(id: UUID(), title: "Fixture \($0)", initial: .waiting) }
+        let run = BatchRun(items: items)
+        for index in (1...201).reversed() {
+            run.apply(.init(id: items[index].id, status: .failed))
+        }
+        XCTAssertEqual(run.count(in: .unfinished), 201)
+        XCTAssertEqual(run.pageCount(in: .unfinished), 2)
+        XCTAssertEqual(run.page(1, in: .unfinished).map(\.id), [items[201].id])
+        XCTAssertEqual(run.visibleSelection([items[200].id, items[201].id, items[202].id], on: 1, in: .unfinished),
+                       [items[201].id])
+
+        run.apply(.init(id: items[0].id, status: .failed))
+        XCTAssertEqual(run.page(1, in: .unfinished).map(\.id), [items[200].id, items[201].id])
+        XCTAssertEqual(run.page(0, in: .waiting).first?.id, items[202].id)
+        XCTAssertEqual(run.page(24).last?.id, items[4_999].id)
+    }
+
+    @MainActor
+    func testFilteredOutcomeMovesOnFinishAndClearingKeepsOtherRows() async {
+        let held = UUID(), complete = UUID(), running = UUID(), waiting = UUID(), cancelled = UUID()
+        let run = BatchRun(items: [
+            .init(id: held, title: "Held", initial: .held),
+            .init(id: complete, title: "Complete", initial: .waiting),
+            .init(id: running, title: "Running", initial: .waiting),
+            .init(id: waiting, title: "Waiting", initial: .waiting),
+            .init(id: cancelled, title: "Cancelled", initial: .waiting),
+        ])
+        run.apply(.init(id: complete, status: .completedWithWarnings))
+        run.apply(.init(id: running, status: .downloading))
+        run.cancelWaiting([cancelled])
+        XCTAssertEqual(run.page(0, in: .active).map(\.id), [running])
+        XCTAssertEqual(run.page(0, in: .unfinished).map(\.id), [cancelled])
+        run.finish()
+        XCTAssertTrue(run.page(0, in: .active).isEmpty)
+        XCTAssertTrue(run.page(0, in: .waiting).isEmpty)
+        XCTAssertEqual(run.page(0, in: .unfinished).map(\.status), [.interrupted, .notStarted, .cancelled])
+        run.clearCompleted(run.completedIDs)
+        XCTAssertTrue(run.page(0, in: .completed).isEmpty)
+        XCTAssertEqual(run.page(0, in: .heldOrSkipped).map(\.id), [held])
+        XCTAssertEqual(run.page(0, in: .unfinished).map(\.id), [running, waiting, cancelled])
+    }
 }
