@@ -118,7 +118,7 @@ struct BatchRunPanel: View {
             .disabled(run.allWaiting.isEmpty)
             .alert("Cancel waiting items?", isPresented: $cancelling, presenting: cancelRequest) { target in
                 Button("Cancel Waiting Items", role: .destructive) {
-                    let count = run.cancelWaiting(target.ids, resuming: pause)
+                    let count = run.cancelWaiting(target.ids, notifying: pause)
                     cancelledMessage = count > 0 ? "Cancelled \(count) waiting items." : "No selected items were still waiting."
                     cancelRequest = nil
                 }

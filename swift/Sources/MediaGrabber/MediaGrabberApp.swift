@@ -1366,7 +1366,15 @@ private struct PreviewWorkspace: View {
                                         if batchProgress != nil {
                                             transferProgress = nil
                                             stopControl = nil
-                                            if !stopPending { status = update.remaining == 0 ? "Finishing batch…" : "Checking the next item…" }
+                                            if !stopPending {
+                                                if update.remaining == 0 {
+                                                    batchPaused = false
+                                                    pauseRequested = false
+                                                    status = "Finishing batch…"
+                                                } else {
+                                                    status = batchPaused ? "Batch paused." : "Checking the next item…"
+                                                }
+                                            }
                                         }
                                         batchProgress = update
                                     }, progress: { transferProgress = $0 })

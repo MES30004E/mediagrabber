@@ -298,6 +298,60 @@ final class PreviewTests: XCTestCase {
         try await checkReviewedBatch(pauseBatch: true, stopPaused: true)
     }
 
+    func testCancellingNextPausedItemSavesItAndWaitsForExplicitResumeBeforeThird() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let parent = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let journal = TransferJournal(directory: parent.appendingPathComponent("journal"))
+        let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
+        var environment = ProcessInfo.processInfo.environment
+        environment["PYTHONPATH"] = root.appendingPathComponent("src").path
+        environment["MEDIAGRABBER_FIXTURE_BATCH"] = "distinct"
+        let service = PreviewService(configuration: WorkerConfiguration(executable: URL(fileURLWithPath: python),
+            arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
+            workingDirectory: root, environment: environment))
+        let complete = expectation(description: "Paused batch finishes after explicit resume")
+        let work = Task {
+            defer { complete.fulfill() }
+            return try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
+                let rows = preview.state.tableRows
+                XCTAssertEqual(rows.count, 3)
+                let middle = try XCTUnwrap(rows.dropFirst().first?.id)
+                let review = try ArchiveBatchReview.evaluate(rows.map { $0.item.mediaIdentity }, active: []) { _ in .new }
+                let pause = await MainActor.run { BatchPause() }
+                let run = await MainActor.run {
+                    BatchRun(items: rows.map { .init(id: $0.id, title: $0.item.title, initial: .waiting) })
+                }
+                return try await ReviewedTransfer.batch(selection: preview.state, preview: preview, owner: owner,
+                    parent: parent, journal: journal, confirmed: .init(request: preview.requestID, sources: rows.map(\.id), review: review),
+                    pause: pause, run: run, batchPaused: {
+                        if run.cancelledCount == 0 {
+                            XCTAssertEqual(run.cancelWaiting([middle], notifying: pause), 1)
+                        } else {
+                            Task { @MainActor in
+                                defer { pause.resume() }
+                                let saved = try? await journal.latestBatchReceipt()
+                                XCTAssertEqual(saved?.state, .running)
+                                XCTAssertEqual(saved?.result, .init(completed: 1, cancelled: 1))
+                                let attempts = try? await journal.recover()
+                                XCTAssertEqual(attempts?.count, 1)
+                            }
+                        }
+                    }, itemStarted: { index, _, _ in
+                        if index == 1 { pause.pause() }
+                    })
+            }
+        }
+        await fulfillment(of: [complete], timeout: 15)
+        work.cancel()
+        let result = try await work.value
+        XCTAssertEqual(result, .init(completed: 2, cancelled: 1))
+        let records = try await journal.recover()
+        XCTAssertEqual(Set(records.compactMap(\.mediaIdentity)), ["v1:youtube:AbCdEF123_-", "v1:youtube:CBCDEFGHIJK"])
+    }
+
     func testExplicitBatchForceRedownloadsVerifiedCopyButKeepsHeldAndRepeatedItemsOut() async throws {
         try await checkReviewedBatch(holdSecond: true, forceVerified: true)
     }
@@ -420,7 +474,7 @@ final class PreviewTests: XCTestCase {
                         if stopPaused {
                             withUnsafeCurrentTask { $0?.cancel() }
                         } else if cancelAllPaused, let run {
-                            XCTAssertEqual(run.cancelWaiting(run.allWaiting, resuming: pause), 1)
+                            XCTAssertEqual(run.cancelWaiting(run.allWaiting, notifying: pause), 1)
                         } else {
                             Task { @MainActor in
                                 defer { pause?.resume() }

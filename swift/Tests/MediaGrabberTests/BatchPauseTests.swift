@@ -57,6 +57,29 @@ final class BatchPauseTests: XCTestCase {
     }
 
     @MainActor
+    func testRecheckingACancelledItemDoesNotReleaseTheNextEligibleItem() async throws {
+        let gate = BatchPause()
+        let nextPaused = expectation(description: "The next eligible item stays paused")
+        gate.pause()
+        var firstEligible = true
+        var nextStarted = false
+        let dispatch = Task { @MainActor in
+            try await gate.waitBeforeNextItem(whileEligible: { firstEligible }) {
+                firstEligible = false
+                gate.waitingItemsChanged()
+            }
+            try await gate.waitBeforeNextItem { nextPaused.fulfill() }
+            nextStarted = true
+        }
+        defer { dispatch.cancel(); gate.resume() }
+        await fulfillment(of: [nextPaused], timeout: 2)
+        XCTAssertFalse(nextStarted)
+        gate.resume()
+        try await dispatch.value
+        XCTAssertTrue(nextStarted)
+    }
+
+    @MainActor
     func testPauseCanBeWithdrawnBeforeBatchReachesBoundary() async throws {
         let gate = BatchPause()
         gate.pause()

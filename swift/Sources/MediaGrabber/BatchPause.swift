@@ -14,9 +14,13 @@ final class BatchPause {
         releaseWaiter()
     }
 
-    func waitBeforeNextItem(onWait: @MainActor () -> Void) async throws {
+    /// Wake dispatch to re-evaluate the current row, without granting an
+    /// eligible row permission to start while paused.
+    func waitingItemsChanged() { releaseWaiter() }
+
+    func waitBeforeNextItem(whileEligible: @MainActor () -> Bool = { true }, onWait: @MainActor () -> Void) async throws {
         try Task.checkCancellation()
-        while paused {
+        while paused && whileEligible() {
             let id = UUID()
             try await withTaskCancellationHandler {
                 try Task.checkCancellation()

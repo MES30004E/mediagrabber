@@ -243,6 +243,22 @@ def test_large_playlist_fixture_drains_real_worker_jsonl(size, terminal):
         if proc.poll() is None: proc.kill(); proc.communicate()
 
 
+def test_distinct_batch_fixture_reports_three_ordered_identities(monkeypatch):
+    monkeypatch.setenv("MEDIAGRABBER_FIXTURE_BATCH", "distinct")
+    with launch([str(ROOT / 'tests/backend_transfer_fixture.py')]) as proc:
+        write(proc, command()); read(proc); ready = read(proc)
+        write(proc, command('analysis.start', {'inputs': ['https://example.test/reviewed-fixture']}, ready['session_id']))
+        assert read(proc)['payload']['status'] == 'accepted'
+        assert read(proc)['type'] == 'analysis.started'
+        assert [read(proc)['payload']['item']['media_identity'] for _ in range(3)] == [
+            'v1:youtube:AbCdEF123_-', 'v1:youtube:BBCDEFGHIJK', 'v1:youtube:CBCDEFGHIJK',
+        ]
+        assert read(proc)['type'] == 'analysis.completed'
+        write(proc, command('session.shutdown', {}, ready['session_id']))
+        assert read(proc)['payload']['status'] == 'completed'
+        assert proc.communicate(timeout=10) == ('', '')
+
+
 @pytest.mark.parametrize("outcome", ["complete", "cooperative-cancel", "failure", "auth"])
 def test_reviewed_transfer_fixture_writes_only_requested_output(tmp_path, monkeypatch, outcome):
     interrupt = outcome == "cooperative-cancel"

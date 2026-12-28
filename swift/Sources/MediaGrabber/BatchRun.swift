@@ -160,7 +160,7 @@ final class BatchRun: ObservableObject {
     }
 
     @discardableResult
-    func cancelWaiting(_ confirmed: Set<UUID>, resuming pause: BatchPause? = nil) -> Int {
+    func cancelWaiting(_ confirmed: Set<UUID>, notifying pause: BatchPause? = nil) -> Int {
         let cancelled = waiting(in: confirmed)
         guard !cancelled.isEmpty else { return 0 }
         objectWillChange.send()
@@ -171,17 +171,20 @@ final class BatchRun: ObservableObject {
         }
         waitingIDs.subtract(cancelled)
         cancelledCount += cancelled.count
-        // Let the scheduler settle its receipt when there is nothing left
-        // to start. An active worker still owns its current transfer.
-        if waitingIDs.isEmpty { pause?.resume() }
+        // Reconsider the current row without changing the pause state. An
+        // active worker still owns its current transfer, and when all rows
+        // are cancelled the eligibility check bypasses the pause entirely.
+        pause?.waitingItemsChanged()
         return cancelled.count
     }
 
     func beginChecking(_ id: UUID) -> Start {
-        guard !finished, waitingIDs.contains(id) else { return .cancelled }
+        guard isWaiting(id) else { return .cancelled }
         apply(.init(id: id, status: .checking))
         return .start
     }
+
+    func isWaiting(_ id: UUID) -> Bool { !finished && waitingIDs.contains(id) }
 
     func freshReview(for selection: Set<UUID>) -> FreshReviewInput? {
         guard finished, !selection.isEmpty else { return nil }

@@ -1398,3 +1398,11 @@ aren’t recovered. The links are staged only after the user accepts them in
 Download, and replacing an existing draft still needs confirmation. No
 credentials, original URLs or replay instructions are added to the journal.
 Hosted Swift verification is pending, including the reopened worker fixture.
+
+Cancelling the next item at a native pause boundary now wakes the scheduler
+to skip that item and save its updated receipt count. The following eligible
+item stays paused until Resume; nothing reserves a destination for the
+cancelled row. Consecutive cancelled rows don’t rewrite identical receipts.
+The three-item worker regression checks that only the first attempt exists
+while paused and that the third starts only after explicit Resume. Hosted
+Swift execution of that regression remains pending.

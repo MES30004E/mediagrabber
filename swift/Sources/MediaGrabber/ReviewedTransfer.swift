@@ -153,8 +153,9 @@ enum ReviewedTransfer {
         }
         var eligibleCount = eligible.count
         for (row, decision) in eligible {
+            let priorResult = result
             do {
-                try await pause?.waitBeforeNextItem(onWait: batchPaused)
+                try await pause?.waitBeforeNextItem(whileEligible: { run?.isWaiting(row.id) ?? true }, onWait: batchPaused)
                 try Task.checkCancellation()
                 let disposition = await run?.beginChecking(row.id)
                 if disposition != .cancelled {
@@ -196,12 +197,14 @@ enum ReviewedTransfer {
                     destinationChanged: !cancelled && destinationUnavailable(error))
             }
             if let count = await run?.cancelledCount, count > 0 { result.cancelled = count }
-            do { try await journal.updateBatchReceipt(receipt, result: result) }
-            catch {
-                try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted, interruption: .recording)
-                throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: false)
+            if result != priorResult {
+                do { try await journal.updateBatchReceipt(receipt, result: result) }
+                catch {
+                    try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted, interruption: .recording)
+                    throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: false)
+                }
+                await batchProgress(.init(selected: rows.count, result: result))
             }
-            await batchProgress(.init(selected: rows.count, result: result))
             // A single confirmation can cancel every remaining row. Their
             // count is already saved; avoid a receipt rewrite for each one.
             if result.accountedFor == rows.count { break }
