@@ -206,6 +206,29 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertEqual(previous?.result.held, 1)
     }
 
+    func testHistoryScopesOnlyExplicitBatchAttemptsAndReadsLegacyRows() throws {
+        let first = UUID()
+        let second = UUID()
+        var legacy = TransferJournal.Record(id: UUID(), directory: "/example", started: Date(),
+                                            state: .completed, files: [], reviewedTitle: "Example")
+        let data = try JSONEncoder().encode(legacy)
+        legacy = try JSONDecoder().decode(TransferJournal.Record.self, from: data)
+        XCTAssertNil(legacy.batchID)
+        let completed = TransferJournal.Record(id: UUID(), directory: "/example", started: Date(),
+            state: .completed, files: [], reviewedTitle: "Example", batchID: first)
+        let failed = TransferJournal.Record(id: UUID(), directory: "/example", started: Date(),
+            state: .interrupted, files: [], reviewedTitle: "Example", batchID: first, failureKind: .download)
+        let other = TransferJournal.Record(id: UUID(), directory: "/example", started: Date(),
+            state: .completed, files: [], reviewedTitle: "Example", batchID: second)
+        let records = [legacy, completed, failed, other]
+        XCTAssertEqual(try TransferJournal.Record.search(records, query: "example"), records)
+        XCTAssertEqual(try TransferJournal.Record.search(records, query: "example", batchID: first), [completed, failed])
+        XCTAssertEqual(try TransferJournal.Record.search(records, query: "example", state: .interrupted,
+                                                         failed: true, batchID: first), [failed])
+        XCTAssertEqual(try TransferJournal.Record.search(records, query: "", batchID: second), [other])
+        XCTAssertTrue(try TransferJournal.Record.search(records, query: "absent", batchID: first).isEmpty)
+    }
+
     func testHistoryShowsUnavailableStorageSeparatelyFromMissingFiles() {
         XCTAssertEqual(TransferHistoryWorkspace.statusLabel(for: .unavailable), "Storage unavailable")
         XCTAssertEqual(TransferHistoryWorkspace.statusLabel(for: .missing), "Completed — file missing")

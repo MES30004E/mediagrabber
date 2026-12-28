@@ -29,6 +29,7 @@ actor TransferJournal {
         var usesLease: Bool? = nil
         var reviewedTitle: String? = nil
         var archiveAttempt: UUID? = nil
+        var batchID: UUID? = nil
         // Keep the old interrupted state readable by earlier builds. This
         // bounded disposition never includes raw worker or account details.
         var failureKind: FailureKind? = nil
@@ -97,11 +98,13 @@ actor TransferJournal {
             return records.filter { $0.matches(term: term, state: state) }
         }
 
-        static func search(_ records: [Self], query: String, state: State? = nil, failed: Bool? = nil) throws -> [Self] {
+        static func search(_ records: [Self], query: String, state: State? = nil, failed: Bool? = nil,
+                           batchID: UUID? = nil) throws -> [Self] {
             let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
             return try records.filter {
                 try Task.checkCancellation()
-                return (failed == nil || $0.hasConfirmedFailure == failed) && $0.matches(term: term, state: state)
+                return (batchID == nil || $0.batchID == batchID) &&
+                    (failed == nil || $0.hasConfirmedFailure == failed) && $0.matches(term: term, state: state)
             }
         }
 
@@ -624,7 +627,7 @@ actor TransferJournal {
     /// subsequent reservation so another window cannot start the same item.
     func prepare(
         in parent: URL, mediaIdentity: String?, force: Bool, reviewedTitle: String? = nil,
-        confirmedParent: TransferDestination.ConfirmedParent? = nil,
+        confirmedParent: TransferDestination.ConfirmedParent? = nil, batchID: UUID? = nil,
         volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
     ) async throws -> Preparation {
         let identity = Self.reviewedMediaIdentity(mediaIdentity)
@@ -638,7 +641,7 @@ actor TransferJournal {
         try Task.checkCancellation()
         let destination = try TransferDestination.reserve(in: parent, confirmedParent: confirmedParent)
         let record = try begin(destination: destination, mediaIdentity: identity, id: id,
-                               identityLease: identityLease, reviewedTitle: reviewedTitle)
+                               identityLease: identityLease, reviewedTitle: reviewedTitle, batchID: batchID)
         return .reserved(decision, destination, record)
     }
 
@@ -652,7 +655,7 @@ actor TransferJournal {
     }
 
     private func begin(destination: TransferDestination, mediaIdentity: String?, id: UUID,
-                       identityLease: Lease, reviewedTitle: String? = nil) throws -> UUID {
+                       identityLease: Lease, reviewedTitle: String? = nil, batchID: UUID? = nil) throws -> UUID {
         let held: [Lease]
         if mediaIdentity != nil {
             guard let attemptLease = try claimLease(id: id, identity: nil, create: true) else {
@@ -664,7 +667,7 @@ actor TransferJournal {
         }
         let record = Record(id: id, directory: destination.directory.path, started: Date(), volumeID: destination.volumeID,
                             mediaIdentity: mediaIdentity, state: .pending, files: [], usesLease: true,
-                            reviewedTitle: Self.titleForHistory(reviewedTitle))
+                            reviewedTitle: Self.titleForHistory(reviewedTitle), batchID: batchID)
         let temporary = directory.appendingPathComponent(".\(id.uuidString).pending")
         try JSONEncoder().encode(record).write(to: temporary, options: .withoutOverwriting)
         defer { try? FileManager.default.removeItem(at: temporary) }

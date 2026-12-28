@@ -165,7 +165,7 @@ enum ReviewedTransfer {
                     let output = try await transfer(row.item, preview: preview, owner: owner, parent: parent,
                         journal: journal, force: forceVerified && decision == .existing,
                         preferences: overrides[row.id] ?? preferences, confirmedParent: boundParent,
-                        stop: stop, timeoutNanoseconds: 300_000_000_000, continueOnSettledFailure: true,
+                        stop: stop, timeoutNanoseconds: 300_000_000_000, continueOnSettledFailure: true, batchID: receipt,
                         started: { _ in
                             itemUpdated(.init(id: row.id, status: .downloading))
                             itemStarted(nextDownload, currentTotal, stop)
@@ -242,7 +242,7 @@ enum ReviewedTransfer {
         parent: URL, journal: TransferJournal, force: Bool, preferences: TransferPreferences,
         confirmedParent: TransferDestination.ConfirmedParent?,
         stop: TransferStop?, timeoutNanoseconds: UInt64,
-        continueOnSettledFailure: Bool = false,
+        continueOnSettledFailure: Bool = false, batchID: UUID? = nil,
         started: @escaping @MainActor @Sendable (TransferJournal.Admission) -> Void,
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void
     ) async throws -> DownloadCompleted {
@@ -255,7 +255,7 @@ enum ReviewedTransfer {
         let destination: TransferDestination
         let record: UUID
         switch try await journal.prepare(in: parent, mediaIdentity: identity, force: force, reviewedTitle: item.title,
-                                         confirmedParent: confirmedParent) {
+                                         confirmedParent: confirmedParent, batchID: batchID) {
         case .held(let reason): throw Held(reason: reason)
         case .reserved(let decision, let reserved, let id):
             (admission, destination, record) = (decision, reserved, id)

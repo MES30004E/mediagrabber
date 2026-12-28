@@ -454,7 +454,10 @@ final class PreviewTests: XCTestCase {
         }
         let starts = [firstStart, secondStart, paused].compactMap { $0 }
         if !starts.isEmpty { await fulfillment(of: starts, timeout: 1) }
-        let records = try await journal.recover()
+        let reopened = TransferJournal(directory: output.appendingPathComponent("journal"))
+        let latest = try await reopened.latestBatchReceipt()
+        let receiptID = try XCTUnwrap(latest?.id)
+        let records = try await reopened.recover()
         let events = await MainActor.run { updates.events }
         let expectedStatuses: [BatchRun.Status]
         if changeVerifiedCopy { expectedStatuses = [.checking, .held] }
@@ -467,6 +470,7 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(Set(events.map(\.id)).count, holdSecond || authFailure || stopPaused || cancelWaiting ? 1 : 2)
         let attempts = changeVerifiedCopy ? 0 : (holdSecond || authFailure || replaceParent || stopPaused || cancelWaiting ? 1 : 2)
         XCTAssertEqual(records.count, attempts + (forceVerified ? 1 : 0))
+        XCTAssertEqual(records.compactMap(\.batchID), Array(repeating: receiptID, count: attempts))
         if let original { XCTAssertEqual(try Data(contentsOf: original), Data([7, 8, changeVerifiedCopy ? 0 : 9])) }
         XCTAssertEqual(records.filter { $0.state == .completed && $0.archiveAttempt != nil }.count,
                        (authFailure || changeVerifiedCopy) ? 0 : ((failFirst || holdSecond || replaceParent || stopPaused || cancelWaiting) ? 1 : 2))
@@ -550,6 +554,7 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(recovered.first?.files, [expected.path])
         XCTAssertEqual(recovered.first?.mediaIdentity, "v1:youtube:AbCdEF123_-")
         XCTAssertNotNil(recovered.first?.archiveAttempt)
+        XCTAssertNil(recovered.first?.batchID)
         XCTAssertEqual(recovered.first?.fileEvidence, [.init(path: expected.path, size: 18,
             sha256: "58ef2f611076515f93449205283defa086277bd1d3ec3555bdb23cecd06513ee")])
     }

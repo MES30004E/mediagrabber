@@ -1303,3 +1303,12 @@ reuse authentication, resume partial files, or auto-start analysis.
 Items that require private link parameters still need the original input.
 The original run remains visible until the next analysis. Hosted Swift
 verification of this recovery path is pending.
+
+History can filter to the last or previous saved batch, including after app
+restart. Native attempts record the local receipt ID when reserving a
+destination; the filter combines with the existing text and status filters.
+Skipped, held, cancelled-before-start, and not-started items have no attempt
+row. Older History rows remain readable in Full History and aren’t guessed
+into a receipt. This does not save inputs or make a batch replayable. Swift
+regression coverage exercises scoped History and reopened real-worker fixture
+journals; hosted execution is pending.

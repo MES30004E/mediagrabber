@@ -13,6 +13,7 @@ struct TransferHistoryWorkspace: View {
     @State private var sharedHistoryUnavailable = false
     @State private var latestBatch: BatchReceipt?
     @State private var previousBatch: BatchReceipt?
+    @State private var batchScope: UUID?
     @State private var unreadableCount = 0
     @State private var query = ""
     @State private var status = Status.loading
@@ -62,9 +63,10 @@ struct TransferHistoryWorkspace: View {
     private struct SearchKey: Equatable {
         let query: String
         let filter: Filter
+        let batchID: UUID?
     }
 
-    private var searchKey: SearchKey { SearchKey(query: query, filter: filter) }
+    private var searchKey: SearchKey { SearchKey(query: query, filter: filter, batchID: batchScope) }
 
     var body: some View {
         let searchIsCurrent = resolvedSearch == searchKey
@@ -96,6 +98,15 @@ struct TransferHistoryWorkspace: View {
                             .foregroundColor(.secondary)
                     }
                 }
+                if latestBatch != nil || previousBatch != nil {
+                    Picker("Batch", selection: $batchScope) {
+                        Text("Full History").tag(nil as UUID?)
+                        if let latestBatch { Text("Last Batch").tag(Optional(latestBatch.id)) }
+                        if let previousBatch { Text("Previous Batch").tag(Optional(previousBatch.id)) }
+                    }
+                    .fixedSize()
+                    .disabled(checking || importing || relinking)
+                }
                 if sharedHistoryUnavailable {
                     Text("The shared archive couldn’t be read. Native transfer attempts are still shown.")
                         .foregroundColor(.secondary)
@@ -108,7 +119,8 @@ struct TransferHistoryWorkspace: View {
                         .foregroundColor(.secondary)
                 }
                 if records.isEmpty {
-                    Text(unreadableCount > 0 ? "No readable transfer attempts." : "No transfer attempts yet.")
+                    Text(batchScope != nil ? "No attempts are linked to this receipt." :
+                            (unreadableCount > 0 ? "No readable transfer attempts." : "No transfer attempts yet."))
                         .foregroundColor(.secondary)
                 } else {
                     HStack {
@@ -122,7 +134,8 @@ struct TransferHistoryWorkspace: View {
                     if !searchIsCurrent {
                         ProgressView("Searching History…")
                     } else if results.isEmpty {
-                        Text("No transfer records match your search.")
+                        Text(batchScope == nil || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || filter != .all ?
+                             "No transfer records match your search." : "No attempts are linked to this receipt.")
                             .foregroundColor(.secondary)
                     } else {
                         if pageCount > 1 {
@@ -213,6 +226,7 @@ struct TransferHistoryWorkspace: View {
         }
         .onChange(of: query) { _ in if status == .ready { updateResults() } }
         .onChange(of: filter) { _ in if status == .ready { updateResults() } }
+        .onChange(of: batchScope) { _ in if status == .ready { updateResults() } }
         .onDisappear { fileWork?.cancel(); searchWork?.cancel(); refreshWork?.cancel() }
         .fileImporter(isPresented: $pickingRelink, allowedContentTypes:
             folderRelinkTarget != nil || sharedRelinkTarget?.candidate.outputSet != nil ? [.folder] : [.data]) { result in
@@ -355,7 +369,8 @@ struct TransferHistoryWorkspace: View {
             selection = nil
             fileCheck = nil
         }
-        if term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && targetFilter == .all {
+        let targetBatch = key.batchID
+        if term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && targetFilter == .all && targetBatch == nil {
             publishResults(snapshot, for: key, preserving: position)
             return
         }
@@ -364,7 +379,8 @@ struct TransferHistoryWorkspace: View {
             do {
                 try await Task.sleep(nanoseconds: 120_000_000)
                 let task = Task.detached(priority: .userInitiated) {
-                    try TransferJournal.Record.search(snapshot, query: term, state: targetFilter.state, failed: targetFilter.failedOnly)
+                    try TransferJournal.Record.search(snapshot, query: term, state: targetFilter.state,
+                                                      failed: targetFilter.failedOnly, batchID: targetBatch)
                 }
                 let matched = try await withTaskCancellationHandler {
                     try await task.value
@@ -445,6 +461,7 @@ struct TransferHistoryWorkspace: View {
             attemptOrdinals = ordinals
             sharedEntries = merged.sharedEntries
             records = merged.records
+            if let scoped = batchScope, scoped != latestBatch?.id, scoped != previousBatch?.id { batchScope = nil }
             updateResults(preserving: previousKey == searchKey ? position : nil)
             sharedHistoryLimited = shared.limited
             unreadableCount = snapshot?.unreadableCount ?? 0
