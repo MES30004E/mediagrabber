@@ -536,7 +536,7 @@ private struct PreviewWorkspace: View {
                     }
                 }
                 if let batchRun {
-                    BatchRunPanel(run: batchRun) { review in
+                    BatchRunPanel(run: batchRun, pause: batchPause) { review in
                         guard canUseHistoryInput, self.batchRun?.id == batchRun.id, !review.links.isEmpty else { return }
                         let guidance = review.links.count > PreviewState.maximumInputs
                             ? "Choose Split Input for Review before analysing."

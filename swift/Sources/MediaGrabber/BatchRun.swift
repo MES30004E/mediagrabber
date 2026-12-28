@@ -70,6 +70,7 @@ final class BatchRun: ObservableObject {
     }
 
     var completedCount: Int { completedIDs.count }
+    var allWaiting: Set<UUID> { finished ? [] : waitingIDs }
     var pageCount: Int { (items.count + Self.pageSize - 1) / Self.pageSize }
 
     func page(_ index: Int) -> [Row] {
@@ -101,17 +102,20 @@ final class BatchRun: ObservableObject {
     }
 
     func waiting(in selection: Set<UUID>) -> Set<UUID> {
-        finished ? [] : waitingIDs.intersection(selection)
+        allWaiting.intersection(selection)
     }
 
     @discardableResult
-    func cancelWaiting(_ confirmed: Set<UUID>) -> Int {
+    func cancelWaiting(_ confirmed: Set<UUID>, resuming pause: BatchPause? = nil) -> Int {
         let cancelled = waiting(in: confirmed)
         guard !cancelled.isEmpty else { return 0 }
         objectWillChange.send()
         for id in cancelled { states[id] = .cancelled }
         waitingIDs.subtract(cancelled)
         cancelledCount += cancelled.count
+        // Let the scheduler settle its receipt when there is nothing left
+        // to start. An active worker still owns its current transfer.
+        if waitingIDs.isEmpty { pause?.resume() }
         return cancelled.count
     }
 

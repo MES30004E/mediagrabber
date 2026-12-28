@@ -1312,3 +1312,11 @@ row. Older History rows remain readable in Full History and aren’t guessed
 into a receipt. This does not save inputs or make a batch replayable. Swift
 regression coverage exercises scoped History and reopened real-worker fixture
 journals; hosted execution is pending.
+
+**Cancel Waiting Items** accepts either the selected rows on the visible page
+or every waiting row in the batch. One confirmation captures the target IDs.
+Items that begin checking or downloading before confirmation are unaffected.
+If no waiting items remain, the paused scheduler wakes only to save the final
+counts and finish; it does not start another transfer. Cancelled rows remain
+visible and no output or History records are removed. A 5,000-row model test
+and paused-worker regression still need hosted Swift execution.

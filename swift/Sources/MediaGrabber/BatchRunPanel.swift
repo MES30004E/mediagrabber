@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 struct BatchRunPanel: View {
     @ObservedObject var run: BatchRun
+    let pause: BatchPause?
     let stageFreshReview: (BatchRun.FreshReview) -> Void
     @State private var page = 0
     @State private var clearing = false
@@ -20,8 +21,13 @@ struct BatchRunPanel: View {
         let ids: Set<UUID>
     }
 
+    private struct CancelRequest {
+        let ids: Set<UUID>
+        let allPages: Bool
+    }
+
     @State private var request: ClearRequest?
-    @State private var cancelRequest: ClearRequest?
+    @State private var cancelRequest: CancelRequest?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -77,21 +83,26 @@ struct BatchRunPanel: View {
             } message: { target in
                 Text("Remove \(target.ids.count) completed items from this list? Files and download History will be kept.")
             }
-            Button("Cancel Selected Waiting Items…") {
-                guard !selectedWaiting.isEmpty else { return }
-                cancelRequest = ClearRequest(ids: selectedWaiting)
-                cancelling = true
+            Menu("Cancel Waiting Items") {
+                Button("Selected on This Page…") {
+                    requestCancellation(run.waiting(in: selected), allPages: false)
+                }
+                .disabled(selectedWaiting.isEmpty)
+                Button("All Waiting in This Batch…") {
+                    requestCancellation(run.allWaiting, allPages: true)
+                }
             }
-            .disabled(selectedWaiting.isEmpty)
+            .disabled(run.allWaiting.isEmpty)
             .alert("Cancel waiting items?", isPresented: $cancelling, presenting: cancelRequest) { target in
                 Button("Cancel Waiting Items", role: .destructive) {
-                    let count = run.cancelWaiting(target.ids)
+                    let count = run.cancelWaiting(target.ids, resuming: pause)
                     cancelledMessage = count > 0 ? "Cancelled \(count) waiting items." : "No selected items were still waiting."
                     cancelRequest = nil
                 }
                 Button("Keep Items", role: .cancel) { cancelRequest = nil }
             } message: { target in
-                Text("Cancel up to \(target.ids.count) selected items on this page? Items that have started checking or downloading will keep running.")
+                let scope = target.allPages ? "waiting items across this batch" : "selected items on this page"
+                Text("Cancel up to \(target.ids.count) \(scope)? Items that have started checking or downloading will keep running.")
             }
             if let review = run.freshReview(for: selected) {
                 Button("Review Selected Unfinished Items…") {
@@ -130,6 +141,12 @@ struct BatchRunPanel: View {
         guard run.completedCount > 0 else { return }
         request = ClearRequest(ids: run.completedIDs)
         clearing = true
+    }
+
+    private func requestCancellation(_ ids: Set<UUID>, allPages: Bool) {
+        guard !ids.isEmpty else { return }
+        cancelRequest = CancelRequest(ids: ids, allPages: allPages)
+        cancelling = true
     }
 
     private func confirmClear(_ target: ClearRequest) {

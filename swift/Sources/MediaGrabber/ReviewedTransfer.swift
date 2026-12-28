@@ -202,6 +202,9 @@ enum ReviewedTransfer {
                 throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: false)
             }
             await batchProgress(.init(selected: rows.count, result: result))
+            // A single confirmation can cancel every remaining row. Their
+            // count is already saved; avoid a receipt rewrite for each one.
+            if result.accountedFor == rows.count { break }
         }
         if Task.isCancelled {
             try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted, interruption: .stopped)

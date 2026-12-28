@@ -47,6 +47,24 @@ final class BatchRunTests: XCTestCase {
     }
 
     @MainActor
+    func testCancelAllWaitingSpansPagesAndSparesItemThatStartedDuringConfirmation() async {
+        let items = (0..<5_000).map { BatchRun.Item(id: UUID(), title: "Fixture \($0)", initial: $0 == 250 ? .held : .waiting) }
+        let run = BatchRun(items: items)
+        XCTAssertEqual(run.beginChecking(items[0].id), .start)
+        run.apply(.init(id: items[0].id, status: .completed))
+        let confirmed = run.allWaiting
+        XCTAssertEqual(confirmed.count, 4_998)
+
+        XCTAssertEqual(run.beginChecking(items[1].id), .start)
+        XCTAssertEqual(run.cancelWaiting(confirmed), 4_997)
+        XCTAssertTrue(run.allWaiting.isEmpty)
+        XCTAssertEqual(run.page(0).prefix(3).map(\.status), [.completed, .checking, .cancelled])
+        XCTAssertEqual(run.page(1)[50].status, .held)
+        XCTAssertEqual(run.page(24).last?.status, .cancelled)
+        XCTAssertEqual(run.cancelWaiting(confirmed), 0)
+    }
+
+    @MainActor
     func testForceShowsVerifiedCopiesAsWaitingAndNeverPromotesHeldRows() async {
         let decisions: [ArchiveBatchReview.Decision] = [.ready, .existing, .held, .deferred, .repeated]
         XCTAssertEqual(decisions.map { BatchRun.Status(decision: $0, forceVerified: false) },
