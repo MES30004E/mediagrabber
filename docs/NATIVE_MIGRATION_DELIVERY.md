@@ -1276,3 +1276,11 @@ probe checks both outputs and History afterwards. It uses the same clear
 handlers as the UI but does not simulate a click on the OS dialog. The Python
 gate rejects missing, duplicate, or contradictory evidence. Hosted execution
 and visual review of the Swift controls are still pending.
+
+**Pause After Current Item** waits for the current item to finish and for its
+receipt update to be saved, then blocks admission of the next item. **Resume
+Batch** continues the same reviewed worker session and rechecks the next
+item normally; **Stop Batch** also works while waiting. The pause is only
+in memory and does not claim to suspend an active transfer or restore it
+after app exit. Swift regressions cover cancellation at the pause boundary and
+the real worker sequence; hosted execution is pending.

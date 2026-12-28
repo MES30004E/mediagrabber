@@ -115,6 +115,8 @@ enum ReviewedTransfer {
         overrides: [UUID: TransferPreferences] = [:],
         forceVerified: Bool = false,
         confirmedParent: TransferDestination.ConfirmedParent? = nil,
+        pause: BatchPause? = nil,
+        batchPaused: @escaping @MainActor @Sendable () -> Void = {},
         itemStarted: @escaping @MainActor @Sendable (Int, Int, TransferStop) -> Void = { _, _, _ in },
         itemUpdated: @escaping @MainActor @Sendable (BatchRun.Update) -> Void = { _ in },
         batchProgress: @escaping @MainActor @Sendable (BatchProgress) -> Void = { _ in },
@@ -149,6 +151,7 @@ enum ReviewedTransfer {
         var eligibleCount = eligible.count
         for (row, decision) in eligible {
             do {
+                try await pause?.waitBeforeNextItem(onWait: batchPaused)
                 try Task.checkCancellation()
                 await itemUpdated(.init(id: row.id, status: .checking))
                 let stop = TransferStop(owner: owner)

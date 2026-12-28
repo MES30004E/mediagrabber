@@ -260,6 +260,9 @@ private struct PreviewWorkspace: View {
     @State private var transferProgress: TransferProgressSnapshot?
     @State private var batchProgress: ReviewedTransfer.BatchProgress?
     @State private var batchRun: BatchRun?
+    @State private var batchPause: BatchPause?
+    @State private var pauseRequested = false
+    @State private var batchPaused = false
     @State private var stopControl: TransferStop?
     @State private var stopPending = false
     @State private var discardingReview = false
@@ -491,6 +494,25 @@ private struct PreviewWorkspace: View {
                     Text(inputIssue.message).foregroundColor(.secondary)
                 }
                 if transferring {
+                    if runningBatch && !stopPending, let batchPause, (batchProgress?.remaining ?? 0) > 0 {
+                        if batchPaused {
+                            Label("Batch paused. Waiting items will not start.", systemImage: "pause.circle")
+                                .foregroundColor(.secondary)
+                        } else if pauseRequested {
+                            Text("The current item will finish before the batch pauses.").foregroundColor(.secondary)
+                        }
+                        Button(batchPaused ? "Resume Batch" : (pauseRequested ? "Keep Batch Running" : "Pause After Current Item")) {
+                            if pauseRequested {
+                                batchPause.resume()
+                                pauseRequested = false
+                                if batchPaused { status = "Checking the next item…" }
+                                batchPaused = false
+                            } else {
+                                batchPause.pause()
+                                pauseRequested = true
+                            }
+                        }
+                    }
                     if let batchProgress {
                         Text(batchProgress.label)
                             .foregroundColor(.secondary)
@@ -508,7 +530,7 @@ private struct PreviewWorkspace: View {
                             ProgressView(update.stage)
                         }
                         Text(transferRateLabel(update)).foregroundColor(.secondary)
-                    } else {
+                    } else if !batchPaused {
                         ProgressView(stopControl == nil ? "Checking download history…" : "Preparing transfer…")
                     }
                 }
@@ -1078,6 +1100,9 @@ private struct PreviewWorkspace: View {
                 transferProgress = nil
                 batchProgress = nil
                 batchRun?.finish()
+                batchPause = nil
+                pauseRequested = false
+                batchPaused = false
                 stopControl = nil
                 stopPending = false
                 discardingReview = false
@@ -1112,6 +1137,8 @@ private struct PreviewWorkspace: View {
                             let scoped = intent.parent.startAccessingSecurityScopedResource()
                             defer { if scoped { intent.parent.stopAccessingSecurityScopedResource() } }
                             if let batch = intent.batch {
+                                let pause = BatchPause()
+                                batchPause = pause
                                 let selected = intent.selection
                                 let rows = value.state.tableRows.filter { selected.contains($0.id) }
                                 batchRun = BatchRun(items: zip(rows, batch.review.decisions).map { row, decision in
@@ -1123,6 +1150,11 @@ private struct PreviewWorkspace: View {
                                 let result = try await ReviewedTransfer.batch(selection: preview, preview: value,
                                     owner: owner, parent: intent.parent, journal: journal, confirmed: batch, preferences: intent.preferences,
                                     overrides: intent.overrides, forceVerified: intent.force, confirmedParent: intent.confirmedParent,
+                                    pause: pause, batchPaused: {
+                                        guard !stopPending else { return }
+                                        batchPaused = true
+                                        status = "Batch paused."
+                                    },
                                     itemStarted: { index, count, stop in
                                         stopControl = stop
                                         transferProgress = nil
