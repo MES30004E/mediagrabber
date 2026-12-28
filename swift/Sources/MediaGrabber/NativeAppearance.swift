@@ -32,7 +32,38 @@ enum NativeAppearance: String, CaseIterable {
     }
 }
 
+@MainActor
 struct NativeSettings: View {
+    @Binding var appearance: NativeAppearance
+    @Binding var savedDownloadFolder: Data
+    let readiness: NativeReadinessCheck
+    let service: PreviewService?
+    let transfersEnabled: Bool
+
+    var body: some View {
+        TabView {
+            NativeGeneralSettings(appearance: $appearance, savedDownloadFolder: $savedDownloadFolder)
+                .tabItem { Label("General", systemImage: "gear") }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Download Setup").font(.headline)
+                    ReadinessControls(readiness: readiness, service: service, transfersEnabled: transfersEnabled)
+                    Divider()
+                    Text("Private media (optional)").font(.headline)
+                    Text("For a private playlist or Watch Later, open Authentication in Download and choose an authorized session for that review. Public review does not require signing in.")
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+            }
+            .tabItem { Label("Setup", systemImage: "checkmark.circle") }
+        }
+        .frame(width: 440, height: 365)
+    }
+}
+
+private struct NativeGeneralSettings: View {
     @Binding var appearance: NativeAppearance
     @Binding var savedDownloadFolder: Data
     @State private var pickingFolder = false
@@ -40,6 +71,25 @@ struct NativeSettings: View {
     @State private var folderMessage: String?
 
     var body: some View {
+        ScrollView { form }
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+            guard case .success(let folder) = result, !checkingFolder else { return }
+            checkingFolder = true
+            folderMessage = nil
+            Task { @MainActor in
+                defer { checkingFolder = false }
+                do {
+                    savedDownloadFolder = try await Task.detached(priority: .utility) {
+                        try TransferDestination.DefaultFolder.select(folder).savedData()
+                    }.value
+                } catch {
+                    folderMessage = "That folder couldn’t be verified. The default was not changed."
+                }
+            }
+        }
+    }
+
+    private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("General").font(.headline)
             Picker("Appearance", selection: $appearance) {
@@ -80,22 +130,7 @@ struct NativeSettings: View {
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
-        .frame(width: 400, alignment: .leading)
-        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
-            guard case .success(let folder) = result, !checkingFolder else { return }
-            checkingFolder = true
-            folderMessage = nil
-            Task { @MainActor in
-                defer { checkingFolder = false }
-                do {
-                    savedDownloadFolder = try await Task.detached(priority: .utility) {
-                        try TransferDestination.DefaultFolder.select(folder).savedData()
-                    }.value
-                } catch {
-                    folderMessage = "That folder couldn’t be verified. The default was not changed."
-                }
-            }
-        }
     }
 }

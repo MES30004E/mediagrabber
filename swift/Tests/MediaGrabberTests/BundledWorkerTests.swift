@@ -25,6 +25,7 @@ final class BundledWorkerTests: XCTestCase {
         XCTAssertEqual(DownloadReadiness.buildIdentity(version: "/private/path", revision: "https://example.test"), "unknown")
     }
 
+    @MainActor
     func testReadinessUsesRealWorkerWithoutSubmittingAnalysis() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -34,10 +35,38 @@ final class BundledWorkerTests: XCTestCase {
         let service = PreviewService(configuration: WorkerConfiguration(executable: URL(fileURLWithPath: python),
             arguments: [root.appendingPathComponent("tests/backend_transfer_fixture.py").path],
             workingDirectory: root, environment: environment))
-        let result = try await service.checkRuntime()
-        XCTAssertEqual(result.mediaToolsPresent, ["ffmpeg": true, "ffprobe": true])
-        XCTAssertFalse(result.durableJobs)
-        XCTAssertTrue(DownloadReadiness.workerResult(result).contains("Codecs and online access were not tested"))
+        let readiness = NativeReadinessCheck()
+        let task = try XCTUnwrap(readiness.start {
+            let result = try await service.checkRuntime()
+            XCTAssertFalse(result.durableJobs)
+            return result
+        })
+        XCTAssertNil(readiness.start { throw CancellationError() })
+        XCTAssertFalse(readiness.beginReview())
+        await task.value
+        XCTAssertEqual(readiness.status, .responding)
+        XCTAssertEqual(readiness.tools, ["ffmpeg": true, "ffprobe": true])
+        XCTAssertTrue(readiness.message?.contains("Codecs and online access were not tested") == true)
+        XCTAssertTrue(readiness.beginReview())
+        XCTAssertTrue(readiness.beginReview())
+        readiness.endReview()
+        XCTAssertNil(readiness.start { throw CancellationError() })
+        readiness.endReview()
+    }
+
+    @MainActor
+    func testCancelledReadinessKeepsItsSlotUntilCleanupAndClearsTheResult() async throws {
+        let readiness = NativeReadinessCheck()
+        let task = try XCTUnwrap(readiness.start { throw CancellationError() })
+        readiness.cancel()
+        XCTAssertTrue(readiness.isChecking)
+        XCTAssertFalse(readiness.beginReview())
+        await task.value
+        XCTAssertFalse(readiness.isChecking)
+        XCTAssertEqual(readiness.status, .cancelled)
+        XCTAssertNil(readiness.tools)
+        XCTAssertTrue(readiness.beginReview())
+        readiness.endReview()
     }
 
     func testDownloadReadinessDoesNotMistakeAnalysisForTransferPermission() {

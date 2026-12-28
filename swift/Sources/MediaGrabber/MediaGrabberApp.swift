@@ -4,8 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @main
+@MainActor
 struct MediaGrabberApp: App {
     @StateObject private var library = MediaGrabberApp.makeLibrary()
+    @StateObject private var readiness = NativeReadinessCheck()
     @State private var journal = MediaGrabberApp.transferJournal()
     @AppStorage("NativeAppearance-v1") private var savedAppearance = NativeAppearance.system.rawValue
     @AppStorage("NativeDefaultDownloadFolder-v1") private var savedDownloadFolder = Data()
@@ -75,25 +77,30 @@ struct MediaGrabberApp: App {
     var body: some Scene {
         WindowGroup("MediaGrabber") {
             let service = previewService()
-            let packaging = Bundle.main.object(forInfoDictionaryKey: "MediaGrabberMediaPackaging") as? String
-            let downloadsEnabled = Bundle.main.object(forInfoDictionaryKey: "MediaGrabberReviewedDownloads") as? Bool == true
-            let allowsTransfers = BundledWorker.permitsReviewedDownloads(service?.configuration,
-                packaging: packaging, enabled: downloadsEnabled) || Self.experimentalState() != nil
-            MainWorkspace(service: service, library: library, journal: journal, allowsTransfers: allowsTransfers,
+            MainWorkspace(service: service, library: library, journal: journal, allowsTransfers: allowsTransfers(service), readiness: readiness,
                           savedDownloadFolder: $savedDownloadFolder)
                 .onAppear { applyAppearance(NativeAppearance(savedValue: savedAppearance)) }
                 .onChange(of: savedAppearance) { value in applyAppearance(NativeAppearance(savedValue: value)) }
         }
         Settings {
+            let service = previewService()
             NativeSettings(appearance: Binding(
                 get: { NativeAppearance(savedValue: savedAppearance) },
                 set: { value in
                     savedAppearance = value.rawValue
                     applyAppearance(value)
                 }
-            ), savedDownloadFolder: $savedDownloadFolder)
+            ), savedDownloadFolder: $savedDownloadFolder, readiness: readiness, service: service,
+               transfersEnabled: journal != nil && allowsTransfers(service))
             .onAppear { applyAppearance(NativeAppearance(savedValue: savedAppearance)) }
         }
+    }
+
+    private func allowsTransfers(_ service: PreviewService?) -> Bool {
+        let packaging = Bundle.main.object(forInfoDictionaryKey: "MediaGrabberMediaPackaging") as? String
+        let downloadsEnabled = Bundle.main.object(forInfoDictionaryKey: "MediaGrabberReviewedDownloads") as? Bool == true
+        return BundledWorker.permitsReviewedDownloads(service?.configuration,
+            packaging: packaging, enabled: downloadsEnabled) || Self.experimentalState() != nil
     }
 
     @MainActor
@@ -166,11 +173,13 @@ struct MediaGrabberApp: App {
     #endif
 }
 
+@MainActor
 private struct MainWorkspace: View {
     let service: PreviewService?
     let library: LibraryStore
     let journal: TransferJournal?
     let allowsTransfers: Bool
+    let readiness: NativeReadinessCheck
     @Binding var savedDownloadFolder: Data
     @State private var destination: Destination? = .download
     @State private var conversionInput: URL?
@@ -208,7 +217,7 @@ private struct MainWorkspace: View {
             ZStack {
                 // Keep the preview's input and selection while browsing Library.
                 PreviewWorkspace(service: service, journal: allowsTransfers ? journal : nil, historyReviewInput: $historyReviewInput,
-                                 isVisible: destination == .download, savedDownloadFolder: $savedDownloadFolder)
+                                 isVisible: destination == .download, readiness: readiness, savedDownloadFolder: $savedDownloadFolder)
                     .opacity(destination == .download ? 1 : 0)
                     .allowsHitTesting(destination == .download)
                     .accessibilityHidden(destination != .download)
@@ -255,11 +264,13 @@ private struct MainWorkspace: View {
     }
 }
 
+@MainActor
 private struct PreviewWorkspace: View {
     let service: PreviewService?
     let journal: TransferJournal?
     @Binding var historyReviewInput: URL?
     let isVisible: Bool
+    @ObservedObject var readiness: NativeReadinessCheck
     @Binding var savedDownloadFolder: Data
     @State private var confirmingHistoryInput = false
     @State private var input = ""
@@ -305,11 +316,6 @@ private struct PreviewWorkspace: View {
     @State private var authentication = NativeAuthentication()
     @State private var showingAuthentication = false
     @State private var mediaToolNotice: String?
-    @State private var runtimeCheck: Task<Void, Never>?
-    @State private var runtimeMessage: String?
-    @State private var runtimeStatus = DownloadReadiness.WorkerStatus.notChecked
-    @State private var runtimeTools: [String: Bool]?
-    @State private var readinessCopied = false
     @State private var reviewedMediaTools: [String: Bool]?
     @State private var choosingCookieExport = false
     @State private var preferencesBySource: [UUID: TransferPreferences] = [:]
@@ -419,26 +425,7 @@ private struct PreviewWorkspace: View {
                     .disabled(work != nil || !isVisible)
                 if !transferring {
                     DisclosureGroup("Download Readiness") {
-                        Text(DownloadReadiness.scope(workerAvailable: service != nil, transfersEnabled: journal != nil))
-                            .foregroundColor(.secondary)
-                        if service != nil {
-                            Button(runtimeCheck == nil ? "Check Media Worker" : "Cancel Worker Check") {
-                                if let runtimeCheck { runtimeCheck.cancel() }
-                                else { checkRuntime() }
-                            }
-                            .disabled(work != nil)
-                            if let runtimeMessage { Text(runtimeMessage).foregroundColor(.secondary) }
-                        }
-                        Button(readinessCopied ? "Readiness Summary Copied" : "Copy Readiness Summary") {
-                            let summary = DownloadReadiness.supportSummary(workerAvailable: service != nil,
-                                transfersEnabled: journal != nil, status: runtimeStatus,
-                                ffmpeg: runtimeTools?["ffmpeg"], ffprobe: runtimeTools?["ffprobe"],
-                                version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                                revision: Bundle.main.object(forInfoDictionaryKey: "MediaGrabberSourceRevision") as? String)
-                            NSPasteboard.general.clearContents()
-                            readinessCopied = NSPasteboard.general.setString(summary, forType: .string)
-                        }
-                        .disabled(runtimeCheck != nil)
+                        ReadinessControls(readiness: readiness, service: service, transfersEnabled: journal != nil)
                     }
                 }
                 if !inputGroups.isEmpty {
@@ -771,7 +758,7 @@ private struct PreviewWorkspace: View {
             HStack {
                 Button("Analyse", action: analyse)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!isVisible || service == nil || work != nil || runtimeCheck != nil ||
+                    .disabled(!isVisible || service == nil || work != nil || readiness.isChecking ||
                               inputIssue != nil || connection.configuration == nil)
                 if work != nil {
                     Button(cancelLabel, action: stopWork)
@@ -919,7 +906,7 @@ private struct PreviewWorkspace: View {
             .padding(20)
             .frame(minWidth: 530)
         }
-        .onDisappear { work?.cancel(); runtimeCheck?.cancel(); clearBatchReview() }
+        .onDisappear { work?.cancel(); clearBatchReview() }
     }
 
     private func selectDownloadRows(_ selected: Set<UUID>, onPage page: Set<UUID>) {
@@ -1091,7 +1078,7 @@ private struct PreviewWorkspace: View {
 
     private var historyInputAction: PreviewState.HistoryInputAction {
         PreviewState.historyInputAction(input: input, hasInputGroups: !inputGroups.isEmpty,
-            isBusy: !isVisible || work != nil || runtimeCheck != nil || pickingFolder || confirming)
+            isBusy: !isVisible || work != nil || readiness.isChecking || pickingFolder || confirming)
     }
 
     private var canUseHistoryInput: Bool { historyInputAction != .unavailable }
@@ -1156,9 +1143,9 @@ private struct PreviewWorkspace: View {
     }
 
     private func analyse() {
-        guard isVisible, let base = service, work == nil, runtimeCheck == nil, let route = connection.configuration else { return }
+        guard isVisible, let base = service, work == nil, let route = connection.configuration,
+              inputIssue == nil, readiness.beginReview() else { return }
         let service = base.using(route, authentication: authentication)
-        guard inputIssue == nil else { return }
         clearBatchReview()
         batchRun = nil
         canSplitFailedGroup = false
@@ -1195,6 +1182,7 @@ private struct PreviewWorkspace: View {
                 runningBatch = false
                 analysisCount = nil
                 work = nil
+                readiness.endReview()
             }
             do {
                 let result: PreviewState
@@ -1359,29 +1347,6 @@ private struct PreviewWorkspace: View {
                         status = "Analysis couldn’t finish. Check the worker setup and try again."
                     }
                 }
-            }
-        }
-    }
-
-    @MainActor
-    private func checkRuntime() {
-        guard let service, work == nil, runtimeCheck == nil else { return }
-        runtimeMessage = "Checking the media worker…"
-        readinessCopied = false
-        runtimeStatus = .notChecked
-        runtimeTools = nil
-        runtimeCheck = Task { @MainActor in
-            defer { runtimeCheck = nil }
-            do {
-                let capabilities = try await service.checkRuntime()
-                try Task.checkCancellation()
-                runtimeStatus = .responding
-                runtimeTools = capabilities.mediaToolsPresent
-                runtimeMessage = DownloadReadiness.workerResult(capabilities)
-            } catch {
-                runtimeStatus = Task.isCancelled ? .cancelled : .failed
-                runtimeMessage = Task.isCancelled ? "Worker check cancelled." :
-                    "The media worker didn’t respond. Try a complete, compatible MediaGrabber bundle."
             }
         }
     }

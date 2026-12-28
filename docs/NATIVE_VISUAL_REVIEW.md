@@ -51,6 +51,11 @@ Open the full-size PNGs before recording findings:
   one-off alternative. Cancel the transfer confirmation: no attempt folder
   should appear. Then rename the saved folder, create an empty replacement
   at its old path, and verify the default is refused without writing there.
+- Open **Settings → Setup** and run the media worker check. Confirm that
+  Download Readiness shows the same result, that the two views cannot
+  launch simultaneous checks, and that the copied summary contains no
+  file paths, account details or links. Repeat while a review is active:
+  the check should be disabled until the review ends.
 - Review Batch Items and the Clear Completed confirmation on a disposable
   batch. The `batch-*` captures show the real two-item loopback batch before
   clearing. Check whether the table, outcomes and Clear Completed action are

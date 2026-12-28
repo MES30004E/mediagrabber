@@ -1351,3 +1351,12 @@ The confirmation still binds each attempt to the checked folder. This does
 not select an installation destination or alter the Python fallback. Swift
 tests cover remapping and replacement; native picker, persistence and
 removable-drive behavior still require hosted and manual qualification.
+
+Native Settings now has a **Setup** tab with the existing offline worker
+probe, build capability, separate FFmpeg/FFprobe results, and a redacted
+support summary. Download and Settings share one probe and one result for
+the launch. The probe cannot start during an owned review, and cancelling
+does not let a review run until the probe worker has settled. The Setup
+tab explains where to choose an authorized session; it never opens a site,
+reads credentials, or claims to verify a session. The normal app still
+needs hosted Swift qualification and a new-user review of both tabs.
