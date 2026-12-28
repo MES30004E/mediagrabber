@@ -7,6 +7,13 @@ import MediaGrabberPOSIX
 /// A new child of an explicitly chosen existing directory. Reservation never
 /// creates missing parents, reuses an existing child, or grants cleanup rights.
 struct TransferDestination: Sendable {
+    struct ConfirmedParent: Sendable {
+        fileprivate let directory: URL
+        fileprivate let volumeID: UUID
+        fileprivate let device: dev_t
+        fileprivate let inode: ino_t
+    }
+
     struct FileEvidence: Codable, Equatable, Sendable {
         let path: String
         let size: Int64
@@ -114,28 +121,58 @@ struct TransferDestination: Sendable {
         return (try? location.validateIdentity()) != nil && observed == evidence ? .verified : .unverified
     }
 
-    static func reserve(
-        in parent: URL, attempt: UUID = UUID(),
-        volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.writableLocalVolume($0) }
-    ) throws -> Self {
+    private static func openParent(
+        _ parent: URL, volumeAt: @Sendable (URL) -> UUID?
+    ) throws -> (ConfirmedParent, Int32) {
         guard parent.isFileURL, parent.host == nil || parent.host == "" || parent.host == "localhost",
               parent.path.hasPrefix("/"), !parent.path.utf8.contains(0) else {
             throw Failure.invalidParent
         }
         let root = parent.resolvingSymlinksInPath()
-        guard let volume = volumeAt(root) else { throw Failure.storageUnavailable }
         let parentFD = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard parentFD >= 0 else { throw Failure.invalidParent }
+        var opened = stat(), current = stat()
+        do {
+            guard let volume = volumeAt(root) else { throw Failure.storageUnavailable }
+            guard fstat(parentFD, &opened) == 0, lstat(root.path, &current) == 0,
+                  current.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR),
+                  current.st_dev == opened.st_dev, current.st_ino == opened.st_ino else { throw Failure.replaced }
+            return (.init(directory: root, volumeID: volume, device: opened.st_dev, inode: opened.st_ino), parentFD)
+        } catch {
+            _ = close(parentFD)
+            throw error
+        }
+    }
+
+    static func confirmParent(
+        _ parent: URL, volumeAt: @Sendable (URL) -> UUID? = { TransferDestination.writableLocalVolume($0) }
+    ) throws -> ConfirmedParent {
+        let (snapshot, fd) = try openParent(parent, volumeAt: volumeAt)
+        _ = close(fd)
+        return snapshot
+    }
+
+    static func reserve(
+        in parent: URL, attempt: UUID = UUID(),
+        volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.writableLocalVolume($0) },
+        confirmedParent: ConfirmedParent? = nil
+    ) throws -> Self {
+        let (opened, parentFD) = try openParent(parent, volumeAt: volumeAt)
         defer { _ = close(parentFD) }
+        if let confirmedParent {
+            guard opened.volumeID == confirmedParent.volumeID else { throw Failure.storageUnavailable }
+            guard opened.directory.path == confirmedParent.directory.path, opened.device == confirmedParent.device,
+                  opened.inode == confirmedParent.inode else { throw Failure.replaced }
+        }
         let name = "MediaGrabber-\(attempt.uuidString)"
-        let child = root.appendingPathComponent(name, isDirectory: true)
+        let child = opened.directory.appendingPathComponent(name, isDirectory: true)
         guard mkdirat(parentFD, name, 0o700) == 0 else { throw Failure.reservationFailed }
         var info = stat()
         guard fstatat(parentFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
-              info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) else {
+              info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR), info.st_dev == opened.device else {
             throw Failure.replaced
         }
-        let result = Self(directory: child, volumeID: volume, device: info.st_dev, inode: info.st_ino, volumeAt: volumeAt)
+        let result = Self(directory: child, volumeID: opened.volumeID, device: info.st_dev, inode: info.st_ino, volumeAt: volumeAt)
         try result.validateIdentity()
         return result
     }

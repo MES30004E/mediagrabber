@@ -27,6 +27,38 @@ final class TransferDestinationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: missing.path))
     }
 
+    func testConfirmedParentRefusesReplacementBetweenBatchItems() throws {
+        let root = try parent()
+        let selected = root.appendingPathComponent("selected", isDirectory: true)
+        try FileManager.default.createDirectory(at: selected, withIntermediateDirectories: false)
+        let volume = UUID()
+        let available: @Sendable (URL) -> UUID? = { _ in volume }
+        let confirmed = try TransferDestination.confirmParent(selected, volumeAt: available)
+        let first = try TransferDestination.reserve(in: selected, volumeAt: available, confirmedParent: confirmed)
+        try Data([7]).write(to: first.directory.appendingPathComponent("fixture.mp4"))
+        let moved = root.appendingPathComponent("moved", isDirectory: true)
+        try FileManager.default.moveItem(at: selected, to: moved)
+        try FileManager.default.createDirectory(at: selected, withIntermediateDirectories: false)
+
+        XCTAssertThrowsError(try TransferDestination.reserve(in: selected, volumeAt: available, confirmedParent: confirmed)) {
+            guard case TransferDestination.Failure.replaced = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: selected.path).isEmpty)
+        let oldFile = moved.appendingPathComponent(first.directory.lastPathComponent).appendingPathComponent("fixture.mp4")
+        XCTAssertEqual(try Data(contentsOf: oldFile), Data([7]))
+    }
+
+    func testConfirmedParentRefusesDifferentVolumeBeforeCreatingAttempt() throws {
+        let root = try parent()
+        let firstVolume = UUID(), differentVolume = UUID()
+        let confirmed = try TransferDestination.confirmParent(root, volumeAt: { _ in firstVolume })
+        XCTAssertThrowsError(try TransferDestination.reserve(in: root, volumeAt: { _ in differentVolume },
+                                                             confirmedParent: confirmed)) {
+            guard case TransferDestination.Failure.storageUnavailable = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+
     func testOutputMustBeNonemptyRegularFileInOwnedAttempt() throws {
         let root = try parent()
         let attempt = try TransferDestination.reserve(in: root)

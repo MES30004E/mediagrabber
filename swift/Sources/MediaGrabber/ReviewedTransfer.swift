@@ -39,11 +39,18 @@ enum ReviewedTransfer {
         let cancelled: Bool
         var needsAuthentication = false
         var timedOut = false
+        var destinationChanged = false
 
         var message: String {
             let state = cancelled ? "Batch stopped" : "Batch interrupted"
-            let recovery = needsAuthentication ? " Reconnect your session or choose another authorized method under Authentication, then analyse again." :
-                (timedOut ? " A transfer stopped reporting progress." : "")
+            let recovery: String
+            if needsAuthentication {
+                recovery = " Reconnect your session or choose another authorized method under Authentication, then analyse again."
+            } else if destinationChanged {
+                recovery = " The download folder changed or became unavailable. Reconnect the original drive or choose another folder."
+            } else {
+                recovery = timedOut ? " A transfer stopped reporting progress." : ""
+            }
             return "\(state): \(result.summary); \(selectedCount - result.accountedFor) not completed. Files were kept; see History.\(recovery)"
         }
     }
@@ -106,6 +113,7 @@ enum ReviewedTransfer {
         selection: PreviewState, preview: ReviewedPreview, owner: BackendClient,
         parent: URL, journal: TransferJournal, confirmed: ConfirmedBatch, preferences: TransferPreferences = .init(),
         overrides: [UUID: TransferPreferences] = [:],
+        confirmedParent: TransferDestination.ConfirmedParent? = nil,
         itemStarted: @escaping @MainActor @Sendable (Int, Int, TransferStop) -> Void = { _, _, _ in },
         batchProgress: @escaping @MainActor @Sendable (BatchProgress) -> Void = { _ in },
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void = { _ in }
@@ -125,6 +133,7 @@ enum ReviewedTransfer {
         }) else { throw PreparationFailure.mediaToolsUnavailable }
         var result = BatchResult()
         if Task.isCancelled { throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: true) }
+        let boundParent = try confirmedParent ?? TransferDestination.confirmParent(parent)
         result.existing = confirmed.review.existing
         result.held = confirmed.review.unavailable + confirmed.review.uncertain + confirmed.review.active + confirmed.review.deferred
         if confirmed.review.deferred > 0 { result.deferredChecks = confirmed.review.deferred }
@@ -142,7 +151,7 @@ enum ReviewedTransfer {
                 let nextDownload = result.completed + (result.failed ?? 0) + 1
                 let currentTotal = eligibleCount
                 let output = try await transfer(row.item, preview: preview, owner: owner, parent: parent,
-                    journal: journal, force: false, preferences: overrides[row.id] ?? preferences,
+                    journal: journal, force: false, preferences: overrides[row.id] ?? preferences, confirmedParent: boundParent,
                     stop: stop, timeoutNanoseconds: 300_000_000_000, continueOnSettledFailure: true,
                     started: { _ in itemStarted(nextDownload, currentTotal, stop) }, progress: progress)
                 result.completed += 1
@@ -162,7 +171,8 @@ enum ReviewedTransfer {
                         (needsAuthentication ? .authentication : (timedOut ? .inactivity : .transfer)))
                 try? await journal.updateBatchReceipt(receipt, result: result, state: .interrupted, interruption: interruption)
                 throw BatchInterrupted(result: result, selectedCount: rows.count,
-                    cancelled: cancelled, needsAuthentication: needsAuthentication, timedOut: timedOut)
+                    cancelled: cancelled, needsAuthentication: needsAuthentication, timedOut: timedOut,
+                    destinationChanged: !cancelled && destinationUnavailable(error))
             }
             do { try await journal.updateBatchReceipt(receipt, result: result) }
             catch {
@@ -179,9 +189,18 @@ enum ReviewedTransfer {
         return result
     }
 
+    static func destinationUnavailable(_ error: Error) -> Bool {
+        guard let failure = error as? TransferDestination.Failure else { return false }
+        switch failure {
+        case .invalidParent, .storageUnavailable, .replaced: return true
+        default: return false
+        }
+    }
+
     static func one(
         selection: PreviewState, sourceID: UUID, preview: ReviewedPreview, owner: BackendClient,
         parent: URL, journal: TransferJournal, force: Bool = false, preferences: TransferPreferences = .init(),
+        confirmedParent: TransferDestination.ConfirmedParent? = nil,
         stop: TransferStop? = nil,
         timeoutNanoseconds: UInt64 = 300_000_000_000,
         started: @escaping @MainActor @Sendable (TransferJournal.Admission) -> Void = { _ in },
@@ -192,13 +211,14 @@ enum ReviewedTransfer {
               selection.selected == [sourceID],
               let item = preview.state.item(withID: sourceID) else { throw BackendError.malformedFrame }
         return try await transfer(item, preview: preview, owner: owner, parent: parent, journal: journal,
-                                  force: force, preferences: preferences, stop: stop, timeoutNanoseconds: timeoutNanoseconds,
-                                  started: started, progress: progress)
+                                  force: force, preferences: preferences, confirmedParent: confirmedParent, stop: stop,
+                                  timeoutNanoseconds: timeoutNanoseconds, started: started, progress: progress)
     }
 
     private static func transfer(
         _ item: MorganBackendClient.MediaItem, preview: ReviewedPreview, owner: BackendClient,
         parent: URL, journal: TransferJournal, force: Bool, preferences: TransferPreferences,
+        confirmedParent: TransferDestination.ConfirmedParent?,
         stop: TransferStop?, timeoutNanoseconds: UInt64,
         continueOnSettledFailure: Bool = false,
         started: @escaping @MainActor @Sendable (TransferJournal.Admission) -> Void,
@@ -212,7 +232,8 @@ enum ReviewedTransfer {
         let admission: TransferJournal.Admission
         let destination: TransferDestination
         let record: UUID
-        switch try await journal.prepare(in: parent, mediaIdentity: identity, force: force, reviewedTitle: item.title) {
+        switch try await journal.prepare(in: parent, mediaIdentity: identity, force: force, reviewedTitle: item.title,
+                                         confirmedParent: confirmedParent) {
         case .held(let reason): throw Held(reason: reason)
         case .reserved(let decision, let reserved, let id):
             (admission, destination, record) = (decision, reserved, id)

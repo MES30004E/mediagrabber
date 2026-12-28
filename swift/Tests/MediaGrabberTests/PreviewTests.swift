@@ -245,6 +245,10 @@ final class PreviewTests: XCTestCase {
         try await checkReviewedBatch(failFirst: true)
     }
 
+    func testReviewedBatchStopsWhenItsConfirmedParentIsReplaced() async throws {
+        try await checkReviewedBatch(replaceParent: true)
+    }
+
     func testReviewedBatchStopsForSignInAndRecordsWhy() async throws {
         try await checkReviewedBatch(authFailure: true)
     }
@@ -285,7 +289,7 @@ final class PreviewTests: XCTestCase {
     }
 
     private func checkReviewedBatch(failFirst: Bool = false, holdSecond: Bool = false,
-                                    authFailure: Bool = false) async throws {
+                                    authFailure: Bool = false, replaceParent: Bool = false) async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -293,6 +297,9 @@ final class PreviewTests: XCTestCase {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: output) }
         let journal = TransferJournal(directory: output.appendingPathComponent("journal"))
+        let destination = output.appendingPathComponent("selected", isDirectory: true)
+        let relocated = output.appendingPathComponent("moved", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
         let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONPATH"] = root.appendingPathComponent("src").path
@@ -308,7 +315,7 @@ final class PreviewTests: XCTestCase {
         )).using(try XCTUnwrap(NativeConnection(mode: .socks, host: "127.0.0.1", port: "1080").configuration),
                  authentication: .init(allowBrowserSession: true, browser: .firefox))
         let firstStart = expectation(description: "First eligible transfer starts")
-        let secondStart = holdSecond || authFailure ? nil : expectation(description: "Second eligible transfer starts")
+        let secondStart = holdSecond || authFailure || replaceParent ? nil : expectation(description: "Second eligible transfer starts")
         do {
             let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
                 XCTAssertEqual(preview.state.selected.count, 3)
@@ -318,7 +325,7 @@ final class PreviewTests: XCTestCase {
                     holdSecond && $0 == "v1:youtube:BBCDEFGHIJK" ? .needsVerification : .new
                 }
                 return try await ReviewedTransfer.batch(selection: preview.state, preview: preview, owner: owner,
-                    parent: output, journal: journal,
+                    parent: destination, journal: journal,
                     confirmed: .init(request: preview.requestID, sources: rows.map(\.id), review: review),
                     preferences: .init(quality: .compact, output: .mkv, subtitles: .sidecar,
                                        subtitleSource: .automatic, subtitleLanguage: "zh-Hant"),
@@ -328,29 +335,47 @@ final class PreviewTests: XCTestCase {
                         if index == 1 { firstStart.fulfill() }
                         else if index == 2, let secondStart { secondStart.fulfill() }
                         else { XCTFail("Skipped or held item was counted as a transfer") }
+                    }, batchProgress: { progress in
+                        if replaceParent && progress.result.completed == 1 {
+                            do {
+                                try FileManager.default.moveItem(at: destination, to: relocated)
+                                try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+                            } catch { XCTFail("Couldn’t replace fixture destination: \(error)") }
+                        }
                     })
             }
-            XCTAssertFalse(authFailure)
+            XCTAssertFalse(authFailure || replaceParent)
             XCTAssertEqual(result, .init(completed: (holdSecond || failFirst) ? 1 : 2,
                                          held: holdSecond ? 1 : 0, repeated: 1, failed: failFirst ? 1 : nil))
             let receipt = try await journal.latestBatchReceipt()
             XCTAssertEqual(receipt?.state, .finished)
             XCTAssertEqual(receipt?.result, result)
         } catch let interruption as ReviewedTransfer.BatchInterrupted {
-            XCTAssertTrue(authFailure)
-            XCTAssertTrue(interruption.needsAuthentication)
-            XCTAssertTrue(interruption.message.contains("Authentication"))
-            XCTAssertFalse(interruption.message.contains("Enable a signed-in browser"))
-            XCTAssertEqual(interruption.result, .init(repeated: 1))
             let receipt = try await journal.latestBatchReceipt()
             XCTAssertEqual(receipt?.state, .interrupted)
-            XCTAssertEqual(receipt?.interruption, .authentication)
+            if replaceParent {
+                XCTAssertEqual(interruption.result, .init(completed: 1, repeated: 1))
+                XCTAssertTrue(interruption.message.contains("folder"))
+                XCTAssertEqual(receipt?.interruption, .transfer)
+                XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: destination.path).isEmpty)
+                let attempts = try FileManager.default.contentsOfDirectory(at: relocated, includingPropertiesForKeys: nil)
+                XCTAssertEqual(attempts.count, 1)
+                let saved = try XCTUnwrap(attempts.first).appendingPathComponent("reviewed-fixture.mp4")
+                XCTAssertEqual(try Data(contentsOf: saved), Data("synthetic transfer".utf8))
+            } else {
+                XCTAssertTrue(authFailure)
+                XCTAssertTrue(interruption.needsAuthentication)
+                XCTAssertTrue(interruption.message.contains("Authentication"))
+                XCTAssertFalse(interruption.message.contains("Enable a signed-in browser"))
+                XCTAssertEqual(interruption.result, .init(repeated: 1))
+                XCTAssertEqual(receipt?.interruption, .authentication)
+            }
         }
         await fulfillment(of: [firstStart] + (secondStart.map { [$0] } ?? []), timeout: 1)
         let records = try await journal.recover()
-        XCTAssertEqual(records.count, holdSecond || authFailure ? 1 : 2)
+        XCTAssertEqual(records.count, holdSecond || authFailure || replaceParent ? 1 : 2)
         XCTAssertEqual(records.filter { $0.state == .completed && $0.archiveAttempt != nil }.count,
-                       authFailure ? 0 : ((failFirst || holdSecond) ? 1 : 2))
+                       authFailure ? 0 : ((failFirst || holdSecond || replaceParent) ? 1 : 2))
         XCTAssertEqual(records.filter { $0.state == .interrupted }.count, failFirst || authFailure ? 1 : 0)
         XCTAssertEqual(records.compactMap(\.failureKind), authFailure ? [.authentication] : (failFirst ? [.download] : []))
         XCTAssertTrue(records.filter(\.hasConfirmedFailure).allSatisfy { $0.files.isEmpty && $0.archiveAttempt == nil })

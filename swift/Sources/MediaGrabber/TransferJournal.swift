@@ -618,6 +618,7 @@ actor TransferJournal {
     /// subsequent reservation so another window cannot start the same item.
     func prepare(
         in parent: URL, mediaIdentity: String?, force: Bool, reviewedTitle: String? = nil,
+        confirmedParent: TransferDestination.ConfirmedParent? = nil,
         volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }
     ) async throws -> Preparation {
         let identity = Self.reviewedMediaIdentity(mediaIdentity)
@@ -629,7 +630,7 @@ actor TransferJournal {
         case .existing, .storageUnavailable, .needsVerification, .active, .verificationBusy: return .held(decision)
         }
         try Task.checkCancellation()
-        let destination = try TransferDestination.reserve(in: parent)
+        let destination = try TransferDestination.reserve(in: parent, confirmedParent: confirmedParent)
         let record = try begin(destination: destination, mediaIdentity: identity, id: id,
                                identityLease: identityLease, reviewedTitle: reviewedTitle)
         return .reserved(decision, destination, record)

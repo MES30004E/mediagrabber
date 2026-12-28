@@ -1250,3 +1250,11 @@ chooses authentication again and starts a fresh analysis, then confirms a
 new transfer through the existing archive and ownership checks. This does
 not resume partial files or replay a batch. Hosted Swift verification is
 pending.
+
+Native Download snapshots the selected folder off the UI thread before showing
+confirmation. Both singles and batches check the resolved folder, volume UUID,
+device and inode before creating each fresh attempt through its opened parent
+directory. A replacement or different mounted volume stops the batch instead
+of receiving later items; files from completed items are kept. The folder
+snapshot is never persisted. Hosted filesystem and worker regressions are
+pending, along with real external-drive testing.
