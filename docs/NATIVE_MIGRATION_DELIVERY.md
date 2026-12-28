@@ -1293,3 +1293,13 @@ Cancelled rows remain visible and contribute to the batch receipt once it
 saves; older receipts still decode without this count. This is neither
 removal of files nor cancellation of the active transfer. Swift model,
 receipt and real-worker regressions still need hosted execution.
+
+After a native batch ends, **Review Selected Unfinished Items** can stage a
+fresh review of failed, interrupted, not-started, or cancelled rows selected
+on the current page. It rebuilds known HTTPS video links from stable IDs,
+keeps batch order, and reports omitted repeats and unsupported links before
+replacing the Download draft. It does not save the original request,
+reuse authentication, resume partial files, or auto-start analysis.
+Items that require private link parameters still need the original input.
+The original run remains visible until the next analysis. Hosted Swift
+verification of this recovery path is pending.

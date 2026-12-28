@@ -33,6 +33,7 @@ final class BatchRun: ObservableObject {
         let id: UUID
         let title: String
         let initial: Status
+        var mediaIdentity: String? = nil
     }
 
     struct Update: Sendable {
@@ -47,6 +48,12 @@ final class BatchRun: ObservableObject {
     }
 
     enum Start: Equatable, Sendable { case start, cancelled }
+
+    struct FreshReview {
+        let links: [String]
+        let missingLinkCount: Int
+        let duplicateLinkCount: Int
+    }
 
     let id = UUID()
     private var items: [Item]
@@ -112,6 +119,27 @@ final class BatchRun: ObservableObject {
         guard !finished, waitingIDs.contains(id) else { return .cancelled }
         apply(.init(id: id, status: .checking))
         return .start
+    }
+
+    func freshReview(for selection: Set<UUID>) -> FreshReview? {
+        guard finished, !selection.isEmpty else { return nil }
+        var links: [String] = []
+        var seen = Set<String>()
+        var missing = 0, duplicates = 0
+        for item in items where selection.contains(item.id) {
+            switch states[item.id] ?? item.initial {
+            case .failed, .interrupted, .notStarted, .cancelled, .waiting, .checking, .downloading:
+                guard let link = TransferJournal.freshReviewURL(for: item.mediaIdentity)?.absoluteString else {
+                    missing += 1
+                    continue
+                }
+                if seen.insert(link).inserted { links.append(link) }
+                else { duplicates += 1 }
+            default: break
+            }
+        }
+        guard !links.isEmpty || missing > 0 else { return nil }
+        return FreshReview(links: links, missingLinkCount: missing, duplicateLinkCount: duplicates)
     }
 
     func clearCompleted(_ confirmed: Set<UUID>) {

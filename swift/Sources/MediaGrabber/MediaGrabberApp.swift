@@ -535,7 +535,17 @@ private struct PreviewWorkspace: View {
                         ProgressView(stopControl == nil ? "Checking download history…" : "Preparing transfer…")
                     }
                 }
-                if let batchRun { BatchRunPanel(run: batchRun).id(batchRun.id) }
+                if let batchRun {
+                    BatchRunPanel(run: batchRun) { review in
+                        guard canUseHistoryInput, self.batchRun?.id == batchRun.id, !review.links.isEmpty else { return }
+                        let guidance = review.links.count > PreviewState.maximumInputs
+                            ? "Choose Split Input for Review before analysing."
+                            : "Choose Authentication if needed, then Analyse."
+                        stageReviewInput(review.links.joined(separator: "\n"),
+                            message: "Batch links ready. \(guidance)")
+                    }
+                    .id(batchRun.id)
+                }
                 if batchRun == nil && preview.stage == .ready && !preview.tableRows.isEmpty {
                     if let access = preview.reviewAccess {
                         Text(access.message)
@@ -1018,8 +1028,13 @@ private struct PreviewWorkspace: View {
 
     private func useHistoryInput(_ link: URL) {
         guard canUseHistoryInput, historyReviewInput == link else { return }
+        stageReviewInput(link.absoluteString,
+            message: "History link ready. If needed, choose Authentication, then Analyse. No download has started.")
+    }
+
+    private func stageReviewInput(_ text: String, message: String) {
         historyReviewInput = nil
-        input = link.absoluteString
+        input = text
         pendingGroupInput = nil
         updateInputs(input)
         clearBatchReview()
@@ -1027,7 +1042,7 @@ private struct PreviewWorkspace: View {
         preview = PreviewState()
         previewQuery = ""
         authentication.clearChoice()
-        status = "History link ready. If needed, choose Authentication, then Analyse. No download has started."
+        status = message
         inputFocused = true
     }
 
@@ -1144,7 +1159,8 @@ private struct PreviewWorkspace: View {
                                 let rows = value.state.tableRows.filter { selected.contains($0.id) }
                                 let currentRun = BatchRun(items: zip(rows, batch.review.decisions).map { row, decision in
                                     .init(id: row.id, title: row.item.title,
-                                          initial: .init(decision: decision, forceVerified: intent.force))
+                                          initial: .init(decision: decision, forceVerified: intent.force),
+                                          mediaIdentity: TransferJournal.reviewedMediaIdentity(row.item.mediaIdentity))
                                 })
                                 batchRun = currentRun
                                 review?.finish()

@@ -3,11 +3,14 @@ import SwiftUI
 @MainActor
 struct BatchRunPanel: View {
     @ObservedObject var run: BatchRun
+    let stageFreshReview: (BatchRun.FreshReview) -> Void
     @State private var page = 0
     @State private var clearing = false
     @State private var cancelling = false
     @State private var selection = Set<UUID>()
     @State private var cancelledMessage: String?
+    @State private var confirmingFreshReview = false
+    @State private var freshReview: BatchRun.FreshReview?
     @State private var expanded = true
     #if DEBUG
     @State private var mountedCompleted: Set<UUID> = []
@@ -24,7 +27,8 @@ struct BatchRunPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             let displayedPage = min(page, max(0, run.pageCount - 1))
             let rows = run.page(displayedPage)
-            let selectedWaiting = run.waiting(in: selection.intersection(rows.map(\.id)))
+            let selected = selection.intersection(rows.map(\.id))
+            let selectedWaiting = run.waiting(in: selected)
             DisclosureGroup("Batch Items", isExpanded: $expanded) {
                 if run.pageCount == 0 {
                     Text("No items to show. Download records are still in History.")
@@ -88,6 +92,24 @@ struct BatchRunPanel: View {
                 Button("Keep Items", role: .cancel) { cancelRequest = nil }
             } message: { target in
                 Text("Cancel up to \(target.ids.count) selected items on this page? Items that have started checking or downloading will keep running.")
+            }
+            if let review = run.freshReview(for: selected) {
+                Button("Review Selected Unfinished Items…") {
+                    freshReview = review
+                    confirmingFreshReview = true
+                }
+                .alert("Review unfinished items?", isPresented: $confirmingFreshReview, presenting: freshReview) { target in
+                    if !target.links.isEmpty {
+                        Button("Replace Download Input") { stageFreshReview(target); freshReview = nil }
+                    }
+                    Button(target.links.isEmpty ? "OK" : "Cancel", role: .cancel) { freshReview = nil }
+                } message: { target in
+                    if target.links.isEmpty {
+                        Text("No links could be rebuilt. Paste the original links in Download to review these items.")
+                    } else {
+                        Text("\(target.links.count) links will replace the current Download input and any staged groups. Choose Authentication again if needed. Nothing starts until you choose Analyse. Repeated links omitted: \(target.duplicateLinkCount). Original link required: \(target.missingLinkCount).")
+                    }
+                }
             }
             #if DEBUG
             .onChange(of: mountedCompleted) { ids in

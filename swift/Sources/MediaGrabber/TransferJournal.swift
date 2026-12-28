@@ -88,16 +88,8 @@ actor TransferJournal {
 
         /// A fresh input suggestion, never a saved URL or replay credential.
         var reviewAgainURL: URL? {
-            guard state == .interrupted, let identity = TransferJournal.reviewedMediaIdentity(mediaIdentity) else { return nil }
-            let parts = identity.split(separator: ":")
-            guard parts.count == 3 else { return nil }
-            let id = parts[2]
-            switch parts[1] {
-            case "youtube": return URL(string: "https://www.youtube.com/watch?v=\(id)")
-            case "vimeo": return URL(string: "https://vimeo.com/\(id)")
-            case "dailymotion" where id.first == "x": return URL(string: "https://www.dailymotion.com/video/\(id)")
-            default: return nil
-            }
+            guard state == .interrupted else { return nil }
+            return TransferJournal.freshReviewURL(for: mediaIdentity)
         }
 
         static func matching(_ records: [Self], query: String, state: State? = nil) -> [Self] {
@@ -268,6 +260,20 @@ actor TransferJournal {
         let receipt = try JSONDecoder().decode(BatchReceipt.self, from: data)
         guard receipt.valid else { throw Failure.invalidRecord }
         return receipt
+    }
+
+    /// Reconstruct only known HTTPS video links, never original URL parameters.
+    static func freshReviewURL(for key: String?) -> URL? {
+        guard let identity = reviewedMediaIdentity(key) else { return nil }
+        let parts = identity.split(separator: ":")
+        guard parts.count == 3 else { return nil }
+        let id = parts[2]
+        switch parts[1] {
+        case "youtube": return URL(string: "https://www.youtube.com/watch?v=\(id)")
+        case "vimeo": return URL(string: "https://vimeo.com/\(id)")
+        case "dailymotion" where id.first == "x": return URL(string: "https://www.dailymotion.com/video/\(id)")
+        default: return nil
+        }
     }
 
     static func reviewedMediaIdentity(_ key: String?) -> String? {

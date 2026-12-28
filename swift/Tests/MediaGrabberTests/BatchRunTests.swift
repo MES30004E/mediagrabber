@@ -4,6 +4,31 @@ import XCTest
 
 final class BatchRunTests: XCTestCase {
     @MainActor
+    func testFreshReviewKeepsBatchOrderAndReportsUnrecoverableAndRepeatedLinks() async {
+        let failed = UUID(), unknown = UUID(), done = UUID(), pending = UUID(), repeatID = UUID(), cancelled = UUID()
+        let run = BatchRun(items: [
+            .init(id: failed, title: "Failed", initial: .waiting, mediaIdentity: "v1:youtube:aBcDeFg-_12"),
+            .init(id: unknown, title: "Private link", initial: .waiting, mediaIdentity: "v1:dailymotion:kPrivateID"),
+            .init(id: done, title: "Already exists", initial: .existing, mediaIdentity: "v1:vimeo:123456"),
+            .init(id: pending, title: "Not started", initial: .waiting, mediaIdentity: "v1:vimeo:987654"),
+            .init(id: repeatID, title: "Repeated link", initial: .waiting, mediaIdentity: "v1:vimeo:987654"),
+            .init(id: cancelled, title: "Cancelled", initial: .waiting, mediaIdentity: "v1:dailymotion:xAbC123"),
+        ])
+        run.apply(.init(id: failed, status: .failed))
+        run.cancelWaiting([cancelled])
+        let selection: Set<UUID> = [cancelled, repeatID, pending, done, unknown, failed]
+        XCTAssertNil(run.freshReview(for: selection))
+        run.finish()
+        let review = run.freshReview(for: selection)
+        XCTAssertEqual(review?.links, ["https://www.youtube.com/watch?v=aBcDeFg-_12", "https://vimeo.com/987654",
+                                      "https://www.dailymotion.com/video/xAbC123"])
+        XCTAssertEqual(review?.missingLinkCount, 1)
+        XCTAssertEqual(review?.duplicateLinkCount, 1)
+        XCTAssertNil(run.freshReview(for: [done]))
+        XCTAssertEqual(run.page(0).map(\.status), [.failed, .notStarted, .existing, .notStarted, .notStarted, .cancelled])
+    }
+
+    @MainActor
     func testCancelCheckedSelectionLeavesAlreadyStartingAndHeldRowsAlone() async {
         let started = UUID(), queued = UUID(), held = UUID()
         let run = BatchRun(items: [
