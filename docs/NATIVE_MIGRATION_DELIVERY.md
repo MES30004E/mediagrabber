@@ -1049,14 +1049,18 @@ The same review and confirmation summarize ready, skipped, and held items.
 The review explains missing-file recovery and flags any ready item without a
 duplicate identity instead of implying it has already been cleared.
 When the bounded file-check budget runs out, the remaining checks are
-marked deferred, not failed. Users can select just those rows for a separate
-check. Deferred rows never become eligible without verification. Receipts
+marked deferred, not failed. **Check More Items** keeps the selection and
+continues the review. Deferred rows remain held until checked. Receipts
 retain the number deferred as a subset of held items, not a list to replay.
 Choosing a destination also runs the archive check if the selection has not
 been checked yet; the separate check remains available as a preview. A batch
 with nothing eligible never opens the folder chooser on first check or
-starts a transfer, and explains how to recover or select a verified item
-for an explicit re-download.
+starts a regular transfer. The separate **Force Re-download Verified Copies**
+action can include verified copies in one confirmation alongside new or missing
+items. It never includes held, repeated, or deferred rows. Admission rechecks
+selected copies, retains the identity lease, and reserves a new folder without
+overwriting the existing file. The Swift worker regressions for force mode and
+a copy changed since review still need hosted execution.
 The 5,000-row synthetic regression checks that duplicate review probes each
 distinct identity at most once and preserves the original order and eligibility.
 The shared archive fixture also exercises the full-size indexed lookup. These

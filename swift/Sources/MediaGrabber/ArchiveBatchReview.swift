@@ -5,6 +5,10 @@ import Foundation
 struct ArchiveBatchReview: Equatable, Sendable {
     enum Decision: Equatable, Sendable {
         case ready, existing, held, repeated, deferred
+
+        func permitsDownload(forceVerified: Bool) -> Bool {
+            self == .ready || (forceVerified && self == .existing)
+        }
     }
     private(set) var decisions: [Decision] = []
     private(set) var labels: [String] = []
@@ -22,8 +26,13 @@ struct ArchiveBatchReview: Equatable, Sendable {
 
     var readyCount: Int { new + missing + unknownIdentity }
     var actionSummary: String {
+        actionSummary(forceVerified: false)
+    }
+
+    func actionSummary(forceVerified: Bool) -> String {
         let held = unavailable + uncertain + active + deferred
-        return "\(readyCount) ready · \(existing + repeated) skipped · \(held) held"
+        let reDownloads = forceVerified ? existing : 0
+        return "\(readyCount + reDownloads) ready · \(existing - reDownloads + repeated) skipped · \(held) held"
     }
 
     var guidance: [String] {
@@ -44,7 +53,7 @@ struct ArchiveBatchReview: Equatable, Sendable {
         }
         if deferred > 0 { return "No items are ready. Use Check More Items to continue reviewing this selection." }
         if existing > 0 && uncertain == 0 && active == 0 && deferred == 0 {
-            return "No items need downloading. To re-download a verified item, select that item on its own."
+            return "No items need downloading. Use Force Re-download Verified Copies to explicitly download new copies."
         }
         return "No items are ready. Review the archive statuses, then check again."
     }

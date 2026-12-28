@@ -63,6 +63,9 @@ final class SharedArchiveReaderTests: XCTestCase {
         XCTAssertEqual(review.decisions, [.existing, .ready, .held, .ready, .repeated, .ready])
         XCTAssertEqual(review.readyCount, 3)
         XCTAssertEqual(review.actionSummary, "3 ready · 2 skipped · 1 held")
+        XCTAssertEqual(review.actionSummary(forceVerified: true), "4 ready · 1 skipped · 1 held")
+        XCTAssertEqual(review.decisions.filter { $0.permitsDownload(forceVerified: true) },
+                       [.existing, .ready, .ready, .ready])
         XCTAssertEqual(review.guidance.count, 3)
         XCTAssertTrue(review.guidance.contains { $0.contains("Reconnect the original drive") })
         XCTAssertTrue(review.guidance.contains { $0.contains("locate it from History") })
@@ -74,7 +77,7 @@ final class SharedArchiveReaderTests: XCTestCase {
     func testBatchWithNoEligibleItemsExplainsHowToProceed() throws {
         let key = "v1:youtube:AAAAAAAAAAA"
         let existing = try ArchiveBatchReview.evaluate([key, key], active: []) { _ in .existing }
-        XCTAssertTrue(try XCTUnwrap(existing.emptyActionMessage).contains("select that item on its own"))
+        XCTAssertTrue(try XCTUnwrap(existing.emptyActionMessage).contains("Force Re-download Verified Copies"))
         let offline = try ArchiveBatchReview.evaluate([key], active: []) { _ in .storageUnavailable }
         XCTAssertTrue(try XCTUnwrap(offline.emptyActionMessage).contains("Reconnect"))
         let missing = try ArchiveBatchReview.evaluate([key], active: []) { _ in .missing }

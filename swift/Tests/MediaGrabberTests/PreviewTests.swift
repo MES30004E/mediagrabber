@@ -249,6 +249,14 @@ final class PreviewTests: XCTestCase {
         try await checkReviewedBatch(replaceParent: true)
     }
 
+    func testExplicitBatchForceRedownloadsVerifiedCopyButKeepsHeldAndRepeatedItemsOut() async throws {
+        try await checkReviewedBatch(holdSecond: true, forceVerified: true)
+    }
+
+    func testExplicitBatchForceStillHoldsACopyChangedSinceReview() async throws {
+        try await checkReviewedBatch(holdSecond: true, forceVerified: true, changeVerifiedCopy: true)
+    }
+
     func testReviewedBatchStopsForSignInAndRecordsWhy() async throws {
         try await checkReviewedBatch(authFailure: true)
     }
@@ -289,7 +297,8 @@ final class PreviewTests: XCTestCase {
     }
 
     private func checkReviewedBatch(failFirst: Bool = false, holdSecond: Bool = false,
-                                    authFailure: Bool = false, replaceParent: Bool = false) async throws {
+                                    authFailure: Bool = false, replaceParent: Bool = false,
+                                    forceVerified: Bool = false, changeVerifiedCopy: Bool = false) async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -300,6 +309,16 @@ final class PreviewTests: XCTestCase {
         let destination = output.appendingPathComponent("selected", isDirectory: true)
         let relocated = output.appendingPathComponent("moved", isDirectory: true)
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        let original: URL?
+        if forceVerified {
+            let prior = try TransferDestination.reserve(in: output)
+            let file = prior.directory.appendingPathComponent("previously-downloaded.mp4")
+            try Data([7, 8, 9]).write(to: file)
+            let id = try await journal.begin(destination: prior, mediaIdentity: "v1:youtube:AbCdEF123_-")
+            let evidence = try XCTUnwrap(prior.captureEvidence(for: [file.path]))
+            try await journal.complete(id, files: [file.path], fileEvidence: evidence)
+            original = file
+        } else { original = nil }
         let python = try XCTUnwrap(ProcessInfo.processInfo.environment["MORGAN_TEST_PYTHON"])
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONPATH"] = root.appendingPathComponent("src").path
@@ -314,7 +333,7 @@ final class PreviewTests: XCTestCase {
             workingDirectory: root, environment: environment
         )).using(try XCTUnwrap(NativeConnection(mode: .socks, host: "127.0.0.1", port: "1080").configuration),
                  authentication: .init(allowBrowserSession: true, browser: .firefox))
-        let firstStart = expectation(description: "First eligible transfer starts")
+        let firstStart = changeVerifiedCopy ? nil : expectation(description: "First eligible transfer starts")
         let secondStart = holdSecond || authFailure || replaceParent ? nil : expectation(description: "Second eligible transfer starts")
         do {
             let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
@@ -322,20 +341,25 @@ final class PreviewTests: XCTestCase {
                 let rows = preview.state.tableRows
                 let override = try XCTUnwrap(rows.last?.id)
                 let review = try ArchiveBatchReview.evaluate(rows.map { $0.item.mediaIdentity }, active: []) {
-                    holdSecond && $0 == "v1:youtube:BBCDEFGHIJK" ? .needsVerification : .new
+                    if forceVerified && $0 == "v1:youtube:AbCdEF123_-" { return .existing }
+                    return holdSecond && $0 == "v1:youtube:BBCDEFGHIJK" ? .needsVerification : .new
                 }
                 return try await ReviewedTransfer.batch(selection: preview.state, preview: preview, owner: owner,
                     parent: destination, journal: journal,
                     confirmed: .init(request: preview.requestID, sources: rows.map(\.id), review: review),
                     preferences: .init(quality: .compact, output: .mkv, subtitles: .sidecar,
                                        subtitleSource: .automatic, subtitleLanguage: "zh-Hant"),
-                    overrides: [override: .init(output: .mp3)],
+                    overrides: [override: .init(output: .mp3)], forceVerified: forceVerified,
                     itemStarted: { index, total, _ in
                         XCTAssertEqual(total, holdSecond ? 1 : 2)
-                        if index == 1 { firstStart.fulfill() }
+                        if index == 1, let firstStart { firstStart.fulfill() }
                         else if index == 2, let secondStart { secondStart.fulfill() }
                         else { XCTFail("Skipped or held item was counted as a transfer") }
                     }, batchProgress: { progress in
+                        if changeVerifiedCopy, progress.result.held == 1, let original {
+                            do { try Data([7, 8, 0]).write(to: original) }
+                            catch { XCTFail("Couldn’t change the verified fixture: \(error)") }
+                        }
                         if replaceParent && progress.result.completed == 1 {
                             do {
                                 try FileManager.default.moveItem(at: destination, to: relocated)
@@ -345,8 +369,8 @@ final class PreviewTests: XCTestCase {
                     })
             }
             XCTAssertFalse(authFailure || replaceParent)
-            XCTAssertEqual(result, .init(completed: (holdSecond || failFirst) ? 1 : 2,
-                                         held: holdSecond ? 1 : 0, repeated: 1, failed: failFirst ? 1 : nil))
+            XCTAssertEqual(result, .init(completed: changeVerifiedCopy ? 0 : ((holdSecond || failFirst) ? 1 : 2),
+                                         held: changeVerifiedCopy ? 2 : (holdSecond ? 1 : 0), repeated: 1, failed: failFirst ? 1 : nil))
             let receipt = try await journal.latestBatchReceipt()
             XCTAssertEqual(receipt?.state, .finished)
             XCTAssertEqual(receipt?.result, result)
@@ -371,11 +395,14 @@ final class PreviewTests: XCTestCase {
                 XCTAssertEqual(receipt?.interruption, .authentication)
             }
         }
-        await fulfillment(of: [firstStart] + (secondStart.map { [$0] } ?? []), timeout: 1)
+        let starts = [firstStart, secondStart].compactMap { $0 }
+        if !starts.isEmpty { await fulfillment(of: starts, timeout: 1) }
         let records = try await journal.recover()
-        XCTAssertEqual(records.count, holdSecond || authFailure || replaceParent ? 1 : 2)
+        let attempts = changeVerifiedCopy ? 0 : (holdSecond || authFailure || replaceParent ? 1 : 2)
+        XCTAssertEqual(records.count, attempts + (forceVerified ? 1 : 0))
+        if let original { XCTAssertEqual(try Data(contentsOf: original), Data([7, 8, changeVerifiedCopy ? 0 : 9])) }
         XCTAssertEqual(records.filter { $0.state == .completed && $0.archiveAttempt != nil }.count,
-                       authFailure ? 0 : ((failFirst || holdSecond || replaceParent) ? 1 : 2))
+                       (authFailure || changeVerifiedCopy) ? 0 : ((failFirst || holdSecond || replaceParent) ? 1 : 2))
         XCTAssertEqual(records.filter { $0.state == .interrupted }.count, failFirst || authFailure ? 1 : 0)
         XCTAssertEqual(records.compactMap(\.failureKind), authFailure ? [.authentication] : (failFirst ? [.download] : []))
         XCTAssertTrue(records.filter(\.hasConfirmedFailure).allSatisfy { $0.files.isEmpty && $0.archiveAttempt == nil })

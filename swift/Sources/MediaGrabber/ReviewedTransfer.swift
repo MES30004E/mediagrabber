@@ -10,7 +10,7 @@ enum ReviewedTransfer {
         let error: BackendError
     }
     private struct OutcomeRecordingFailure: Error, Sendable {}
-    struct ConfirmedBatch: Sendable {
+    struct ConfirmedBatch: Equatable, Sendable {
         let request: UUID
         let sources: [UUID]
         let review: ArchiveBatchReview
@@ -113,6 +113,7 @@ enum ReviewedTransfer {
         selection: PreviewState, preview: ReviewedPreview, owner: BackendClient,
         parent: URL, journal: TransferJournal, confirmed: ConfirmedBatch, preferences: TransferPreferences = .init(),
         overrides: [UUID: TransferPreferences] = [:],
+        forceVerified: Bool = false,
         confirmedParent: TransferDestination.ConfirmedParent? = nil,
         itemStarted: @escaping @MainActor @Sendable (Int, Int, TransferStop) -> Void = { _, _, _ in },
         batchProgress: @escaping @MainActor @Sendable (BatchProgress) -> Void = { _ in },
@@ -129,29 +130,31 @@ enum ReviewedTransfer {
             throw BackendError.malformedFrame
         }
         guard !zip(rows, confirmed.review.decisions).contains(where: { row, decision in
-            decision == .ready && (overrides[row.id] ?? preferences).requiresUnavailableMediaTools(preview.mediaToolsPresent)
+            decision.permitsDownload(forceVerified: forceVerified) &&
+                (overrides[row.id] ?? preferences).requiresUnavailableMediaTools(preview.mediaToolsPresent)
         }) else { throw PreparationFailure.mediaToolsUnavailable }
         var result = BatchResult()
         if Task.isCancelled { throw BatchInterrupted(result: result, selectedCount: rows.count, cancelled: true) }
         let boundParent = try confirmedParent ?? TransferDestination.confirmParent(parent)
-        result.existing = confirmed.review.existing
+        result.existing = forceVerified ? 0 : confirmed.review.existing
         result.held = confirmed.review.unavailable + confirmed.review.uncertain + confirmed.review.active + confirmed.review.deferred
         if confirmed.review.deferred > 0 { result.deferredChecks = confirmed.review.deferred }
         result.repeated = confirmed.review.repeated
         let receipt = try await journal.beginBatchReceipt(selectedCount: rows.count, result: result)
         await batchProgress(.init(selected: rows.count, result: result))
-        let eligible = zip(rows, confirmed.review.decisions).compactMap { row, decision in
-            decision == .ready ? row : nil
+        let eligible = zip(rows, confirmed.review.decisions).filter { _, decision in
+            decision.permitsDownload(forceVerified: forceVerified)
         }
         var eligibleCount = eligible.count
-        for row in eligible {
+        for (row, decision) in eligible {
             do {
                 try Task.checkCancellation()
                 let stop = TransferStop(owner: owner)
                 let nextDownload = result.completed + (result.failed ?? 0) + 1
                 let currentTotal = eligibleCount
                 let output = try await transfer(row.item, preview: preview, owner: owner, parent: parent,
-                    journal: journal, force: false, preferences: overrides[row.id] ?? preferences, confirmedParent: boundParent,
+                    journal: journal, force: forceVerified && decision == .existing,
+                    preferences: overrides[row.id] ?? preferences, confirmedParent: boundParent,
                     stop: stop, timeoutNanoseconds: 300_000_000_000, continueOnSettledFailure: true,
                     started: { _ in itemStarted(nextDownload, currentTotal, stop) }, progress: progress)
                 result.completed += 1

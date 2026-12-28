@@ -251,6 +251,7 @@ private struct PreviewWorkspace: View {
     @State private var status = "Paste links or search terms to review available media."
     @State private var review: AsyncStream<TransferIntent>.Continuation?
     @State private var pickingFolder = false
+    @State private var forcedFolderReview: ReviewedTransfer.ConfirmedBatch?
     @State private var checkingDownloadFolder = false
     @State private var confirming = false
     @State private var proposed: TransferIntent?
@@ -647,6 +648,19 @@ private struct PreviewWorkspace: View {
                                     }
                                     .disabled(transferring || batchReviewTask != nil || !canActOnVisibleSelection(preview.selected))
                                 }
+                                if batchReview.review.existing > 0 {
+                                    let forceNeedsTools = needsMediaTools(forceVerified: true)
+                                    Button("Force Re-download Verified Copies…") {
+                                        chooseDownloadFolder(forceVerified: true)
+                                    }
+                                    .disabled(transferring || checkingDownloadFolder || batchReviewTask != nil ||
+                                              !preferences.subtitlesAreValid || forceNeedsTools ||
+                                              !canActOnVisibleSelection(preview.selected))
+                                    if forceNeedsTools && !selectionNeedsMediaTools {
+                                        Text("Re-downloading these copies with the selected options requires FFmpeg and FFprobe.")
+                                            .font(.callout).foregroundColor(.secondary)
+                                    }
+                                }
                             }
                         }
                         if selectionNeedsMediaTools && (preview.selected.count == 1 || batchReview != nil) {
@@ -697,7 +711,7 @@ private struct PreviewWorkspace: View {
                 }
                 Spacer()
                 if review != nil, preview.stage == .ready {
-                    Button("Choose Download Folder…", action: chooseDownloadFolder)
+                    Button("Choose Download Folder…") { chooseDownloadFolder() }
                         .disabled(preview.selected.isEmpty || transferring || checkingDownloadFolder || batchReviewTask != nil || !preferences.subtitlesAreValid ||
                                   (selectionNeedsMediaTools && (preview.selected.count == 1 || batchReview != nil)) ||
                                   !canActOnVisibleSelection(preview.selected))
@@ -712,11 +726,14 @@ private struct PreviewWorkspace: View {
         }
         .frame(minWidth: 540, minHeight: 440)
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
-            Task { @MainActor in await receiveDownloadFolder(result) }
+            let forcedReview = forcedFolderReview
+            forcedFolderReview = nil
+            Task { @MainActor in await receiveDownloadFolder(result, forcedReview: forcedReview) }
         }
         .confirmationDialog("Start reviewed downloads?", isPresented: $confirming, titleVisibility: .visible,
                             presenting: proposed) { intent in
-            Button(intent.force ? "Force Re-download" : (intent.batch == nil ? "Download One Item" : "Download Eligible Items")) {
+            Button(intent.force ? (intent.batch == nil ? "Force Re-download" : "Download Including Verified Copies") :
+                    (intent.batch == nil ? "Download One Item" : "Download Eligible Items")) {
                 confirmDownload(intent)
             }
             Button("Cancel", role: .cancel) { proposed = nil }
@@ -725,7 +742,8 @@ private struct PreviewWorkspace: View {
                 let scope = intent.hiddenSelectionCount > 0 ? "\nIncludes \(intent.hiddenSelectionCount) selections outside the current search." : ""
                 let unknown = batch.review.unknownIdentity > 0 ? "\n\(batch.review.unknownIdentity) ready items couldn’t be checked for duplicates." : ""
                 let deferred = batch.review.deferred > 0 ? "\n\(batch.review.deferred) items still awaiting a file check will not start." : ""
-                Text("\(batch.review.actionSummary)\n\(batch.review.summary)\(scope)\(unknown)\(deferred)\nDefault: \(intent.preferences.summary). Item overrides: \(intent.overrides.count). Eligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
+                let force = intent.force ? "\nIncludes \(batch.review.existing) verified copies for re-download. Existing files will not be replaced." : ""
+                Text("\(batch.review.actionSummary(forceVerified: intent.force))\n\(batch.review.summary)\(scope)\(unknown)\(deferred)\(force)\nDefault: \(intent.preferences.summary). Item overrides: \(intent.overrides.count). Eligible items will use separate new folders inside \(intent.parent.path). Files are rechecked before each transfer.")
             } else {
                 Text("\(intent.name) will be saved in a new attempt folder inside \(intent.parent.path). Format: \(intent.preferences.summary).")
             }
@@ -819,9 +837,13 @@ private struct PreviewWorkspace: View {
     }
 
     @MainActor
-    private func receiveDownloadFolder(_ result: Result<URL, Error>) async {
+    private func receiveDownloadFolder(
+        _ result: Result<URL, Error>, forcedReview: ReviewedTransfer.ConfirmedBatch? = nil
+    ) async {
+        let forceVerified = forcedReview != nil
         guard isVisible, review != nil, !transferring, !checkingDownloadFolder, !confirming,
-              batchReviewTask == nil, preferences.subtitlesAreValid, !selectionNeedsMediaTools else { return }
+              batchReviewTask == nil, preferences.subtitlesAreValid, !needsMediaTools(forceVerified: forceVerified),
+              !forceVerified || batchReview == forcedReview else { return }
         switch result {
         case .success(let parent):
             let selected = preview.selected
@@ -844,15 +866,17 @@ private struct PreviewWorkspace: View {
             }
             guard !Task.isCancelled, isVisible, review != nil, !transferring, !confirming, preview.completedRequestID == request,
                   preview.selected == selected, batchReviewTask == nil, canActOnVisibleSelection(selected), preferences.subtitlesAreValid,
-                  !selectionNeedsMediaTools else { return }
+                  !needsMediaTools(forceVerified: forceVerified) else { return }
             if selected.count > 1 {
-                guard let batchReview, batchReview.review.readyCount > 0,
-                      Set(batchReview.sources) == selected else { return }
+                guard let batchReview, Set(batchReview.sources) == selected,
+                      (forceVerified ? batchReview == forcedReview && batchReview.review.existing > 0 :
+                        batchReview.review.readyCount > 0) else { return }
                 proposed = TransferIntent(source: id, name: "\(selected.count) selected items", parent: parent, confirmedParent: confirmedParent,
-                    batch: batchReview, preferences: preferences,
+                    force: forceVerified, batch: batchReview, preferences: preferences,
                     overrides: preferencesBySource.filter { selected.contains($0.key) },
                     hiddenSelectionCount: visiblePreview.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0)
             } else {
+                guard !forceVerified else { return }
                 proposed = TransferIntent(source: id, name: item.title, parent: parent, confirmedParent: confirmedParent,
                                           preferences: preferencesBySource[id] ?? preferences)
             }
@@ -866,8 +890,7 @@ private struct PreviewWorkspace: View {
         guard isVisible, !transferring, !checkingDownloadFolder, let review, batchReviewTask == nil, preview.selected == intent.selection,
               canActOnVisibleSelection(intent.selection), hiddenNow == intent.hiddenSelectionCount else { return }
         if let batch = intent.batch {
-            guard let batchReview, batchReview.request == batch.request, batchReview.sources == batch.sources,
-                  batchReview.review == batch.review else { return }
+            guard batchReview == batch, !needsMediaTools(forceVerified: intent.force) else { return }
         }
         transferring = true
         runningBatch = intent.batch != nil
@@ -1068,7 +1091,7 @@ private struct PreviewWorkspace: View {
                                 review = nil
                                 let result = try await ReviewedTransfer.batch(selection: preview, preview: value,
                                     owner: owner, parent: intent.parent, journal: journal, confirmed: batch, preferences: intent.preferences,
-                                    overrides: intent.overrides, confirmedParent: intent.confirmedParent,
+                                    overrides: intent.overrides, forceVerified: intent.force, confirmedParent: intent.confirmedParent,
                                     itemStarted: { index, count, stop in
                                         stopControl = stop
                                         transferProgress = nil
@@ -1217,9 +1240,14 @@ private struct PreviewWorkspace: View {
     }
 
     private var selectionNeedsMediaTools: Bool {
+        needsMediaTools(forceVerified: false)
+    }
+
+    private func needsMediaTools(forceVerified: Bool) -> Bool {
         if let batchReview, Set(batchReview.sources) == preview.selected {
             return zip(batchReview.sources, batchReview.review.decisions).contains { id, decision in
-                decision == .ready && (preferencesBySource[id] ?? preferences).requiresUnavailableMediaTools(reviewedMediaTools)
+                decision.permitsDownload(forceVerified: forceVerified) &&
+                    (preferencesBySource[id] ?? preferences).requiresUnavailableMediaTools(reviewedMediaTools)
             }
         }
         return preview.selected.contains { id in
@@ -1237,8 +1265,16 @@ private struct PreviewWorkspace: View {
     }
 
     @MainActor
-    private func chooseDownloadFolder() {
-        guard !checkingDownloadFolder else { return }
+    private func chooseDownloadFolder(forceVerified: Bool = false) {
+        guard !checkingDownloadFolder, !pickingFolder else { return }
+        if forceVerified {
+            guard let batchReview, batchReview.review.existing > 0, Set(batchReview.sources) == preview.selected,
+                  !needsMediaTools(forceVerified: true) else { return }
+            forcedFolderReview = batchReview
+            pickingFolder = true
+            return
+        }
+        forcedFolderReview = nil
         if preview.selected.count > 1 {
             if let batchReview, Set(batchReview.sources) == preview.selected {
                 if let message = batchReview.review.emptyActionMessage {
@@ -1278,6 +1314,7 @@ private struct PreviewWorkspace: View {
                 if thenChooseFolder, checked.readyCount > 0, review != nil, !transferring,
                    preferences.subtitlesAreValid, !selectionNeedsMediaTools,
                    canActOnVisibleSelection(selected) {
+                    forcedFolderReview = nil
                     pickingFolder = true
                 }
             } catch {
@@ -1302,6 +1339,7 @@ private struct PreviewWorkspace: View {
             proposed = nil
             confirming = false
             pickingFolder = false
+            forcedFolderReview = nil
             clearBatchReview()
             work?.cancel()
             return
