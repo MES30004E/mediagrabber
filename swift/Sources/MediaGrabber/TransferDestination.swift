@@ -14,6 +14,42 @@ struct TransferDestination: Sendable {
         fileprivate let inode: ino_t
     }
 
+    /// An explicit local preference, not a reserved destination or persistent
+    /// sandbox grant. Device numbers may change when the same volume remounts.
+    struct DefaultFolder: Codable, Sendable {
+        private let path: String
+        private let volumeID: UUID
+        private let inode: ino_t
+
+        var displayPath: String { path }
+
+        static func select(_ folder: URL,
+                           volumeAt: @Sendable (URL) -> UUID? = { TransferDestination.writableLocalVolume($0) }) throws -> Self {
+            let scoped = folder.startAccessingSecurityScopedResource()
+            defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+            let parent = try TransferDestination.confirmParent(folder, volumeAt: volumeAt)
+            guard FileManager.default.isWritableFile(atPath: parent.directory.path) else { throw Failure.invalidParent }
+            return Self(path: parent.directory.path, volumeID: parent.volumeID, inode: parent.inode)
+        }
+
+        func savedData() throws -> Data { try JSONEncoder().encode(self) }
+
+        static func restore(_ data: Data) -> Self? {
+            guard !data.isEmpty, data.count <= 65_536, let folder = try? JSONDecoder().decode(Self.self, from: data),
+                  folder.path.hasPrefix("/"), !folder.path.utf8.contains(0), folder.inode != 0 else { return nil }
+            return folder
+        }
+
+        func recheck(volumeAt: @Sendable (URL) -> UUID? = { TransferDestination.writableLocalVolume($0) }) throws -> (URL, ConfirmedParent) {
+            let folder = URL(fileURLWithPath: path, isDirectory: true)
+            let current = try TransferDestination.confirmParent(folder, volumeAt: volumeAt)
+            guard current.volumeID == volumeID else { throw Failure.storageUnavailable }
+            guard current.directory.path == path, current.inode == inode else { throw Failure.replaced }
+            guard FileManager.default.isWritableFile(atPath: path) else { throw Failure.invalidParent }
+            return (folder, current)
+        }
+    }
+
     struct FileEvidence: Codable, Equatable, Sendable {
         let path: String
         let size: Int64

@@ -1340,3 +1340,14 @@ keeps SwiftUI and native controls under the same app-wide preference. The
 packaged window smoke uses the same appearance setter without writing a
 preference. Native Settings launch, live switching, persistence across
 relaunch and human review remain to be qualified on macOS.
+
+Settings can remember an explicitly chosen default download folder. Download
+offers **Use Default Folder** and **Choose Another Folder**; both lead to the
+existing confirmation. The preference stores the local resolved path, volume
+UUID and directory inode; it is not a permission grant or a reserved output.
+The saved folder is rechecked off the UI thread without creating anything.
+An unavailable drive or changed identity does not trigger a fallback path.
+The confirmation still binds each attempt to the checked folder. This does
+not select an installation destination or alter the Python fallback. Swift
+tests cover remapping and replacement; native picker, persistence and
+removable-drive behavior still require hosted and manual qualification.

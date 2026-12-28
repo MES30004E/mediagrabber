@@ -34,6 +34,10 @@ enum NativeAppearance: String, CaseIterable {
 
 struct NativeSettings: View {
     @Binding var appearance: NativeAppearance
+    @Binding var savedDownloadFolder: Data
+    @State private var pickingFolder = false
+    @State private var checkingFolder = false
+    @State private var folderMessage: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -48,8 +52,50 @@ struct NativeSettings: View {
                 .font(.callout)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Text("Downloads").font(.headline)
+            if let folder = TransferDestination.DefaultFolder.restore(savedDownloadFolder) {
+                Text(folder.displayPath)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .help(folder.displayPath)
+            } else {
+                Text("Ask where to save each download.").foregroundColor(.secondary)
+            }
+            HStack {
+                Button("Choose Default Folder…") { pickingFolder = true }
+                if !savedDownloadFolder.isEmpty {
+                    Button("Clear Default") {
+                        savedDownloadFolder = Data()
+                        folderMessage = nil
+                    }
+                }
+            }
+            .disabled(checkingFolder)
+            if checkingFolder { ProgressView("Checking folder…") }
+            if let folderMessage { Text(folderMessage).foregroundColor(.secondary) }
+            Text("You can use this folder or choose another for each download. Nothing starts until you confirm.")
+                .font(.callout)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(20)
         .frame(width: 400, alignment: .leading)
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+            guard case .success(let folder) = result, !checkingFolder else { return }
+            checkingFolder = true
+            folderMessage = nil
+            Task { @MainActor in
+                defer { checkingFolder = false }
+                do {
+                    savedDownloadFolder = try await Task.detached(priority: .utility) {
+                        try TransferDestination.DefaultFolder.select(folder).savedData()
+                    }.value
+                } catch {
+                    folderMessage = "That folder couldn’t be verified. The default was not changed."
+                }
+            }
+        }
     }
 }

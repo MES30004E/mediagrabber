@@ -46,6 +46,11 @@ Open the full-size PNGs before recording findings:
   to verify the saved choice, then select System and check that it follows
   macOS again. The automated capture changes only the running preview’s
   appearance and does not exercise the Settings picker or persistence.
+- In the same disposable profile, save a temporary default download folder.
+  After relaunch, confirm the Download menu still offers that folder and a
+  one-off alternative. Cancel the transfer confirmation: no attempt folder
+  should appear. Then rename the saved folder, create an empty replacement
+  at its old path, and verify the default is refused without writing there.
 - Review Batch Items and the Clear Completed confirmation on a disposable
   batch. The `batch-*` captures show the real two-item loopback batch before
   clearing. Check whether the table, outcomes and Clear Completed action are

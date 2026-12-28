@@ -27,6 +27,39 @@ final class TransferDestinationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: missing.path))
     }
 
+    func testSavedDefaultFolderRestoresTheSameFolderWithoutCreatingAnAttempt() throws {
+        let root = try parent()
+        let volume = UUID()
+        let selected = try TransferDestination.DefaultFolder.select(root, volumeAt: { _ in volume })
+        let restored = try XCTUnwrap(TransferDestination.DefaultFolder.restore(selected.savedData()))
+        let (url, _) = try restored.recheck(volumeAt: { _ in volume })
+        XCTAssertEqual(url.path, root.resolvingSymlinksInPath().path)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
+    }
+
+    func testSavedDefaultFolderRefusesADifferentVolumeAndSamePathReplacement() throws {
+        let root = try parent()
+        let selected = root.appendingPathComponent("chosen", isDirectory: true)
+        try FileManager.default.createDirectory(at: selected, withIntermediateDirectories: false)
+        let volume = UUID(), other = UUID()
+        let saved = try TransferDestination.DefaultFolder.select(selected, volumeAt: { _ in volume })
+        XCTAssertThrowsError(try saved.recheck(volumeAt: { _ in other })) {
+            guard case TransferDestination.Failure.storageUnavailable = $0 else { return XCTFail("\($0)") }
+        }
+        try FileManager.default.moveItem(at: selected, to: root.appendingPathComponent("original"))
+        try FileManager.default.createDirectory(at: selected, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try saved.recheck(volumeAt: { _ in volume })) {
+            guard case TransferDestination.Failure.replaced = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: selected.path), [])
+    }
+
+    func testCorruptDefaultFolderPreferenceCannotSupplyAPath() {
+        XCTAssertNil(TransferDestination.DefaultFolder.restore(Data()))
+        XCTAssertNil(TransferDestination.DefaultFolder.restore(Data("{\"path\":\"/tmp\"}".utf8)))
+        XCTAssertNil(TransferDestination.DefaultFolder.restore(Data(repeating: 32, count: 65_537)))
+    }
+
     func testConfirmedParentRefusesReplacementBetweenBatchItems() throws {
         let root = try parent()
         let selected = root.appendingPathComponent("selected", isDirectory: true)

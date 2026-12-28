@@ -8,6 +8,7 @@ struct MediaGrabberApp: App {
     @StateObject private var library = MediaGrabberApp.makeLibrary()
     @State private var journal = MediaGrabberApp.transferJournal()
     @AppStorage("NativeAppearance-v1") private var savedAppearance = NativeAppearance.system.rawValue
+    @AppStorage("NativeDefaultDownloadFolder-v1") private var savedDownloadFolder = Data()
 
     private static func makeLibrary() -> LibraryStore {
         #if DEBUG
@@ -78,7 +79,8 @@ struct MediaGrabberApp: App {
             let downloadsEnabled = Bundle.main.object(forInfoDictionaryKey: "MediaGrabberReviewedDownloads") as? Bool == true
             let allowsTransfers = BundledWorker.permitsReviewedDownloads(service?.configuration,
                 packaging: packaging, enabled: downloadsEnabled) || Self.experimentalState() != nil
-            MainWorkspace(service: service, library: library, journal: journal, allowsTransfers: allowsTransfers)
+            MainWorkspace(service: service, library: library, journal: journal, allowsTransfers: allowsTransfers,
+                          savedDownloadFolder: $savedDownloadFolder)
                 .onAppear { applyAppearance(NativeAppearance(savedValue: savedAppearance)) }
                 .onChange(of: savedAppearance) { value in applyAppearance(NativeAppearance(savedValue: value)) }
         }
@@ -89,7 +91,7 @@ struct MediaGrabberApp: App {
                     savedAppearance = value.rawValue
                     applyAppearance(value)
                 }
-            ))
+            ), savedDownloadFolder: $savedDownloadFolder)
             .onAppear { applyAppearance(NativeAppearance(savedValue: savedAppearance)) }
         }
     }
@@ -169,6 +171,7 @@ private struct MainWorkspace: View {
     let library: LibraryStore
     let journal: TransferJournal?
     let allowsTransfers: Bool
+    @Binding var savedDownloadFolder: Data
     @State private var destination: Destination? = .download
     @State private var conversionInput: URL?
     @State private var historyReviewInput: URL?
@@ -205,7 +208,7 @@ private struct MainWorkspace: View {
             ZStack {
                 // Keep the preview's input and selection while browsing Library.
                 PreviewWorkspace(service: service, journal: allowsTransfers ? journal : nil, historyReviewInput: $historyReviewInput,
-                                 isVisible: destination == .download)
+                                 isVisible: destination == .download, savedDownloadFolder: $savedDownloadFolder)
                     .opacity(destination == .download ? 1 : 0)
                     .allowsHitTesting(destination == .download)
                     .accessibilityHidden(destination != .download)
@@ -257,6 +260,7 @@ private struct PreviewWorkspace: View {
     let journal: TransferJournal?
     @Binding var historyReviewInput: URL?
     let isVisible: Bool
+    @Binding var savedDownloadFolder: Data
     @State private var confirmingHistoryInput = false
     @State private var input = ""
     @State private var parsedInputs: [String] = []
@@ -334,6 +338,17 @@ private struct PreviewWorkspace: View {
     private struct FilterKey: Equatable {
         let request: UUID
         let term: String
+    }
+
+    private enum DownloadFolderRequest {
+        case picked(Result<URL, Error>), saved(Data)
+    }
+
+    private var defaultFolderChoice: Data? {
+        #if DEBUG
+        if NativeWindowSmoke.fixtureDirectory() != nil { return nil }
+        #endif
+        return TransferDestination.DefaultFolder.restore(savedDownloadFolder) == nil ? nil : savedDownloadFolder
     }
 
     private var filterKey: FilterKey? {
@@ -779,7 +794,16 @@ private struct PreviewWorkspace: View {
                 }
                 Spacer()
                 if review != nil, preview.stage == .ready {
-                    Button("Choose Download Folder…") { chooseDownloadFolder() }
+                    Group {
+                        if let saved = defaultFolderChoice {
+                            Menu("Download To…") {
+                                Button("Use Default Folder…") { chooseDownloadFolder(saved: saved) }
+                                Button("Choose Another Folder…") { chooseDownloadFolder() }
+                            }
+                        } else {
+                            Button("Choose Download Folder…") { chooseDownloadFolder() }
+                        }
+                    }
                         .disabled(preview.selected.isEmpty || transferring || checkingDownloadFolder || batchReviewTask != nil || !preferences.subtitlesAreValid ||
                                   (selectionNeedsMediaTools && (preview.selected.count == 1 || batchReview != nil)) ||
                                   !canActOnVisibleSelection(preview.selected))
@@ -796,7 +820,7 @@ private struct PreviewWorkspace: View {
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
             let forcedReview = forcedFolderReview
             forcedFolderReview = nil
-            Task { @MainActor in await receiveDownloadFolder(result, forcedReview: forcedReview) }
+            Task { @MainActor in await receiveDownloadFolder(.picked(result), forcedReview: forcedReview) }
         }
         .confirmationDialog("Start reviewed downloads?", isPresented: $confirming, titleVisibility: .visible,
                             presenting: proposed) { intent in
@@ -906,51 +930,64 @@ private struct PreviewWorkspace: View {
 
     @MainActor
     private func receiveDownloadFolder(
-        _ result: Result<URL, Error>, forcedReview: ReviewedTransfer.ConfirmedBatch? = nil
+        _ folderRequest: DownloadFolderRequest, forcedReview: ReviewedTransfer.ConfirmedBatch? = nil
     ) async {
         let forceVerified = forcedReview != nil
         guard isVisible, review != nil, !transferring, !checkingDownloadFolder, !confirming,
               batchReviewTask == nil, preferences.subtitlesAreValid, !needsMediaTools(forceVerified: forceVerified),
               !forceVerified || batchReview == forcedReview else { return }
-        switch result {
-        case .success(let parent):
-            let selected = preview.selected
-            guard let request = preview.completedRequestID, let id = selected.first, canActOnVisibleSelection(selected),
-                  let item = preview.item(withID: id) else { return }
-            checkingDownloadFolder = true
-            defer { checkingDownloadFolder = false }
-            let confirmedParent: TransferDestination.ConfirmedParent
-            do {
-                confirmedParent = try await Task.detached(priority: .utility) {
-                    let scoped = parent.startAccessingSecurityScopedResource()
-                    defer { if scoped { parent.stopAccessingSecurityScopedResource() } }
-                    return try TransferDestination.confirmParent(parent)
-                }.value
-            } catch {
-                guard !Task.isCancelled, preview.completedRequestID == request, preview.selected == selected,
-                      review != nil, isVisible, !transferring else { return }
-                status = "The download folder isn’t available. Reconnect the drive or choose another folder."
-                return
-            }
-            guard !Task.isCancelled, isVisible, review != nil, !transferring, !confirming, preview.completedRequestID == request,
-                  preview.selected == selected, batchReviewTask == nil, canActOnVisibleSelection(selected), preferences.subtitlesAreValid,
-                  !needsMediaTools(forceVerified: forceVerified) else { return }
-            if selected.count > 1 {
-                guard let batchReview, Set(batchReview.sources) == selected,
-                      (forceVerified ? batchReview == forcedReview && batchReview.review.existing > 0 :
-                        batchReview.review.readyCount > 0) else { return }
-                proposed = TransferIntent(source: id, name: "\(selected.count) selected items", parent: parent, confirmedParent: confirmedParent,
-                    force: forceVerified, batch: batchReview, preferences: preferences,
-                    overrides: preferencesBySource.filter { selected.contains($0.key) },
-                    hiddenSelectionCount: visiblePreview.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0)
-            } else {
-                guard !forceVerified else { return }
-                proposed = TransferIntent(source: id, name: item.title, parent: parent, confirmedParent: confirmedParent,
-                                          preferences: preferencesBySource[id] ?? preferences)
-            }
-            confirming = true
-        case .failure: status = "The download folder couldn’t be opened."
+        if case .picked(let result) = folderRequest, case .failure = result {
+            status = "The download folder couldn’t be opened."
+            return
         }
+        let selected = preview.selected
+        guard let request = preview.completedRequestID, let id = selected.first, canActOnVisibleSelection(selected),
+              let item = preview.item(withID: id) else { return }
+        checkingDownloadFolder = true
+        defer { checkingDownloadFolder = false }
+        let checkedFolder: (URL, TransferDestination.ConfirmedParent)
+        do {
+            switch folderRequest {
+            case .picked(let result):
+                let url = try result.get()
+                checkedFolder = try await Task.detached(priority: .utility) {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    return (url, try TransferDestination.confirmParent(url))
+                }.value
+            case .saved(let data):
+                guard data == defaultFolderChoice, let folder = TransferDestination.DefaultFolder.restore(data) else { return }
+                checkedFolder = try await Task.detached(priority: .utility) { try folder.recheck() }.value
+                guard data == defaultFolderChoice else { return }
+            }
+        } catch {
+            guard !Task.isCancelled, preview.completedRequestID == request, preview.selected == selected,
+                  review != nil, isVisible, !transferring else { return }
+            if case .saved = folderRequest {
+                status = "The default folder changed or isn’t available. Reconnect the drive, choose another folder, or update Settings."
+            } else {
+                status = "The download folder isn’t available. Reconnect the drive or choose another folder."
+            }
+            return
+        }
+        guard !Task.isCancelled, isVisible, review != nil, !transferring, !confirming, preview.completedRequestID == request,
+              preview.selected == selected, batchReviewTask == nil, canActOnVisibleSelection(selected), preferences.subtitlesAreValid,
+              !needsMediaTools(forceVerified: forceVerified) else { return }
+        let (parent, confirmedParent) = checkedFolder
+        if selected.count > 1 {
+            guard let batchReview, Set(batchReview.sources) == selected,
+                  (forceVerified ? batchReview == forcedReview && batchReview.review.existing > 0 :
+                    batchReview.review.readyCount > 0) else { return }
+            proposed = TransferIntent(source: id, name: "\(selected.count) selected items", parent: parent, confirmedParent: confirmedParent,
+                force: forceVerified, batch: batchReview, preferences: preferences,
+                overrides: preferencesBySource.filter { selected.contains($0.key) },
+                hiddenSelectionCount: visiblePreview.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0)
+        } else {
+            guard !forceVerified else { return }
+            proposed = TransferIntent(source: id, name: item.title, parent: parent, confirmedParent: confirmedParent,
+                                      preferences: preferencesBySource[id] ?? preferences)
+        }
+        confirming = true
     }
 
     private func confirmDownload(_ intent: TransferIntent) {
@@ -1005,7 +1042,7 @@ private struct PreviewWorkspace: View {
             await batchReviewTask?.value
             guard batchReview?.review.readyCount == request.count else { return false }
         }
-        await receiveDownloadFolder(.success(request.parent))
+        await receiveDownloadFolder(.picked(.success(request.parent)))
         guard confirming, let intent = proposed, intent.selection == ids, !transferring else {
             NativeWindowSmoke.finishWorkspaceDownload(nil)
             return false
@@ -1381,8 +1418,8 @@ private struct PreviewWorkspace: View {
     }
 
     @MainActor
-    private func chooseDownloadFolder(forceVerified: Bool = false) {
-        guard !checkingDownloadFolder, !pickingFolder else { return }
+    private func chooseDownloadFolder(forceVerified: Bool = false, saved: Data? = nil) {
+        guard isVisible, review != nil, !checkingDownloadFolder, !pickingFolder, !confirming else { return }
         if forceVerified {
             guard let batchReview, batchReview.review.existing > 0, Set(batchReview.sources) == preview.selected,
                   !needsMediaTools(forceVerified: true) else { return }
@@ -1398,15 +1435,19 @@ private struct PreviewWorkspace: View {
                     return
                 }
             } else {
-                checkSelectedDownloads(thenChooseFolder: true)
+                checkSelectedDownloads(thenChooseFolder: true, saved: saved)
                 return
             }
         }
-        pickingFolder = true
+        if let saved {
+            Task { @MainActor in await receiveDownloadFolder(.saved(saved)) }
+        } else {
+            pickingFolder = true
+        }
     }
 
     @MainActor
-    private func checkSelectedDownloads(thenChooseFolder: Bool = false, continueReview: Bool = false) {
+    private func checkSelectedDownloads(thenChooseFolder: Bool = false, continueReview: Bool = false, saved: Data? = nil) {
         guard let journal, preview.selected.count > 1, batchReviewTask == nil,
               !transferring, let request = preview.completedRequestID else { return }
         let selected = preview.selected
@@ -1430,8 +1471,8 @@ private struct PreviewWorkspace: View {
                 if thenChooseFolder, checked.readyCount > 0, review != nil, !transferring,
                    preferences.subtitlesAreValid, !selectionNeedsMediaTools,
                    canActOnVisibleSelection(selected) {
-                    forcedFolderReview = nil
-                    pickingFolder = true
+                    batchReviewTask = nil
+                    chooseDownloadFolder(saved: saved)
                 }
             } catch {
                 guard !Task.isCancelled else { return }
