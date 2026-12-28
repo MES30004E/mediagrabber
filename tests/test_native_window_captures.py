@@ -8,7 +8,7 @@ from scripts.check_native_window import SCREENS, SIZES, THEMES, check_capture, v
 
 @pytest.mark.parametrize("media_tools", [False, True])
 def test_native_capture_check_requires_distinct_workspaces_and_appearances(tmp_path, media_tools):
-    screens = (*SCREENS, "convert") if media_tools else SCREENS
+    screens = (*SCREENS, "convert", "batch") if media_tools else SCREENS
     for index, screen in enumerate(screens):
         for appearance, theme in enumerate(THEMES):
             for size in SIZES:
@@ -18,7 +18,13 @@ def test_native_capture_check_requires_distinct_workspaces_and_appearances(tmp_p
                 ImageDraw.Draw(capture).rectangle((0, 0, 100, 100), fill=(index * 40, appearance * 90, 60))
                 capture.save(tmp_path / name)
     verify_captures(tmp_path, media_tools=media_tools)
-    duplicate = tmp_path / "library-light-900x650.png"
+    if not media_tools:
+        unexpected = tmp_path / "batch-light-900x650.png"
+        unexpected.write_bytes((tmp_path / "download-light-900x650.png").read_bytes())
+        with pytest.raises(ValueError, match="exactly 18"):
+            verify_captures(tmp_path, media_tools=False)
+        unexpected.unlink()
+    duplicate = tmp_path / ("batch-light-900x650.png" if media_tools else "library-light-900x650.png")
     metadata = PngImagePlugin.PngInfo()
     metadata.add_text("Comment", "different PNG bytes, identical rendered pixels")
     with Image.open(tmp_path / "download-light-900x650.png") as source:

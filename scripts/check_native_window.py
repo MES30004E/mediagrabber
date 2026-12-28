@@ -171,7 +171,7 @@ def verify_runtime(stdout: str, *, media_tools: bool, expected_revision: str | N
 
 
 def verify_captures(output: Path, *, media_tools: bool = False) -> None:
-    screens = (*SCREENS, "convert") if media_tools else SCREENS
+    screens = (*SCREENS, "convert", "batch") if media_tools else SCREENS
     expected = {f"{screen}-{theme}-{size}.png" for screen in screens for theme in THEMES for size in SIZES}
     if {path.name for path in output.iterdir()} != expected:
         raise ValueError(f"Expected exactly {len(expected)} native window captures")

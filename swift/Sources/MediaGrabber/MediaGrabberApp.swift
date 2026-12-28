@@ -342,9 +342,11 @@ private struct PreviewWorkspace: View {
         let requestID = preview.completedRequestID
         let hiddenSelected = currentResults.map { preview.hiddenSelectionCount(visible: $0.ids) } ?? 0
         VStack(spacing: 0) {
+            ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                 Text("Download").font(.title2.bold())
+                    .id("download-heading")
                 if let link = historyReviewInput {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Review a previous download").font(.headline)
@@ -719,6 +721,14 @@ private struct PreviewWorkspace: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
             }
+            #if DEBUG
+            .onChange(of: batchRun?.id) { id in
+                guard NativeWindowSmoke.workspaceDownloadEnabled else { return }
+                if let id { scroll.scrollTo(id, anchor: .top) }
+                else { scroll.scrollTo("download-heading", anchor: .top) }
+            }
+            #endif
+            }
             Divider()
             HStack {
                 Button("Analyse", action: analyse)
@@ -989,7 +999,7 @@ private struct PreviewWorkspace: View {
             return false
         }
         if request.count > 1 {
-            for _ in 0..<60 {
+            for _ in 0..<480 {
                 if NativeWindowSmoke.batchClearFinished || Task.isCancelled { break }
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }

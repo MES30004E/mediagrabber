@@ -27,6 +27,8 @@ enum NativeWindowSmoke {
     private static var workspaceDownloadFinished = false
     private(set) static var checkingBatchClear = false
     private(set) static var batchClearFinished = false
+    private static var completedBatchRowsMounted = false
+    private static var batchCapturesFinished = false
     private static var expectedHistoryAttempt: UUID?
     private static var historyAttemptMounted = false
     private static var historyRefreshReady = false
@@ -85,6 +87,17 @@ enum NativeWindowSmoke {
 
     static func recordBatchClear() {
         if checkingBatchClear { batchClearFinished = true }
+    }
+
+    static func waitForBatchCaptures() async -> Bool {
+        guard checkingBatchClear else { return false }
+        completedBatchRowsMounted = true
+        for _ in 0..<200 {
+            guard !Task.isCancelled, checkingBatchClear else { return false }
+            if batchCapturesFinished { return true }
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return false }
+        }
+        return false
     }
 
     static func recordHistoryRow(_ record: TransferJournal.Record) {
@@ -225,7 +238,7 @@ enum NativeWindowSmoke {
             if let source = conversionFixture() {
                 guard let worker = conversionWorker else { throw Failure.worker }
                 try await verifyLoopbackDownload(state: state, journal: journal, library: library)
-                try await verifyLoopbackBatch(state: state, journal: journal)
+                try await verifyLoopbackBatch(state: state, journal: journal, window: window, destination: destination)
                 try await verifyLibraryRelink(fixture, library: library, journal: journal, show: show)
                 try await verifyHistoryRefresh(state: state, show: show)
                 do {
@@ -280,12 +293,7 @@ enum NativeWindowSmoke {
                         }
                         guard historyAttemptMounted else { throw Failure.downloadHistory }
                     }
-                    for (width, height) in [(720, 520), (900, 650), (1180, 820)] {
-                        window.setContentSize(NSSize(width: width, height: height))
-                        let view = try await settledContent(of: window, matching: appearanceName)
-                        let filename = "\(screen.rawValue)-\(label)-\(width)x\(height).png"
-                        try capture(view, to: destination, filename: filename, compact: width == 720)
-                    }
+                    try await captureSizes(of: window, appearance: appearanceName, label: "\(screen.rawValue)-\(label)", to: destination)
                 }
             }
             guard let downloadPage else { throw Failure.downloadPage }
@@ -409,7 +417,7 @@ enum NativeWindowSmoke {
         print("NATIVE_DOWNLOAD workspace confirmed transfer retained in History")
     }
 
-    private static func verifyLoopbackBatch(state: URL, journal: TransferJournal) async throws {
+    private static func verifyLoopbackBatch(state: URL, journal: TransferJournal, window: NSWindow, destination: URL) async throws {
         guard workspaceDownloadEnabled, let port = loopbackPort else { throw Failure.batchClear }
         let prior = try await journal.recover()
         let priorIDs = Set(prior.map(\.id))
@@ -418,17 +426,34 @@ enum NativeWindowSmoke {
         defer { checkingBatchClear = false }
         workspaceDownload = WorkspaceDownload(
             input: "\(root)/synthetic-download.mp4\n\(root)/synthetic-batch-second.mp4", parent: state, count: 2)
+        // Wait for the actual table and its settled receipt, then capture
+        // before asking the mounted panel to clear those same rows.
+        var finishedReceipt: BatchReceipt?
         for _ in 0..<450 {
-            if batchClearFinished { break }
+            if completedBatchRowsMounted, let receipt = try await journal.latestBatchReceipt(), receipt.state == .finished {
+                finishedReceipt = receipt
+                break
+            }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        guard batchClearFinished,
-              let receipt = try await journal.latestBatchReceipt(), receipt.state == .finished,
+        guard let receipt = finishedReceipt,
               receipt.selectedCount == 2, receipt.result.completed == 2 else { throw Failure.batchClear }
+        for (appearanceName, label) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            guard let appearance = NSAppearance(named: appearanceName) else { throw Failure.appearance }
+            NSApplication.shared.appearance = appearance
+            window.appearance = appearance
+            try await captureSizes(of: window, appearance: appearanceName, label: "batch-\(label)", to: destination)
+        }
+        batchCapturesFinished = true
+        for _ in 0..<60 {
+            if batchClearFinished { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard batchClearFinished else { throw Failure.batchClear }
         let after = try await journal.recover()
         guard after.filter({ priorIDs.contains($0.id) }) == prior else { throw Failure.batchClear }
         let completed = after.filter { !priorIDs.contains($0.id) }
-        guard completed.count == 2, completed.allSatisfy({ $0.state == .completed && $0.files.count == 1 }),
+        guard completed.count == 2, completed.allSatisfy({ $0.state == .completed && $0.batchID == receipt.id && $0.files.count == 1 }),
               Set(completed.map(\.directory)).count == 2 else { throw Failure.batchClear }
         for record in completed {
             // Checks the current files against evidence written before Clear
@@ -497,6 +522,14 @@ enum NativeWindowSmoke {
               verified == .verified else { throw Failure.history }
         print("NATIVE_HISTORY synthetic completed and interrupted records recovered")
         return (pendingID, output)
+    }
+
+    private static func captureSizes(of window: NSWindow, appearance: NSAppearance.Name, label: String, to destination: URL) async throws {
+        for (width, height) in [(720, 520), (900, 650), (1180, 820)] {
+            window.setContentSize(NSSize(width: width, height: height))
+            let view = try await settledContent(of: window, matching: appearance)
+            try capture(view, to: destination, filename: "\(label)-\(width)x\(height).png", compact: width == 720)
+        }
     }
 
     private static func capture(_ view: NSView, to destination: URL, filename: String, compact: Bool) throws {

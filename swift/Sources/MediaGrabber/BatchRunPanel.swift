@@ -123,10 +123,12 @@ struct BatchRunPanel: View {
                 }
             }
             #if DEBUG
-            .onChange(of: mountedCompleted) { ids in
+            .task(id: mountedCompleted) { @MainActor in
                 // Test the mounted controls' handlers without requiring
                 // Accessibility permission or pretending to click a dialog.
+                let ids = mountedCompleted
                 guard NativeWindowSmoke.checkingBatchClear, ids.count == 2, ids == run.completedIDs else { return }
+                guard await NativeWindowSmoke.waitForBatchCaptures(), !Task.isCancelled, ids == run.completedIDs else { return }
                 requestClear()
                 guard clearing, let target = request, target.ids == ids else { return }
                 clearing = false

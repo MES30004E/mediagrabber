@@ -24,7 +24,7 @@ credentials or development-worker overrides. The media-enabled preview uses
 generated loopback transfers, including a two-item batch; it does not fetch
 outside media.
 
-If a run passes, the private directory contains 18 analysis-only or 24
+If a run passes, the private directory contains 18 analysis-only or 30
 media-enabled PNGs and `review.json` with the running revision, packaging type
 and SHA-256 of each retained frame. A failed app launch or capture validation
 does not export a review. The manifest always says human review is incomplete;
@@ -42,9 +42,11 @@ Open the full-size PNGs before recording findings:
   and whether it was a screenshot inspection or a manual interaction. These
   interactions are not exercised by PNG capture alone.
 - Review Batch Items and the Clear Completed confirmation on a disposable
-  batch. The automated run exercises the mounted handlers and checks file
-  preservation, but the saved Download captures are of the review table, not
-  the batch or the confirmation dialog.
+  batch. The `batch-*` captures show the real two-item loopback batch before
+  clearing. Check whether the table, outcomes and Clear Completed action are
+  visible and easy to reach, especially in the compact window. The automated
+  run exercises the mounted clear handlers and checks file preservation, but
+  does not capture or click the confirmation dialog.
 
 Hosted validation still runs the existing ephemeral mode with no image upload.
 There is no locally available native bundle for the current development tip, so

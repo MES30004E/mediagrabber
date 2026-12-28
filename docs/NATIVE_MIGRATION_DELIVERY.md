@@ -1320,3 +1320,12 @@ If no waiting items remain, the paused scheduler wakes only to save the final
 counts and finish; it does not start another transfer. Cancelled rows remain
 visible and no output or History records are removed. A 5,000-row model test
 and paused-worker regression still need hosted Swift execution.
+
+The media-enabled visual gate now waits for the mounted two-item batch and
+its finished receipt, captures it at all three sizes in both appearances,
+then exercises Clear Completed and checks both files and their receipt-linked
+History rows. The Python gate rejects missing frames and frames that duplicate
+the review screen. Media-enabled private review retains 30 images; the
+analysis-only set stays at 18. No current-tip bundle or screenshots were
+produced locally. Hosted execution and inspection of the actual frames are
+still required.

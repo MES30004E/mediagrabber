@@ -32,44 +32,67 @@ def preview(tmp_path, *, revision=REVISION, packaging="none"):
     return bundle, executable
 
 
-def test_private_review_retains_only_validated_frames_and_revision(tmp_path, monkeypatch):
-    from check_native_window import REQUIRED_NATIVE_CHECKS, run_private_review
-    bundle, executable = preview(tmp_path)
+@pytest.mark.parametrize(("packaging", "count"), [("none", 18), ("embedded-worker", 30)])
+def test_private_review_retains_only_validated_frames_and_revision(tmp_path, monkeypatch, packaging, count):
+    import check_native_window as gate
+    bundle, executable = preview(tmp_path, packaging=packaging)
     original = (bundle / "Contents/Info.plist").read_bytes()
     monkeypatch.setenv("MEDIAGRABBER_DEV_ROOT", "/must-not-be-used")
     monkeypatch.setenv("GH_TOKEN", "synthetic-token")
     monkeypatch.setenv("XDG_CONFIG_HOME", "/must-not-be-used")
     monkeypatch.setenv("GITHUB_SHA", "b" * 40)
     directories = []
+    media = packaging == "embedded-worker"
+
+    def prepare_media(bin_path, state):
+        assert bin_path == executable.parent
+        converted = state / "Synthetic Conversion Result" / "Converted.mp4"
+        converted.parent.mkdir()
+        converted.write_bytes(b"synthetic media")
+
+    if media:
+        monkeypatch.setattr(gate, "verify_media_tools", prepare_media)
 
     def run(args, *, env, cwd, stdout, text, timeout):
         assert args == [str(executable), "--native-window-smoke"]
-        assert set(env) == {"HOME", "CFFIXED_USER_HOME", "PATH", "TMPDIR", "GITHUB_SHA",
-                            "MEDIAGRABBER_SMOKE_OUTPUT", "MEDIAGRABBER_SMOKE_STATE"}
+        expected = {"HOME", "CFFIXED_USER_HOME", "PATH", "TMPDIR", "GITHUB_SHA",
+                    "MEDIAGRABBER_SMOKE_OUTPUT", "MEDIAGRABBER_SMOKE_STATE"}
+        if media:
+            expected.add("MEDIAGRABBER_SMOKE_DOWNLOAD_PORT")
+        assert set(env) == expected
         state, home, captures = map(Path, (env["MEDIAGRABBER_SMOKE_STATE"], env["HOME"], env["MEDIAGRABBER_SMOKE_OUTPUT"]))
         assert home == Path(env["CFFIXED_USER_HOME"]) == cwd
         assert set(home.iterdir()) == set()
         assert (state / "Synthetic Library Fixture.wav").is_file()
         assert env["GITHUB_SHA"] == REVISION and env["PATH"] == "/usr/bin:/bin"
         directories.extend((state, home, captures))
-        for workspace in ("download", "library", "history"):
+        workspaces = ("download", "library", "history")
+        if media:
+            workspaces += ("convert", "batch")
+        for workspace in workspaces:
             for theme in ("light", "dark"):
                 for size in ("720x520", "900x650", "1180x820"):
                     width, height = map(int, size.split("x"))
                     name = f"{workspace}-{theme}-{size}.png"
                     (captures / name).write_bytes(fixture_png(width, height, name.encode()))
-        markers = [*REQUIRED_NATIVE_CHECKS, "NATIVE_CONVERT workspace unavailable",
-                   "NATIVE_PACKAGING none", f"NATIVE_BUILD {REVISION}"]
+        markers = [*gate.REQUIRED_NATIVE_CHECKS, gate.CONVERT_AVAILABILITY[media],
+                   f"NATIVE_PACKAGING {packaging}", f"NATIVE_BUILD {REVISION}"]
+        if media:
+            markers += [*gate.REQUIRED_CONVERSION_CHECKS, gate.REQUIRED_DOWNLOAD_CHECK,
+                        gate.WORKSPACE_DOWNLOAD_CHECK, gate.WORKSPACE_HISTORY_CHECK, gate.WORKSPACE_PAGE_CHECK,
+                        gate.WORKSPACE_LIBRARY_RELINK_CHECK, gate.WORKSPACE_HISTORY_REFRESH_CHECK,
+                        gate.WORKSPACE_BATCH_CLEAR_CHECK]
         return subprocess.CompletedProcess(args, 0, "\n".join(markers))
 
     monkeypatch.setattr(subprocess, "run", run)
     output = tmp_path / "review"
-    run_private_review(bundle, output, REVISION)
+    gate.run_private_review(bundle, output, REVISION)
     manifest = json.loads((output / "review.json").read_text())
-    assert manifest["source_revision"] == REVISION and manifest["packaging"] == "none"
-    assert manifest["capture_count"] == 18 and manifest["human_review_completed"] is False
-    assert len(list(output.glob("*.png"))) == 18
-    assert len(manifest["frames"]) == 18
+    assert manifest["source_revision"] == REVISION and manifest["packaging"] == packaging
+    assert manifest["capture_count"] == count and manifest["human_review_completed"] is False
+    assert len(list(output.glob("*.png"))) == count
+    assert len(list(output.glob("batch-*.png"))) == (6 if media else 0)
+    assert len(manifest["frames"]) == count
     for frame in manifest["frames"]:
         assert frame["sha256"] == sha256((output / frame["file"]).read_bytes()).hexdigest()
     assert all(not folder.exists() for folder in directories)
