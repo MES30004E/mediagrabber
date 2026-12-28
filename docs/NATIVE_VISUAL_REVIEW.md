@@ -56,6 +56,8 @@ Open the full-size PNGs before recording findings:
   launch simultaneous checks, and that the copied summary contains no
   file paths, account details or links. Repeat while a review is active:
   the check should be disabled until the review ends.
+  Compare the displayed yt-dlp package version with the preview's build
+  inputs. The label must not say that yt-dlp is up to date or site-tested.
 - Review Batch Items and the Clear Completed confirmation on a disposable
   batch. The `batch-*` captures show the real two-item loopback batch before
   clearing. Check whether the table, outcomes and Clear Completed action are

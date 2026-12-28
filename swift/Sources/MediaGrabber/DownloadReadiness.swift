@@ -6,6 +6,13 @@ enum DownloadReadiness {
         case notChecked = "not checked", responding, failed, cancelled
     }
 
+    static func packageVersion(_ value: String?) -> String? {
+        guard let value, value.utf8.count <= 17,
+              value.range(of: #"\A[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}(?:\.[0-9]{6})?\z"#,
+                          options: .regularExpression) != nil else { return nil }
+        return value
+    }
+
     static func buildIdentity(version: String?, revision: String?) -> String {
         let checkedVersion = version.flatMap {
             $0.utf8.count <= 20 && $0.range(of: #"\A[0-9]+\.[0-9]+\.[0-9]+\z"#, options: .regularExpression) != nil ? $0 : nil
@@ -18,7 +25,8 @@ enum DownloadReadiness {
     /// No paths, account state, selected route, stderr, URLs, or
     /// worker-supplied error messages; bundle metadata is validated above.
     static func supportSummary(workerAvailable: Bool, transfersEnabled: Bool, status: WorkerStatus,
-                               ffmpeg: Bool?, ffprobe: Bool?, version: String? = nil, revision: String? = nil) -> String {
+                               ffmpeg: Bool?, ffprobe: Bool?, version: String? = nil, revision: String? = nil,
+                               ytDlpPackageVersion: String? = nil) -> String {
         func tool(_ present: Bool?) -> String {
             guard let present else { return "unknown" }
             return present ? "found" : "not found"
@@ -29,6 +37,7 @@ enum DownloadReadiness {
             "Protocol: \(ProtocolContract.version)",
             "Build: \(transfersEnabled ? "transfers enabled" : "analysis only")",
             "Media worker: \(workerAvailable ? status.rawValue : "unavailable")",
+            "yt-dlp package: \(packageVersion(ytDlpPackageVersion) ?? "not reported")",
             "FFmpeg: \(tool(ffmpeg))",
             "FFprobe: \(tool(ffprobe))",
             "Codec operation and online access: not tested",
@@ -46,7 +55,8 @@ enum DownloadReadiness {
     }
 
     static func workerResult(_ capabilities: Capabilities) -> String {
-        "Media worker responds. \(mediaToolResult(capabilities.mediaToolsPresent)) Codecs and online access were not tested."
+        let package = packageVersion(capabilities.ytDlpPackageVersion) ?? "not reported"
+        return "Media worker responds. yt-dlp package: \(package). \(mediaToolResult(capabilities.mediaToolsPresent)) Codecs and online access were not tested."
     }
 
     static func mediaToolResult(_ tools: [String: Bool]?) -> String {

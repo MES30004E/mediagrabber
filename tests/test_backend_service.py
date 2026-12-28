@@ -79,6 +79,31 @@ def test_capabilities_report_only_media_presence_not_discovery_paths(monkeypatch
     assert '/private/fixture/' not in json.dumps(messages)
 
 
+@pytest.mark.parametrize(('label', 'expected'), [
+    ('2026.12.20', '2026.12.20'),
+    ('2026.12.20.123456', '2026.12.20.123456'),
+    ('2026.12.20\n/private/path', None),
+    (None, None),
+])
+def test_hello_reports_only_a_bounded_package_version_without_starting_the_engine(monkeypatch, label, expected):
+    from yt_dlp import version
+
+    monkeypatch.setattr(version, '__version__', label)
+    messages = []
+
+    def no_engine():
+        pytest.fail('Hello must not initialize the downloader or provider')
+
+    worker = BackendService(messages.append, runtime_factory=no_engine)
+    send(worker, 'session.hello', {'supported_versions': ['1.0']}, hello=True)
+    response, ready = messages
+    for payload in (response['payload']['result'], ready['payload']):
+        if expected is None:
+            assert 'yt_dlp_package_version' not in payload
+        else:
+            assert payload['yt_dlp_package_version'] == expected
+
+
 @pytest.mark.parametrize('case', ['verified', 'mismatch', 'cancelled', 'foreign', 'bad_database', 'sidecar', 'missing_sidecar'])
 @pytest.mark.parametrize('key', ['v1:youtube:abcdefghijk', 'v1:vimeo:123456789', 'v1:dailymotion:kAb1Cd2Ef3'])
 def test_native_transfer_shares_only_owned_terminal_archive_evidence(tmp_path, monkeypatch, case, key):

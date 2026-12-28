@@ -556,7 +556,8 @@ enum NativeWindowSmoke {
             auxiliaryDirectory: Bundle.main.executableURL?.deletingLastPathComponent(), state: state
         ) else { throw Failure.worker }
         do {
-            _ = try await PreviewService(configuration: configuration).checkRuntime()
+            let reported = try await PreviewService(configuration: configuration).checkRuntime()
+            guard DownloadReadiness.packageVersion(reported.ytDlpPackageVersion) != nil else { throw Failure.worker }
             print("NATIVE_WORKER hello/ping/shutdown passed")
         } catch {
             throw Failure.worker

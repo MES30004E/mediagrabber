@@ -102,11 +102,13 @@ public struct Capabilities: Codable, Sendable {
     public let runtimeSource: String
     public let secretIPC: Bool
     public let mediaToolsPresent: [String: Bool]?
+    public let ytDlpPackageVersion: String?
     enum CodingKeys: String, CodingKey {
         case selectedVersion = "selected_version", capabilities, maxFrameBytes = "max_frame_bytes"
         case maxAnalysisInputs = "max_analysis_inputs", maxConcurrentOperations = "max_concurrent_operations"
         case maxSessionItems = "max_session_items", durableJobs = "durable_jobs", runtimeSource = "runtime_source", secretIPC = "secret_ipc"
         case mediaToolsPresent = "media_tools_present"
+        case ytDlpPackageVersion = "yt_dlp_package_version"
     }
 }
 public struct SafeBackendError: Codable, Sendable {

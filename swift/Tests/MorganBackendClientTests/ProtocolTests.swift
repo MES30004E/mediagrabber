@@ -57,6 +57,12 @@ final class ProtocolTests: XCTestCase {
         guard case .unknown = message.payload else { return XCTFail("Unknown payload retained") }
         XCTAssertNoThrow(try BackendMessage.decode(mutated([:]))) // ordering independent
     }
+
+    func testReadyAcceptsAnOlderWorkerWithoutPackageMetadata() throws {
+        let message = try BackendMessage.decode(fixture("ready.event"))
+        guard case .ready(let capabilities) = message.payload else { return XCTFail("Expected ready capabilities") }
+        XCTAssertNil(capabilities.ytDlpPackageVersion)
+    }
     func testMalformedJSONAndSafeErrors() {
         XCTAssertThrowsError(try BackendMessage.decode(Data("{cookie=private}".utf8))) { error in
             XCTAssertEqual(error as? BackendError, .malformedFrame)

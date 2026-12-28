@@ -145,12 +145,16 @@ def read(proc):
 
 
 def test_real_worker_subprocess_has_no_startup_network_or_qt_dependency():
+    from yt_dlp import version
+
     proc = launch(['-c', "import socket, urllib.request; socket.create_connection = lambda *a, **k: (_ for _ in ()).throw(AssertionError('network')); urllib.request.urlopen = socket.create_connection; from morgan_media_downloader.backend.worker import main; import sys; assert not any(m.startswith('PySide6') for m in sys.modules); raise SystemExit(main())"])
     try:
         hello = command(); write(proc, hello)
         response = read(proc); ready = read(proc)
         assert response['request_id'] == hello['request_id']
         assert ready['type'] == 'session.ready'
+        assert response['payload']['result']['yt_dlp_package_version'] == version.__version__
+        assert ready['payload']['yt_dlp_package_version'] == version.__version__
         shutdown = command('session.shutdown', {}, ready['session_id']); write(proc, shutdown)
         final = read(proc)
         assert final['request_id'] == shutdown['request_id']

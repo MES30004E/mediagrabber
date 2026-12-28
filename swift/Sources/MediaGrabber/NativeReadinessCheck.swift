@@ -8,6 +8,7 @@ import SwiftUI
 final class NativeReadinessCheck: ObservableObject {
     @Published private(set) var status = DownloadReadiness.WorkerStatus.notChecked
     @Published private(set) var tools: [String: Bool]?
+    @Published private(set) var ytDlpPackageVersion: String?
     @Published private(set) var message: String?
     @Published private(set) var isChecking = false
     @Published private var reviews = 0
@@ -29,6 +30,7 @@ final class NativeReadinessCheck: ObservableObject {
         isChecking = true
         status = .notChecked
         tools = nil
+        ytDlpPackageVersion = nil
         message = "Checking the media worker…"
         let operationTask = Task { @MainActor in
             defer {
@@ -41,6 +43,7 @@ final class NativeReadinessCheck: ObservableObject {
                 try Task.checkCancellation()
                 status = .responding
                 tools = result.mediaToolsPresent
+                ytDlpPackageVersion = DownloadReadiness.packageVersion(result.ytDlpPackageVersion)
                 message = DownloadReadiness.workerResult(result)
             } catch {
                 let cancelled = Task.isCancelled || error is CancellationError
@@ -85,7 +88,8 @@ struct ReadinessControls: View {
                     transfersEnabled: transfersEnabled, status: readiness.status,
                     ffmpeg: readiness.tools?["ffmpeg"], ffprobe: readiness.tools?["ffprobe"],
                     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                    revision: Bundle.main.object(forInfoDictionaryKey: "MediaGrabberSourceRevision") as? String)
+                    revision: Bundle.main.object(forInfoDictionaryKey: "MediaGrabberSourceRevision") as? String,
+                    ytDlpPackageVersion: readiness.ytDlpPackageVersion)
                 NSPasteboard.general.clearContents()
                 copied = NSPasteboard.general.setString(summary, forType: .string)
             }

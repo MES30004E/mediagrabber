@@ -23,7 +23,7 @@ from ..models import DownloadJob, JobStatus
 from ..paths import find_binary
 from ..parsing import YOUTUBE_HOSTS, is_watch_later, split_input
 from ..youtube_companion.session import MODE as COMPANION_MODE
-from ..yt_runtime import RuntimeSnapshot, YtDlpRuntimeManager
+from ..yt_runtime import RuntimeSnapshot, YtDlpRuntimeManager, version_key
 from .adapters import error_payload, media_payload, options_from_payload, progress_payload, safe_text
 from .protocol import Command, CommandType, Configuration, EventType, MAX_FRAME_BYTES, VERSION, WireMessage
 
@@ -56,6 +56,18 @@ def bundled_runtime() -> RuntimeSnapshot:
             YtDlpRuntimeManager._check_provider_imports()
             _bundled_snapshot = RuntimeSnapshot(version.__version__, 'Bundled', YoutubeDL)
         return _bundled_snapshot
+
+
+def _yt_dlp_package_version() -> str | None:
+    # Report package metadata without invoking runtime_factory, activating
+    # the provider, looking up an update, or claiming download readiness.
+    try:
+        from yt_dlp.version import __version__ as value
+    except ImportError:
+        return None
+    if isinstance(value, str) and len(value) <= 17 and value.isascii() and version_key(value) != (0,):
+        return value
+    return None
 
 
 @dataclass
@@ -156,6 +168,8 @@ class BackendService:
                           'max_concurrent_operations': 4, 'max_session_items': MAX_SESSION_ITEMS,
                           'durable_jobs': False, 'runtime_source': 'bundled', 'secret_ipc': False,
                           'media_tools_present': {name: bool(find_binary(name)) for name in ('ffmpeg', 'ffprobe')}}
+                if package_version := _yt_dlp_package_version():
+                    result['yt_dlp_package_version'] = package_version
                 self._respond(command, 'completed', result)
                 self._send('event', EventType.READY, command, result)
             elif command.type == CommandType.PING:

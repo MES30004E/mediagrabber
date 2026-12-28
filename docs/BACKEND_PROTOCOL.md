@@ -59,6 +59,11 @@ provider health check or network operation. Existing engine authentication/retry
 policies remain in use. Analysis can block inside legacy yt-dlp calls;
 cancellation/EOF/shutdown wait for return. ffmpeg cancellation gaps remain.
 
+Hello and Ready may include `yt_dlp_package_version`: a bounded date-style
+version read from the worker's local yt-dlp package. Older workers may omit it;
+it is not proof of provider compatibility, successful extraction, or update
+availability. The check does not activate a runtime or read user state.
+
 Limits: 1 MiB of JSON bytes/frame excluding LF/CRLF, four concurrent operations,
 5,000 retained analysis items, 4,096 analysis requests, 5,000 job records,
 4,096 response cache entries and 65,536 seen request IDs.

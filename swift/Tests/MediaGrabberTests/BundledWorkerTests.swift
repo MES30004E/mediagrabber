@@ -17,12 +17,24 @@ final class BundledWorkerTests: XCTestCase {
                                                        ffmpeg: true, ffprobe: nil)
         XCTAssertEqual(report.components(separatedBy: "\n"), [
             "MediaGrabber native readiness", "App version: unknown", "Protocol: \(ProtocolContract.version)", "Build: analysis only",
-            "Media worker: responding", "FFmpeg: found", "FFprobe: unknown",
+            "Media worker: responding", "yt-dlp package: not reported", "FFmpeg: found", "FFprobe: unknown",
             "Codec operation and online access: not tested",
         ])
         XCTAssertEqual(DownloadReadiness.buildIdentity(version: "0.1.0", revision: String(repeating: "abcd", count: 10)),
                        "0.1.0 (abcdabcdabcd)")
         XCTAssertEqual(DownloadReadiness.buildIdentity(version: "/private/path", revision: "https://example.test"), "unknown")
+    }
+
+    func testReadinessRejectsVersionTextWithPathsAndReportsRecognizedVersions() {
+        for value in ["2026.12.20", "2026.12.20.123456"] {
+            XCTAssertEqual(DownloadReadiness.packageVersion(value), value)
+        }
+        for value in [nil, "/fixture/private", "2026.12.20\n", "2026.12.20.abcdef"] as [String?] {
+            XCTAssertNil(DownloadReadiness.packageVersion(value))
+            let report = DownloadReadiness.supportSummary(workerAvailable: true, transfersEnabled: false,
+                status: .responding, ffmpeg: nil, ffprobe: nil, ytDlpPackageVersion: value)
+            XCTAssertTrue(report.contains("yt-dlp package: not reported"))
+        }
     }
 
     @MainActor
@@ -46,6 +58,7 @@ final class BundledWorkerTests: XCTestCase {
         await task.value
         XCTAssertEqual(readiness.status, .responding)
         XCTAssertEqual(readiness.tools, ["ffmpeg": true, "ffprobe": true])
+        XCTAssertNotNil(readiness.ytDlpPackageVersion)
         XCTAssertTrue(readiness.message?.contains("Codecs and online access were not tested") == true)
         XCTAssertTrue(readiness.beginReview())
         XCTAssertTrue(readiness.beginReview())

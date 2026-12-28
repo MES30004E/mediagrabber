@@ -1360,3 +1360,11 @@ does not let a review run until the probe worker has settled. The Setup
 tab explains where to choose an authorized session; it never opens a site,
 reads credentials, or claims to verify a session. The normal app still
 needs hosted Swift qualification and a new-user review of both tabs.
+
+Setup now reports the worker’s local yt-dlp package version and includes it
+in the safe support summary. The Python worker reads local metadata without
+initializing the provider or looking for updates; the Swift client validates
+the label before displaying it. Older workers remain compatible and show
+“not reported.” The packaged smoke requires the bundled worker to report a
+valid version. This does not qualify the installed runtime for particular
+sites, check the latest release, or activate an update.
