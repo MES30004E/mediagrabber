@@ -80,11 +80,19 @@ struct LocalMediaCatalog: Sendable {
 
     mutating func removeReference(_ url: URL) -> Bool {
         let key = url.standardizedFileURL
-        guard let current = known[key], let index = entries.firstIndex(where: { $0.url == current }) else { return false }
-        entries.remove(at: index)
-        known.removeValue(forKey: key)
+        guard let current = known[key] else { return false }
+        return !removeReferences([current]).isEmpty
+    }
+
+    /// Remove only the exact references captured at confirmation. A relink
+    /// from a different writer must not inherit the old removal request.
+    mutating func removeReferences(_ selected: Set<URL>) -> Set<URL> {
+        let removed = Set(selected.filter { known[$0.standardizedFileURL] == $0 })
+        guard !removed.isEmpty else { return [] }
+        entries.removeAll { removed.contains($0.id) }
+        for url in removed { known.removeValue(forKey: url.standardizedFileURL) }
         sortTitles()
-        return true
+        return removed
     }
 
     private mutating func sortTitles() {
@@ -114,6 +122,10 @@ struct LocalMediaCatalog: Sendable {
             guard index >= 0, index < pageCount else { return [] }
             let start = index * Self.pageSize
             return entries[start..<min(start + Self.pageSize, entries.count)]
+        }
+
+        func visibleSelection(_ selected: Set<URL>, on index: Int) -> Set<URL> {
+            selected.intersection(page(index).map(\.id))
         }
     }
 

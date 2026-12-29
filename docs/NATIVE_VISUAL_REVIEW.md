@@ -41,6 +41,11 @@ Open the full-size PNGs before recording findings:
   fullscreen. Record each result with the exact revision, workspace, size/theme,
   and whether it was a screenshot inspection or a manual interaction. These
   interactions are not exercised by PNG capture alone.
+- In a disposable Library, Command-click to select multiple rows on one page.
+  In Library Actions, open **Remove Selected from Library…** and check the count.
+  Cancel once (catalog unchanged), then confirm and verify just those references
+  disappear after relaunch. Check that files and download History are unchanged
+  and that changing pages does not carry hidden selections into the action.
 - In a disposable preview profile, open Settings with ⌘,. Switch between
   System, Light and Dark and check both Settings and the main window. Relaunch
   to verify the saved choice, then select System and check that it follows

@@ -4,6 +4,17 @@ import UniformTypeIdentifiers
 @testable import MediaGrabber
 
 final class LocalMediaCatalogTests: XCTestCase {
+    func testLibraryRemovalSelectionCannotIncludeOffPageOrFilteredRows() async throws {
+        var catalog = LocalMediaCatalog()
+        let urls = (0..<201).map { URL(fileURLWithPath: "/fixture/movie-\($0).mp4") }
+        let audio = URL(fileURLWithPath: "/fixture/voice.wav")
+        catalog.add(urls + [audio])
+        let result = try await catalog.search("", kind: .video, order: .recent)
+        let selected: Set<URL> = [urls[0], urls[1], audio]
+        XCTAssertEqual(result.visibleSelection(selected, on: 0), [urls[1]])
+        XCTAssertEqual(result.visibleSelection(selected, on: 1), [urls[0]])
+    }
+
     func testFallbackContainerTypesAreSelectableWithoutClaimingPlaybackSupport() throws {
         for ext in ["mkv", "webm", "avi", "m2ts"] {
             let source = URL(fileURLWithPath: "/fixture/video.\(ext.uppercased())")

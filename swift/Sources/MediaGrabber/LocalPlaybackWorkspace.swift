@@ -161,7 +161,7 @@ struct LocalPlaybackWorkspace: View {
     @State private var order = LocalMediaCatalog.Order.recent
     @State private var completedSearch: (SearchRequest, LocalMediaCatalog.SearchResult)?
     @State private var page = 0
-    @State private var marked: URL?
+    @State private var markedURLs: Set<URL> = []
     @State private var player = AVPlayer()
     @State private var selected: URL?
     @State private var mountedVolume: URL?
@@ -182,7 +182,7 @@ struct LocalPlaybackWorkspace: View {
     @State private var confirmingReplacement = false
     @State private var replacement: Replacement?
     @State private var removingReference = false
-    @State private var removalTarget: URL?
+    @State private var removalTarget: Set<URL>?
     @State private var removalWork: Task<Void, Never>?
     @State private var referenceRefresh = UUID()
     @State private var referenceCheck: (ReferenceRequest, LocalPlayback.ReferenceAvailability)?
@@ -215,10 +215,18 @@ struct LocalPlaybackWorkspace: View {
         let refresh: UUID
     }
 
+    private var marked: URL? {
+        get { markedURLs.count == 1 ? markedURLs.first : nil }
+        nonmutating set {
+            if let newValue { markedURLs = [newValue] } else { markedURLs = [] }
+        }
+    }
+
     var body: some View {
         let catalog = library.catalog
         let request = SearchRequest(revision: catalog.revision, query: query, filter: filter, order: order)
         let currentSearch = completedSearch.flatMap { $0.0 == request ? $0.1 : nil }
+        let visibleSelection = currentSearch?.visibleSelection(markedURLs, on: page) ?? []
         let markedEntry = marked.flatMap { id in
             currentSearch?.page(containing: id) == page ? currentSearch?.byID[id] : nil
         }
@@ -230,7 +238,7 @@ struct LocalPlaybackWorkspace: View {
             HStack {
                 Button("Add Media…") { showingImporter = true }
                     .disabled(library.saving)
-                Button("Open Selected") { if let marked { open(marked) } }
+                Button("Open Selected") { if let markedEntry { open(markedEntry.url) } }
                     .disabled(markedEntry == nil)
                 Menu("Library Actions") {
                     if let prepareConversion {
@@ -239,21 +247,22 @@ struct LocalPlaybackWorkspace: View {
                         }
                         .disabled(markedEntry?.kind != .video)
                     }
-                    Button("Remove from Library…") {
-                        removalTarget = marked
-                        removingReference = marked != nil
+                    Button("Remove Selected from Library…") {
+                        guard !visibleSelection.isEmpty else { return }
+                        removalTarget = visibleSelection
+                        removingReference = true
                     }
-                    .disabled(markedEntry == nil || library.saving || removalWork != nil)
+                    .disabled(visibleSelection.isEmpty || library.saving || removalWork != nil)
                 }
                 .fixedSize()
-                .confirmationDialog("Remove this Library entry?", isPresented: $removingReference,
+                .confirmationDialog("Remove selected Library entries?", isPresented: $removingReference,
                                     titleVisibility: .visible, presenting: removalTarget) { target in
                     Button("Remove from Library", role: .destructive) {
-                        removeReference(target)
+                        removeReferences(target)
                     }
                     Button("Cancel", role: .cancel) { removalTarget = nil }
                 } message: { target in
-                    Text("This removes the Library reference to \(target.lastPathComponent). The file and download History will stay unchanged.")
+                    Text("Remove \(target.count) selected references on this page? Media files and download History will stay unchanged.")
                 }
                 if let selected {
                     if !unavailable {
@@ -292,7 +301,7 @@ struct LocalPlaybackWorkspace: View {
                                 Button("Next Page") { page += 1; marked = nil }.disabled(page + 1 >= currentSearch.pageCount)
                             }
                         }
-                        Table(currentSearch.page(page), selection: $marked) {
+                        Table(currentSearch.page(page), selection: $markedURLs) {
                             TableColumn("Name", value: \.title)
                             TableColumn("Type") { Text($0.kind.rawValue) }
                         }
@@ -380,7 +389,12 @@ struct LocalPlaybackWorkspace: View {
                 }
                 let result = try await catalog.search(request.query, kind: request.filter, order: request.order)
                 try Task.checkCancellation()
-                page = marked.flatMap { result.page(containing: $0) } ?? 0
+                let previous = completedSearch?.0
+                let sameSearch = previous?.query == request.query && previous?.filter == request.filter &&
+                    previous?.order == request.order
+                let fallbackPage = sameSearch ? min(page, max(0, result.pageCount - 1)) : 0
+                page = marked.flatMap { result.page(containing: $0) } ?? fallbackPage
+                markedURLs = result.visibleSelection(markedURLs, on: page)
                 completedSearch = (request, result)
             } catch {
                 // A newer query, catalog update, or navigation canceled this search.
@@ -606,13 +620,17 @@ struct LocalPlaybackWorkspace: View {
     }
 
     @MainActor
-    private func removeReference(_ target: URL) {
-        guard removalWork == nil else { return }
+    private func removeReferences(_ targets: Set<URL>) {
+        guard removalWork == nil, removalTarget == targets, !targets.isEmpty else { return }
+        removalTarget = nil
         removalWork = Task { @MainActor in
             defer { removalWork = nil }
-            guard await library.removeReference(target), !Task.isCancelled else { return }
-            if selected == target { clear() }
-            if marked == target { marked = nil }
+            guard let removed = await library.removeReferences(targets), !Task.isCancelled else { return }
+            if let selected, removed.contains(selected) { clear() }
+            markedURLs.subtract(removed)
+            let skipped = targets.count - removed.count
+            status = skipped == 0 ? "Removed \(removed.count) Library references. Media files were kept." :
+                "Removed \(removed.count) Library references. \(skipped) were no longer listed. Media files were kept."
         }
     }
 

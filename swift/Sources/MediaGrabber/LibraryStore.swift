@@ -134,6 +134,15 @@ final class LibraryStore: ObservableObject {
         return result ?? false
     }
 
+    @MainActor
+    func removeReferences(_ references: Set<URL>) async -> Set<URL>? {
+        guard !references.isEmpty else { return [] }
+        return await update(failureMessage: "The Library entries couldn’t be removed. The previous list is unchanged.") { next in
+            let removed = next.removeReferences(references)
+            return (removed, !removed.isEmpty)
+        }
+    }
+
     /// One accepted write at a time in this store. The sidecar lock protects
     /// the latest saved snapshot across processes.
     @MainActor

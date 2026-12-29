@@ -132,6 +132,30 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertFalse(alreadyGone)
         XCTAssertEqual(try file.load().entries.map(\.id), [retained])
     }
+
+    @MainActor
+    func testBulkRemovalPreservesFilesAndAnotherWritersChanges() async throws {
+        let file = try fixture()
+        let root = file.url.deletingLastPathComponent()
+        let a = root.appendingPathComponent("a.wav"), b = root.appendingPathComponent("b.wav")
+        let moved = root.appendingPathComponent("relinked.wav"), added = root.appendingPathComponent("added.wav")
+        let c = root.appendingPathComponent("c.wav")
+        let bytes = Data([4, 5, 6])
+        try bytes.write(to: a)
+        try bytes.write(to: b)
+        let first = LibraryStore(file: file)
+        _ = await first.importSelected([a, b, c])
+        let second = LibraryStore(file: file)
+        let didRelink = await second.replaceReference(b, with: moved)
+        XCTAssertTrue(didRelink)
+        _ = await second.importSelected([added])
+        let removed = await first.removeReferences([a, b, c])
+        XCTAssertEqual(removed, [a, c])
+        XCTAssertEqual(try file.load().entries.map(\.url), [moved, added])
+        XCTAssertEqual(try Data(contentsOf: a), bytes)
+        XCTAssertEqual(try Data(contentsOf: b), bytes)
+    }
+
     private func fixture() throws -> LibraryFile {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

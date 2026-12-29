@@ -1131,6 +1131,12 @@ does not establish responsiveness under real external-drive timeouts.
 Library renders at most 200 matching rows per page while searching and sorting
 the entire catalog. Previous and Next affect only the table selection; media
 already playing is not interrupted.
+Library Actions can remove multiple references from the current page with one
+confirmation. It never deletes media or changes download History. The catalog
+save reloads under its existing lock and skips references that another writer
+has already removed or relinked. Playback stops only if its current reference
+was removed. Swift regressions cover page scope and concurrent catalog changes;
+hosted execution and a mounted confirmation-dialog check are still pending.
 Download shows how many selected items are outside the search, offers a
 one-click way to keep only search matches, and includes the hidden count
 in batch confirmation before any eligible item starts.
