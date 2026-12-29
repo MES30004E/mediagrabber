@@ -19,7 +19,8 @@ struct TransferPreferences: Codable, Equatable, Sendable {
 
         func updated(_ existing: [UUID: TransferPreferences], using preferences: TransferPreferences?,
                      current: Self?) -> [UUID: TransferPreferences]? {
-            guard current == self, preferences?.subtitlesAreValid != false else { return nil }
+            guard current == self, preferences?.areValid != false,
+                  preferences?.audioLanguage == nil || targets.count == 1 else { return nil }
             var updated = existing
             for target in targets { updated[target] = preferences }
             return updated
@@ -42,9 +43,12 @@ struct TransferPreferences: Codable, Equatable, Sendable {
     var subtitles = SubtitleMode.off
     var subtitleSource = SubtitleSource.manual
     var subtitleLanguage = "en"
+    // Per-item, for this review only; never a saved batch default.
+    var audioLanguage: String? = nil
 
     var summary: String {
-        let format = isAudio ? output.rawValue : "\(output.rawValue) · \(quality.rawValue)"
+        let base = isAudio ? output.rawValue : "\(output.rawValue) · \(quality.rawValue)"
+        let format = audioLanguage.map { "\(base) · Required audio: \($0)" } ?? base
         guard let language = requestedSubtitleLanguage else { return format }
         return "\(format) · \(subtitles.rawValue): \(language) (\(subtitleSource.rawValue))"
     }
@@ -66,6 +70,13 @@ struct TransferPreferences: Codable, Equatable, Sendable {
 
     var subtitlesAreValid: Bool { subtitles == .off || requestedSubtitleLanguage != nil }
 
+    static func isAudioLanguage(_ code: String) -> Bool {
+        code.utf8.count <= 64 && code.range(of: #"\A[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}\z"#,
+                                              options: .regularExpression) != nil
+    }
+
+    var areValid: Bool { subtitlesAreValid && (audioLanguage.map(Self.isAudioLanguage) ?? true) }
+
     func requiresUnavailableMediaTools(_ tools: [String: Bool]?) -> Bool {
         // Older workers have no presence field. Leave their existing behavior
         // unchanged. The default format may use the engine's combined stream.
@@ -79,6 +90,7 @@ struct TransferPreferences: Codable, Equatable, Sendable {
     private var persistenceValue: TransferPreferences? {
         guard subtitlesAreValid else { return nil }
         var value = self
+        value.audioLanguage = nil
         if value.subtitles == .off { value.subtitleLanguage = "en" }
         return value
     }
@@ -96,6 +108,7 @@ struct TransferPreferences: Codable, Equatable, Sendable {
 
     func options(downloadDir: String) -> DownloadOptions {
         var options = DownloadOptions(downloadDir: downloadDir)
+        if let audioLanguage, Self.isAudioLanguage(audioLanguage) { options.audioLanguage = audioLanguage }
         if !isAudio, quality != .best { options.quality = quality.rawValue }
         switch output {
         case .mp4: options.container = "MP4"

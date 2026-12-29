@@ -131,8 +131,8 @@ enum ReviewedTransfer {
         let rows = preview.state.tableRows.filter { selected.contains($0.id) }
         guard rows.count == selected.count, confirmed.request == preview.requestID,
               confirmed.sources == rows.map(\.id), confirmed.review.decisions.count == rows.count,
-              Set(overrides.keys).isSubset(of: selected), preferences.subtitlesAreValid,
-              overrides.values.allSatisfy(\.subtitlesAreValid) else {
+              Set(overrides.keys).isSubset(of: selected), preferences.areValid, preferences.audioLanguage == nil,
+              overrides.values.allSatisfy(\.areValid) else {
             throw BackendError.malformedFrame
         }
         guard !zip(rows, confirmed.review.decisions).contains(where: { row, decision in
@@ -252,7 +252,7 @@ enum ReviewedTransfer {
         started: @escaping @MainActor @Sendable (TransferJournal.Admission) -> Void,
         progress: @escaping @MainActor @Sendable (TransferProgressSnapshot) -> Void
     ) async throws -> DownloadCompleted {
-        guard preferences.subtitlesAreValid else { throw BackendError.malformedFrame }
+        guard preferences.areValid else { throw BackendError.malformedFrame }
         guard !preferences.requiresUnavailableMediaTools(preview.mediaToolsPresent) else {
             throw PreparationFailure.mediaToolsUnavailable
         }
@@ -284,7 +284,9 @@ enum ReviewedTransfer {
             return result.output
         } catch let failure as SettledFailure {
             await stop?.finish()
-            let mayContinue = continueOnSettledFailure && !Task.isCancelled && failure.error == .operationFailed("download.failed")
+            let mayContinue = continueOnSettledFailure && !Task.isCancelled &&
+                (failure.error == .operationFailed("download.failed") ||
+                 failure.error == .operationFailed("download.audio_language_unavailable"))
             if !mayContinue { await owner.abortAndWaitForExit() }
             do {
                 try await journal.fail(record, kind: failure.error == .authenticationRequired ? .authentication : .download)

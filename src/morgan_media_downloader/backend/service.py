@@ -433,11 +433,15 @@ class BackendService:
                 elif result.status not in (JobStatus.COMPLETED, JobStatus.COMPLETED_WARNINGS):
                     auth_failed = requires_authentication(result.error)
                     if auth_failed:
-                        self._event(op, EventType.AUTH_FAILED, {'error': error_payload('auth.failed', 'auth', 'download', 'Authentication was not accepted.')})
-                    self._event(op, EventType.DOWNLOAD_FAILED,
-                                {'error': error_payload('auth.failed', 'auth', 'download', 'Authentication was not accepted.')
-                                 if auth_failed else error_payload('download.failed', 'transfer', 'download',
-                                     'Download failed. Check the source and settings.')})
+                        failure = error_payload('auth.failed', 'auth', 'download', 'Authentication was not accepted.')
+                        self._event(op, EventType.AUTH_FAILED, {'error': failure})
+                    elif op.job.options.audio_language and result.failure_code == 'Required audio language unavailable':
+                        failure = error_payload('download.audio_language_unavailable', 'transfer', 'format',
+                                                'The required audio language is unavailable.')
+                    else:
+                        failure = error_payload('download.failed', 'transfer', 'download',
+                                                'Download failed. Check the source and settings.')
+                    self._event(op, EventType.DOWNLOAD_FAILED, {'error': failure})
                 else:
                     if archive is not None:
                         self._publish_native_archive(op, result, *archive)

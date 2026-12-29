@@ -345,3 +345,29 @@ def test_transfer_refresh_player_failure_reports_refresh_stage_and_retains_auth(
     assert len(extracts) == 2 and len(transfers) == 1 and result.retry_count == 1
     assert result.failure_stage == "Metadata refresh" and not result.metadata_success
     assert result.failure_code == "YouTube player extraction" and result.formats_playable == 0
+
+
+def test_required_audio_language_never_retries_with_a_different_track(tmp_path, monkeypatch):
+    job, run = _run(tmp_path, monkeypatch, mode="Browser Cookies")
+    job.options.audio_language = 'pt-BR'
+    job.options.compatibility = 'Original / Best Available'
+    transfers = []
+    other = {**FORMATS[1], 'format_id': 'english', 'language': 'en', 'abr': 320}
+    required = {**FORMATS[1], 'format_id': 'portuguese', 'language': 'pt-BR'}
+
+    def extract(self, _url, download=False):
+        assert 'cookiesfrombrowser' in self.params
+        return {'title': 'Readable title', 'ext': 'mp4',
+                'formats': [FORMATS[0], other] + ([] if transfers else [required])}
+
+    def transfer(self, *_args, **_kwargs):
+        transfers.append(self.params['format'])
+        raise RuntimeError('HTTP Error 403')
+
+    monkeypatch.setattr(FakeYDL, 'extract_info', extract)
+    monkeypatch.setattr(FakeYDL, 'process_ie_result', transfer)
+    result = run()
+    assert transfers == ['best*[format_id="v"]+best*[format_id="portuguese"]']
+    assert result.status == JobStatus.FAILED and result.retry_count == 1
+    assert result.failure_code == 'Required audio language unavailable'
+    assert not list(tmp_path.iterdir())

@@ -40,7 +40,9 @@ def download(job, _proxy, _provider, _home, progress, stop, _runtime, _diagnosti
     if os.environ.get("MEDIAGRABBER_FIXTURE_FORMAT") == "mkv720":
         if job.item.media_identity == "v1:youtube:BBCDEFGHIJK":
             assert (job.options.audio_format, job.options.quality, job.options.write_subtitles) == ("MP3", "Best", False)
+            assert job.options.audio_language == "pt-BR"
         else:
+            assert not job.options.audio_language
             assert (job.options.quality, job.options.container, job.options.compatibility) == (
                 "720p", "MKV", "Original / Best Available")
             assert (job.options.subtitle_source, job.options.subtitle_language, job.options.write_subtitles,

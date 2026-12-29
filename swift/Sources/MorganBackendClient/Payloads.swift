@@ -69,9 +69,11 @@ public struct InspectedMedia: Decodable, Sendable {
     public let automaticCaptions: [String]
     public let formats: [Format]
     public let formatsTruncated: Bool
+    public let requiredAudioLanguage: Bool?
     enum CodingKeys: String, CodingKey {
         case sourceID = "source_id", durationSeconds = "duration_seconds", availableSubtitles = "available_subtitles"
         case automaticCaptions = "automatic_captions", formats, formatsTruncated = "formats_truncated"
+        case requiredAudioLanguage = "required_audio_language"
     }
 }
 
@@ -82,6 +84,7 @@ public struct DownloadOptions: Codable, Sendable {
     public var container: String?
     public var audioFormat: String?
     public var audioBitrate: String?
+    public var audioLanguage: String?
     public var subtitleSource: String?
     public var subtitleLanguage: String?
     public var filenameTemplate: String?
@@ -96,7 +99,7 @@ public struct DownloadOptions: Codable, Sendable {
     public var destinationInode: UInt64?
     enum CodingKeys: String, CodingKey {
         case compatibility, quality, container
-        case downloadDir = "download_dir", audioFormat = "audio_format", audioBitrate = "audio_bitrate"
+        case downloadDir = "download_dir", audioFormat = "audio_format", audioBitrate = "audio_bitrate", audioLanguage = "audio_language"
         case subtitleSource = "subtitle_source", subtitleLanguage = "subtitle_language", filenameTemplate = "filename_template"
         case embedThumbnail = "embed_thumbnail", embedMetadata = "embed_metadata", embedChapters = "embed_chapters"
         case embedSubtitles = "embed_subtitles", writeSubtitles = "write_subtitles"

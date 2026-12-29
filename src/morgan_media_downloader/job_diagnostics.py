@@ -65,6 +65,8 @@ def classify_failure(error: BaseException | str, *, metadata_success: bool = Fal
          "Metadata loaded, but the media server denied the download." if metadata_success else "HTTP 403 — the server refused access."),
         (("http error 404", "status code: 404", "http 404"), "HTTP 404", "HTTP 404 — the media was not found."),
         (("http error 429", "status code: 429", "too many requests"), "HTTP 429", "HTTP 429 — the server requested a slower retry rate."),
+        (("the required audio language is not reported",), "Required audio language unavailable",
+         "The required audio language is unavailable. Inspect the item again or choose Automatic Audio."),
         (("requested format is not available",), "Requested format unavailable", "The requested media format was unavailable."),
         (("no compatible format", "no playable", "only images"), "No playable formats", "No playable media format was available."),
         (("private video",), "Private video", "This is a private video and requires an authorised account."),

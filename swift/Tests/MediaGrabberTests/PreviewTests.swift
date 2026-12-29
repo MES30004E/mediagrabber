@@ -86,6 +86,7 @@ final class PreviewTests: XCTestCase {
             XCTAssertTrue(review.supportsInspection)
             let details = try await review.inspect(row.id, using: owner)
             XCTAssertEqual(details.sourceID, row.id)
+            XCTAssertEqual(details.requiredAudioLanguage, true)
             XCTAssertEqual(details.formats.map(\.height), [720])
             XCTAssertEqual(details.formats.map(\.id), ["v1"])
             XCTAssertEqual(ReviewedMediaDetails(details).languages(for: .automatic), ["de"])
@@ -477,7 +478,7 @@ final class PreviewTests: XCTestCase {
                 let override = try XCTUnwrap(rows.last?.id)
                 let edit = try XCTUnwrap(TransferPreferences.OverrideEdit(request: preview.requestID,
                     selected: preview.state.selected, visible: [override]))
-                let overrides = try XCTUnwrap(edit.updated([:], using: .init(output: .mp3), current: edit))
+                let overrides = try XCTUnwrap(edit.updated([:], using: .init(output: .mp3, audioLanguage: "pt-BR"), current: edit))
                 let review = try ArchiveBatchReview.evaluate(rows.map { $0.item.mediaIdentity }, active: []) {
                     if forceVerified && $0 == "v1:youtube:AbCdEF123_-" { return .existing }
                     return holdSecond && $0 == "v1:youtube:BBCDEFGHIJK" ? .needsVerification : .new

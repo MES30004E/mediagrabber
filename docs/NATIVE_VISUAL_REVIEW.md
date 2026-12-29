@@ -60,6 +60,10 @@ Open the full-size PNGs before recording findings:
 - In the same sheet choose **Check Formats and Languages** on a synthetic
   worker that advertises inspection. Check the summary, then close the sheet
   during a second check and open another item. The old result must not appear.
+- With a synthetic item reporting two audio languages, require one, apply it,
+  and check the choice in the single-item confirmation. Reopen its options and
+  restore Automatic Audio. Other selected rows and saved defaults must not
+  inherit the requirement.
 - In a disposable preview profile, open Settings with ⌘,. Switch between
   System, Light and Dark and check both Settings and the main window. Relaunch
   to verify the saved choice, then select System and check that it follows

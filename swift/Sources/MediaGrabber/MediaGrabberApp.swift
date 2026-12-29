@@ -453,8 +453,17 @@ private struct PreviewWorkspace: View {
                         .disabled(inspectionWork != nil)
                     if inspectionWork != nil { ProgressView().controlSize(.small) }
                 }
-                if let updated { inspectionSummary(updated) }
+                if let updated {
+                    inspectionSummary(updated)
+                    if updated.requiredAudioLanguage == true { audioLanguageControl(updated) }
+                }
                 if let inspectionNotice { Text(inspectionNotice).foregroundColor(.secondary) }
+            }
+            if let requiredAudio = overrideDraft.audioLanguage {
+                HStack {
+                    Text("Required audio: \(requiredAudio)")
+                    Button("Use Automatic Audio") { overrideDraft.audioLanguage = nil }
+                }
             }
             HStack {
                 Button("Use Batch Defaults") { finishOverrideEdit(using: nil) }
@@ -463,7 +472,7 @@ private struct PreviewWorkspace: View {
                 Button("Cancel") { editingOverride = false }.keyboardShortcut(.cancelAction)
                 Button(count == 1 ? "Apply to Item" : "Apply to \(count) Items") { finishOverrideEdit(using: overrideDraft) }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!overrideDraft.subtitlesAreValid || stale)
+                    .disabled(!overrideDraft.areValid || stale)
             }
         }
         .padding(20)
@@ -480,6 +489,21 @@ private struct PreviewWorkspace: View {
             Text("This is a format summary. Download options still apply at transfer time.")
         }
         .foregroundColor(.secondary)
+    }
+
+    @ViewBuilder private func audioLanguageControl(_ item: InspectedMedia) -> some View {
+        let languages = Set(item.formats.filter { $0.audio && TransferPreferences.isAudioLanguage($0.language) }
+            .map(\.language)).sorted()
+        if !languages.isEmpty {
+            Menu("Require Audio Language") {
+                ForEach(Array(languages.prefix(20)), id: \.self) { code in
+                    Button(code) { overrideDraft.audioLanguage = code }
+                }
+            }
+            Text(languages.count > 20 ? "Showing the first 20 reported audio languages. A required language won’t be substituted." :
+                "A required language won’t be substituted if it’s unavailable at download time.")
+                .foregroundColor(.secondary)
+        }
     }
 
     @MainActor private func startInspection(for source: UUID) {
@@ -1569,6 +1593,8 @@ private struct PreviewWorkspace: View {
                             "Transfer interrupted. Files were kept; see History."
                     } else if (error as? BackendError) == .timeout {
                         status = "The transfer stopped reporting progress. Files were kept; see History."
+                    } else if (error as? BackendError) == .operationFailed("download.audio_language_unavailable") {
+                        status = "The required audio language is no longer available. Check the item again or choose Automatic Audio."
                     } else if ReviewedTransfer.destinationUnavailable(error) {
                         status = "The download folder changed or became unavailable. Reconnect the original drive or choose another folder. Files were kept."
                     } else {

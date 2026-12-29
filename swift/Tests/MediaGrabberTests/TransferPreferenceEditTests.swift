@@ -3,6 +3,19 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferPreferenceEditTests: XCTestCase {
+    func testRequiredAudioLanguageIsSingleItemOnlyAndNeverSavedAsBatchDefault() throws {
+        let a = UUID(), b = UUID(), request = UUID()
+        let one = try XCTUnwrap(TransferPreferences.OverrideEdit(request: request, selected: [a], visible: [a, b]))
+        let both = try XCTUnwrap(TransferPreferences.OverrideEdit(request: request, selected: [a, b], visible: [a, b]))
+        let chosen = TransferPreferences(audioLanguage: "pt-BR")
+        let applied = try XCTUnwrap(one.updated([:], using: chosen, current: one))
+        XCTAssertEqual(applied[a]?.options(downloadDir: "/fixture").audioLanguage, "pt-BR")
+        XCTAssertTrue(chosen.summary.contains("pt-BR"))
+        XCTAssertNil(both.updated([:], using: chosen, current: both))
+        XCTAssertNil(one.updated([:], using: .init(audioLanguage: "en,fr"), current: one))
+        XCTAssertNil(TransferPreferences.restore(try XCTUnwrap(chosen.savedData())).audioLanguage)
+    }
+
     func testBulkEditReplacesOnlySelectedVisibleOverrides() throws {
         let first = UUID(), second = UUID(), offPage = UUID(), unselected = UUID()
         let edit = try XCTUnwrap(TransferPreferences.OverrideEdit(request: UUID(),

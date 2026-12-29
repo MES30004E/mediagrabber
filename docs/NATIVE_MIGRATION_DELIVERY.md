@@ -883,8 +883,13 @@ advertises the capability. It reuses the reviewed route and authentication,
 rejects a mismatched verified media ID, and shows a bounded format, height and
 audio-language summary plus refreshed subtitle codes. Closing the sheet discards
 the result and requests cancellation; an extractor already in I/O may finish
-before the worker releases the slot. The check neither starts a download nor
-selects exact format IDs or audio tracks. Hosted Swift and visual checks remain.
+before the worker releases the slot. If the worker supports a required audio
+language, the sheet can apply one of the reported codes to that item alone.
+Automatic Audio removes the requirement; it is never stored as a default.
+The download resolves the language against fresh formats, including after its
+one metadata refresh, and won’t substitute a different track. This does not
+choose an exact stream ID or claim a track is original. Hosted Swift and visual
+checks remain.
 
 Native analysis now exposes Direct, current system connection, and custom
 unauthenticated HTTP/SOCKS5 routes. A reviewed transfer uses the same route

@@ -81,7 +81,7 @@ def resolve_available_format(formats: list[dict[str, Any]], quality: str, contai
         if not matched:
             raise ValueError("The required audio language is not reported for this video. Inspect its tracks or clear the batch requirement.")
         usable = [entry for entry in usable if id(entry) in matched or (
-            entry.get("vcodec") not in (None, "none") and entry.get("acodec") in (None, "none"))]
+            entry.get("vcodec") not in (None, "none") and entry.get("acodec") == "none")]
     warnings: list[str] = []
     if audio_format != "Original/best audio":
         audio = [entry for entry in usable if entry.get("acodec") not in (None, "none")]

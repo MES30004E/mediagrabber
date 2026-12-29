@@ -48,6 +48,10 @@ substitute live worker session/source IDs rather than replaying example IDs.
   slot is retained until the current extraction call finishes.
 - jobs.enqueue: completed analysis_request_id, selected source_ids, options with
   download_dir, optional config override. The worker creates job/attempt UUIDs.
+  A worker returning `required_audio_language` in its inspection result can
+  accept a single exact `options.audio_language` code, not a format expression.
+  If fresh formats don’t report it, `download.audio_language_unavailable`
+  reports the failure instead of substituting another track.
 - analysis.cancel: target_request_id. jobs.cancel: job_id plus last observed
   expected_job_revision. A stale revision rejects with state.conflict.
 - session.shutdown: request stop on active work, join owned threads, then respond.

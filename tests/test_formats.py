@@ -1,3 +1,5 @@
+import pytest
+
 from morgan_media_downloader.formats import build_ydl_options, format_selector, resolve_available_format
 from morgan_media_downloader.models import DownloadOptions
 
@@ -80,3 +82,17 @@ def test_quicktime_profile_prefers_h264_aac_before_higher_ranked_vp9_opus():
 def test_quicktime_profile_sets_mp4_merge_output():
     options = DownloadOptions(download_dir="/tmp", compatibility="macOS / QuickTime", container="Auto")
     assert build_ydl_options(options)["merge_output_format"] == "mp4"
+
+
+def test_explicit_audio_language_excludes_video_with_unknown_audio_codec():
+    formats = [
+        {'format_id': 'unknown', 'url': 'u', 'vcodec': 'avc1', 'height': 2160},
+        {'format_id': 'video', 'url': 'u', 'vcodec': 'avc1', 'acodec': 'none', 'height': 720},
+        {'format_id': 'english', 'url': 'u', 'vcodec': 'none', 'acodec': 'aac', 'language': 'en', 'abr': 320},
+        {'format_id': 'portuguese', 'url': 'u', 'vcodec': 'none', 'acodec': 'aac', 'language': 'pt-BR', 'abr': 128},
+    ]
+    selector, _ = resolve_available_format(formats, 'Best', 'Auto', 'Original/best audio', audio_language='pt-BR')
+    assert selector == 'best*[format_id="video"]+best*[format_id="portuguese"]'
+    assert resolve_available_format(formats, 'Best', 'Auto', 'MP3', audio_language='pt-BR')[0] == 'best*[format_id="portuguese"]'
+    with pytest.raises(ValueError, match='required audio language'):
+        resolve_available_format(formats[:-1], 'Best', 'Auto', 'Original/best audio', audio_language='pt-BR')

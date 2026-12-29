@@ -92,7 +92,7 @@ def test_inspect_reviewed_item_reuses_review_route_and_returns_only_metadata(ser
     assert worker.wait_idle(5)
     result, = [m for m in messages if m['request_id'] == request]
     assert result['payload']['status'] == 'completed'
-    assert result['payload']['result'] == {'source_id': source,
+    assert result['payload']['result'] == {'source_id': source, 'required_audio_language': True,
         'duration_seconds': 125, 'available_subtitles': ['fr'], 'automatic_captions': [],
         'formats': [{'id': 'video1', 'height': 720, 'video': True, 'audio': False, 'extension': 'mp4',
                      'language': '', 'original': False, 'default': False}], 'formats_truncated': False}
@@ -776,6 +776,29 @@ def test_download_auth_failure_is_preserved_in_terminal_error(service, tmp_path,
     terminal, = events(messages, 'download.failed')
     assert terminal['payload']['error']['category'] == 'auth'
     assert 'fixture-secret' not in json.dumps(messages)
+
+
+def test_download_required_audio_failure_preserves_safe_reason(service, tmp_path, monkeypatch):
+    worker, messages = service
+    analysis = send(worker, 'analysis.start', {'inputs': ['search']})
+    assert worker.wait_idle(5)
+
+    def unavailable(job, *_):
+        assert job.options.audio_language == 'pt-BR'
+        job.status = JobStatus.FAILED
+        job.failure_code = 'Required audio language unavailable'
+        job.error = 'unavailable at /private/fixture-path'
+        return job
+
+    monkeypatch.setattr('morgan_media_downloader.backend.service.download_job', unavailable)
+    request = send(worker, 'jobs.enqueue', {'analysis_request_id': analysis,
+        'source_ids': [events(messages, 'analysis.item')[0]['source_id']],
+        'options': {'download_dir': str(tmp_path), 'audio_language': 'pt-BR'}})
+    assert worker.wait_idle(5)
+    terminal, = events(messages, 'download.failed')
+    assert terminal['request_id'] == request
+    assert terminal['payload']['error']['code'] == 'download.audio_language_unavailable'
+    assert 'fixture-path' not in json.dumps(messages)
 
 
 def test_job_cancellation_uses_stable_id_and_waits_for_worker(service, tmp_path):

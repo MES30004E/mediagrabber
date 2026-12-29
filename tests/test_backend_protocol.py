@@ -104,6 +104,17 @@ def test_options_adapter_has_explicit_types_and_allowlist():
             options_from_payload(invalid)
 
 
+def test_enqueue_can_carry_one_required_audio_language_without_selector_grammar():
+    payload = {'analysis_request_id': str(uuid4()), 'source_ids': [str(uuid4())],
+               'options': {'download_dir': '/selected/media', 'audio_language': 'pt-BR'}}
+    parsed = parse(command('jobs.enqueue', payload, str(uuid4())))
+    assert options_from_payload(parsed.payload.options).audio_language == 'pt-BR'
+    assert options_from_payload({'download_dir': '/selected/media'}).audio_language == ''
+    for value in ['@original', 'en,fr', 'en.*', 'https://fixture.test/a', 'x' * 65, True]:
+        with pytest.raises(ProtocolError):
+            options_from_payload({'audio_language': value})
+
+
 @pytest.mark.parametrize("identity", [
     {"destination_device": 1}, {"destination_inode": 2},
     {"destination_device": True, "destination_inode": 2},
