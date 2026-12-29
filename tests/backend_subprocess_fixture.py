@@ -13,6 +13,9 @@ class FixtureYDL:
     def __exit__(self, *_): pass
     def extract_info(self, target, download=False):
         assert download is False
+        if target == 'https://example.test/reported-details':
+            return {'title': 'Reported details fixture', 'webpage_url': target, 'duration': 125,
+                    'subtitles': {'fr': []}, 'automatic_captions': {'de': []}}
         if target in {'https://example.test/playlist-5000', 'https://example.test/playlist-5001'}:
             size = int(target.rsplit('-', 1)[1])
             return {'title': 'Large synthetic playlist', 'entries': [

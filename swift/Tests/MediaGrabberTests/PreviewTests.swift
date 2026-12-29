@@ -71,6 +71,15 @@ final class PreviewTests: XCTestCase {
         XCTAssertTrue(Set(PreviewRow.page(24, of: state.tableRows).map(\.id)).isSubset(of: state.selected))
     }
 
+    func testReviewedMetadataCrossesActualWorkerPipeWithoutAnotherInspection() async throws {
+        let state = try await fixtureService().analyse(["https://example.test/reported-details"])
+        let item = try XCTUnwrap(state.tableRows.first?.item)
+        let details = ReviewedMediaDetails(item)
+        XCTAssertEqual(details.durationLabel, "2:05")
+        XCTAssertEqual(details.languages(for: .manual), ["fr"])
+        XCTAssertEqual(details.languages(for: .automatic), ["de"])
+    }
+
     func testOverCapacityPlaylistNeverBecomesTransferableInSwiftReview() async throws {
         let state = try await fixtureService().withReviewedPreview(["https://example.test/playlist-5001"],
                                                                         inactivityNanoseconds: 10_000_000_000) { preview, _ in

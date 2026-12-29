@@ -195,6 +195,27 @@ def test_subprocess_fixture_uses_real_analysis_and_suppresses_library_noise():
         if proc.poll() is None: proc.kill(); proc.communicate()
 
 
+def test_reported_duration_and_subtitle_sources_cross_the_real_worker():
+    proc = launch([str(ROOT / 'tests/backend_subprocess_fixture.py')])
+    try:
+        write(proc, command()); read(proc); ready = read(proc)
+        request = command('analysis.start', {'inputs': ['https://example.test/reported-details']}, ready['session_id'])
+        write(proc, request)
+        messages = [read(proc) for _ in range(4)]
+        assert all(message['request_id'] == request['request_id'] for message in messages)
+        assert [message['type'] for message in messages] == [
+            'analysis.start', 'analysis.started', 'analysis.item', 'analysis.completed']
+        item = messages[2]['payload']['item']
+        assert item['duration_seconds'] == 125
+        assert item['available_subtitles'] == ['fr']
+        assert item['automatic_captions'] == ['de']
+        write(proc, command('session.shutdown', {}, ready['session_id'])); read(proc)
+        stdout, stderr = proc.communicate(timeout=10)
+        assert proc.returncode == 0 and stdout == '' and stderr == ''
+    finally:
+        if proc.poll() is None: proc.kill(); proc.communicate()
+
+
 @pytest.mark.parametrize(('size', 'terminal'), [(5000, 'analysis.completed'), (5001, 'analysis.failed')])
 def test_large_playlist_fixture_drains_real_worker_jsonl(size, terminal):
     proc = launch([str(ROOT / 'tests/backend_subprocess_fixture.py')])

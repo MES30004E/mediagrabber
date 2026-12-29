@@ -51,6 +51,12 @@ Open the full-size PNGs before recording findings:
   sheet's count, Cancel, Apply, and Use Batch Defaults; confirm the other page
   retains its prior options. Repeat with a filter and inspect the transfer
   confirmation's override count without starting a transfer.
+- In a single-item options sheet, use a fixture with reported duration and
+  distinct normal/automatic subtitle languages. Switch caption sources and
+  verify the menu follows the source, a choice fills only the language field,
+  and Cancel leaves the prior override unchanged. With a flat fixture that
+  reports no languages, confirm the sheet still accepts a manual code and
+  does not claim that subtitles are unavailable.
 - In a disposable preview profile, open Settings with ⌘,. Switch between
   System, Light and Dark and check both Settings and the main window. Relaunch
   to verify the saved choice, then select System and check that it follows

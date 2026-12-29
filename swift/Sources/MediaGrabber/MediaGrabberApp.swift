@@ -427,9 +427,11 @@ private struct PreviewWorkspace: View {
     private var overrideEditor: some View {
         let count = overrideEdit?.targets.count ?? 0
         let stale = overrideEdit == nil || currentOverrideEdit != overrideEdit
+        let source = overrideEdit?.targets.first
+        let item = !stale && count == 1 ? source.flatMap { preview.item(withID: $0) } : nil
         return VStack(alignment: .leading, spacing: 14) {
             Text(count == 1 ? "Options for Selected Item" : "Options for \(count) Selected Items on This Page").font(.headline)
-            if count == 1, let id = overrideEdit?.targets.first, let item = preview.item(withID: id) {
+            if let item {
                 Text(item.title).lineLimit(2)
             }
             Text("Applying replaces overrides for the selected rows on this page. Other rows and the batch defaults stay unchanged.")
@@ -438,7 +440,7 @@ private struct PreviewWorkspace: View {
                 Text("The review or selection changed. Close this editor and select the rows again.")
                     .foregroundColor(.secondary)
             }
-            TransferPreferenceControls(preferences: $overrideDraft)
+            TransferPreferenceControls(preferences: $overrideDraft, reviewedDetails: item.map(ReviewedMediaDetails.init))
             HStack {
                 Button("Use Batch Defaults") { finishOverrideEdit(using: nil) }
                     .disabled(stale)

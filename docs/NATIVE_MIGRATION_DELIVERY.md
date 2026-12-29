@@ -871,6 +871,15 @@ keep their existing overrides. Overrides apply only to the confirmed source IDs
 and are discarded on the next analysis; they are not yet durable queue settings.
 Hosted Swift tests and mounted review of the counted editor are pending.
 
+The single-item options sheet now shows duration when the completed analysis
+reports it. When subtitles are enabled, it also offers up to 20 validated
+language codes for the chosen source (normal, automatic, or both). Picking a
+code updates only the current override draft; caption source and output settings
+stay unchanged. Empty metadata means analysis did not report codes, not that
+the media has no subtitles. Manual entry and the worker's transfer-time checks
+remain available. This preview makes no extra request, does not inspect every
+playlist item, and does not yet expose audio tracks or format inventory.
+
 Native analysis now exposes Direct, current system connection, and custom
 unauthenticated HTTP/SOCKS5 routes. A reviewed transfer uses the same route
 captured at analysis. The Python worker retains SOCKS hostname resolution

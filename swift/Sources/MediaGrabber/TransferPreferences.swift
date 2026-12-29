@@ -51,10 +51,14 @@ struct TransferPreferences: Codable, Equatable, Sendable {
 
     var isAudio: Bool { output == .m4a || output == .mp3 }
 
+    static func isSubtitleLanguage(_ value: String) -> Bool {
+        value.utf8.count <= 35 &&
+            value.range(of: #"\A[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*\z"#, options: .regularExpression) != nil
+    }
+
     var requestedSubtitleLanguage: String? {
         guard subtitles != .off, !(isAudio && subtitles == .embed),
-              subtitleLanguage.utf8.count <= 35,
-              subtitleLanguage.range(of: #"\A[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*\z"#, options: .regularExpression) != nil else {
+              Self.isSubtitleLanguage(subtitleLanguage) else {
             return nil
         }
         return subtitleLanguage
