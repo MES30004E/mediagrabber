@@ -1415,3 +1415,12 @@ for each transfer, but journal reads remain linear in the number of saved
 attempts. On-disk indexing and native scale measurements remain open. Swift
 coverage checks case-sensitive matching, order, and failing closed if a
 damaged record appears during a probe; hosted execution is pending.
+
+After **Check Files** confirms a native History output is missing, **Review
+Missing Download** can stage a supported canonical link in Download. This
+keeps Locate available for a moved copy and does not offer re-review from
+an unavailable drive or unverified result. Shared-only History entries
+without a recorded media identity still need the original input. The
+action never forces a re-download: it uses the existing draft confirmation
+and the normal duplicate/storage checks before transfer. Hosted execution
+of the missing-versus-unavailable regressions and UI is pending.

@@ -84,6 +84,9 @@ struct TransferHistoryWorkspace: View {
         let pageCount = TransferJournal.Record.pageCount(for: results.count)
         let selected = searchIsCurrent ? visible.first { $0.id == selection } : nil
         let selectedShared = selected.flatMap { sharedEntries[$0.id] }
+        let selectedEvidence = selected.flatMap { record in
+            fileCheck?.id == record.id ? fileCheck?.evidence : nil
+        }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("History").font(.title2.bold())
@@ -242,7 +245,18 @@ struct TransferHistoryWorkspace: View {
                     Button("Cancel Check") { fileWork?.cancel() }
                 }
             }
-            if let fileCheck, fileCheck.id == selected?.id { Text(fileCheck.message).foregroundColor(.secondary) }
+            if let fileCheck, fileCheck.id == selected?.id {
+                Text(fileCheck.message).foregroundColor(.secondary)
+                if let selected, let reviewAgain, let url = selected.missingFileReviewURL(evidence: selectedEvidence) {
+                    Button("Review Missing Download…") {
+                        guard selection == selected.id, resolvedSearch == searchKey,
+                              self.fileCheck?.id == selected.id, self.fileCheck?.evidence == .missing else { return }
+                        reviewAgain(.init(links: [url.absoluteString]))
+                    }
+                    .disabled(checking || relinking || importing || pickingRelink)
+                    .help("Prepare a fresh review in Download. Files will be checked again before any transfer.")
+                }
+            }
             if let relinkMessage { Text(relinkMessage).foregroundColor(.secondary) }
             if status != .ready || results.isEmpty { Spacer() }
         }
@@ -368,7 +382,7 @@ struct TransferHistoryWorkspace: View {
     private static func message(for evidence: TransferDestination.ArchiveEvidence) -> String {
         switch evidence {
         case .verified: return "The recorded files were verified."
-        case .missing: return "Previously downloaded — files missing. If you moved them, use the available Locate action."
+        case .missing: return "Previously downloaded — files missing. If you moved them, use the available Locate action. Otherwise, start a fresh review or paste the original link in Download."
         case .unavailable: return "Storage unavailable. Reconnect the drive to check again."
         case .unverified: return "The recorded files couldn’t be verified."
         }

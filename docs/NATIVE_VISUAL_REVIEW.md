@@ -73,6 +73,11 @@ Open the full-size PNGs before recording findings:
   receipt, reports omitted links, protects any existing Download draft, and
   doesn’t run analysis until requested. Refresh or change scopes while
   preparing the review and confirm stale results are discarded.
+- For a disposable native attempt with a stable media ID, remove its fixture
+  output while the destination is still readable. **Check Files** should
+  show it as missing and offer **Review Missing Download**. Check that the
+  link is only staged, not downloaded. An unavailable volume or an unverified
+  file must not expose this action.
 - On Download, paste synthetic text with the Paste button and cancel a
   replacement of an existing draft. Drag an HTTP(S) browser address to the
   separate drop target and check that the draft is staged, not submitted.

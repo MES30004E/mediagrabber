@@ -93,6 +93,13 @@ actor TransferJournal {
             return TransferJournal.freshReviewURL(for: mediaIdentity)
         }
 
+        /// A missing output can suggest a fresh review, never permission to
+        /// start a transfer or to replace files at the recorded location.
+        func missingFileReviewURL(evidence: TransferDestination.ArchiveEvidence?) -> URL? {
+            guard state == .completed, evidence == .missing else { return nil }
+            return TransferJournal.freshReviewURL(for: mediaIdentity)
+        }
+
         /// The History snapshot is newest-first. Build a review in attempt
         /// order without recovering URLs or inferring which rows never started.
         static func batchFreshReview(_ records: [Self], receipt: BatchReceipt) throws -> FreshReviewInput? {

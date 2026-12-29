@@ -31,6 +31,22 @@ final class TransferJournalTests: XCTestCase {
         }
     }
 
+    func testMissingFileReviewRequiresBothCompletedAttemptAndMissingEvidence() {
+        var record = TransferJournal.Record(id: UUID(), directory: "/fixture", started: .distantPast,
+            mediaIdentity: "v1:vimeo:123456", state: .completed, files: ["/fixture/movie.mp4"])
+        XCTAssertEqual(record.missingFileReviewURL(evidence: .missing)?.absoluteString, "https://vimeo.com/123456")
+        for evidence in [nil, .unavailable, .unverified, .verified] as [TransferDestination.ArchiveEvidence?] {
+            XCTAssertNil(record.missingFileReviewURL(evidence: evidence))
+        }
+        record.state = .pending
+        XCTAssertNil(record.missingFileReviewURL(evidence: .missing))
+        record.state = .interrupted
+        XCTAssertNil(record.missingFileReviewURL(evidence: .missing))
+        record.state = .completed
+        record.mediaIdentity = "v1:dailymotion:kPrivateID"
+        XCTAssertNil(record.missingFileReviewURL(evidence: .missing))
+    }
+
     func testHistoryRefreshFollowsAttemptWhenNewerResultsShiftItsPage() {
         let records = (0..<240).map { index in
             TransferJournal.Record(id: UUID(), directory: "/fixture/\(index)", started: .distantPast,
@@ -616,6 +632,11 @@ final class TransferJournalTests: XCTestCase {
         let checkedOffline = try await reopened.checkCompletedFiles(id, volumeAt: { _ in nil })
         XCTAssertEqual(checkedMissing, .missing)
         XCTAssertEqual(checkedOffline, .unavailable)
+        let records = try await reopened.recover()
+        let completed = try XCTUnwrap(records.first)
+        XCTAssertEqual(completed.missingFileReviewURL(evidence: checkedMissing)?.absoluteString,
+                       "https://www.youtube.com/watch?v=abcdefghijk")
+        XCTAssertNil(completed.missingFileReviewURL(evidence: checkedOffline))
         try FileManager.default.removeItem(at: destination.directory)
         let missingFolder = try await reopened.admission(for: key, force: false, volumeAt: available)
         XCTAssertEqual(missingFolder, .missing)
