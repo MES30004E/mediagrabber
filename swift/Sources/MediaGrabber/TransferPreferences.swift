@@ -4,6 +4,28 @@ import MorganBackendClient
 /// Captured at confirmation. Default choices leave the worker's established
 /// download settings unchanged, rather than supplying a second set of defaults.
 struct TransferPreferences: Codable, Equatable, Sendable {
+    /// An editor grants authority only over its selected and visible rows in
+    /// one completed review, even if other pages retain their selections.
+    struct OverrideEdit: Equatable, Sendable {
+        let request: UUID
+        let targets: Set<UUID>
+
+        init?(request: UUID?, selected: Set<UUID>, visible: Set<UUID>) {
+            let targets = selected.intersection(visible)
+            guard let request, !targets.isEmpty else { return nil }
+            self.request = request
+            self.targets = targets
+        }
+
+        func updated(_ existing: [UUID: TransferPreferences], using preferences: TransferPreferences?,
+                     current: Self?) -> [UUID: TransferPreferences]? {
+            guard current == self, preferences?.subtitlesAreValid != false else { return nil }
+            var updated = existing
+            for target in targets { updated[target] = preferences }
+            return updated
+        }
+    }
+
     enum Quality: String, Codable, CaseIterable, Sendable { case best = "Best", hd = "1080p", compact = "720p", small = "480p" }
     enum Output: String, Codable, CaseIterable, Sendable {
         case automatic = "Automatic", mp4 = "MP4", mkv = "MKV", m4a = "M4A audio", mp3 = "MP3 audio"

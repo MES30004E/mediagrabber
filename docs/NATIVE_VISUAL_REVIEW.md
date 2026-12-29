@@ -46,6 +46,11 @@ Open the full-size PNGs before recording findings:
   Cancel once (catalog unchanged), then confirm and verify just those references
   disappear after relaunch. Check that files and download History are unchanged
   and that changing pages does not carry hidden selections into the action.
+- In a multi-page Download review, keep rows selected on different pages, then
+  open Download Options and edit several selected rows on one page. Check the
+  sheet's count, Cancel, Apply, and Use Batch Defaults; confirm the other page
+  retains its prior options. Repeat with a filter and inspect the transfer
+  confirmation's override count without starting a transfer.
 - In a disposable preview profile, open Settings with ⌘,. Switch between
   System, Light and Dark and check both Settings and the main window. Relaunch
   to verify the saved choice, then select System and check that it follows

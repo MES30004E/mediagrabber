@@ -325,7 +325,7 @@ private struct PreviewWorkspace: View {
     @State private var choosingCookieExport = false
     @State private var preferencesBySource: [UUID: TransferPreferences] = [:]
     @State private var editingOverride = false
-    @State private var overrideTarget: UUID?
+    @State private var overrideEdit: TransferPreferences.OverrideEdit?
     @State private var overrideDraft = TransferPreferences()
     @FocusState private var inputFocused: Bool
     #if DEBUG
@@ -377,6 +377,80 @@ private struct PreviewWorkspace: View {
         guard filterKey != nil else { return true }
         guard let visiblePreview else { return false }
         return !selection.isDisjoint(with: visiblePreview.ids)
+    }
+
+    private var currentOverrideEdit: TransferPreferences.OverrideEdit? {
+        guard isVisible, review != nil, !transferring, !pickingFolder, !checkingDownloadFolder, !confirming else { return nil }
+        let rows: [PreviewRow]
+        if filterKey != nil {
+            guard let visiblePreview else { return nil }
+            rows = visiblePreview.rows
+        } else {
+            rows = preview.tableRows
+        }
+        let page = min(previewPage, max(0, PreviewRow.pageCount(for: rows.count) - 1))
+        return .init(request: preview.completedRequestID, selected: preview.selected,
+                     visible: Set(PreviewRow.page(page, of: rows).map(\.id)))
+    }
+
+    private func finishOverrideEdit(using value: TransferPreferences?) {
+        if let updated = overrideEdit?.updated(preferencesBySource, using: value, current: currentOverrideEdit) {
+            preferencesBySource = updated
+        } else {
+            status = "The review or selection changed. No item options were updated."
+        }
+        editingOverride = false
+    }
+
+    @ViewBuilder private var overrideControls: some View {
+        if let edit = currentOverrideEdit {
+            let singleSelection = edit.targets.count == 1 && preview.selected.count == 1
+            Button(singleSelection ? "Options for Selected Item…" : "Options for Selected Items on This Page…") {
+                guard currentOverrideEdit == edit else { return }
+                overrideEdit = edit
+                if edit.targets.count == 1, let id = edit.targets.first {
+                    overrideDraft = preferencesBySource[id] ?? preferences
+                } else {
+                    overrideDraft = preferences
+                }
+                editingOverride = true
+            }
+            if edit.targets.count == 1, let id = edit.targets.first, let specific = preferencesBySource[id] {
+                Text("Item override: \(specific.summary)").foregroundColor(.secondary)
+            } else if edit.targets.count > 1 {
+                let count = edit.targets.filter { preferencesBySource[$0] != nil }.count
+                Text("\(count) of \(edit.targets.count) selected here use overrides.").foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private var overrideEditor: some View {
+        let count = overrideEdit?.targets.count ?? 0
+        let stale = overrideEdit == nil || currentOverrideEdit != overrideEdit
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(count == 1 ? "Options for Selected Item" : "Options for \(count) Selected Items on This Page").font(.headline)
+            if count == 1, let id = overrideEdit?.targets.first, let item = preview.item(withID: id) {
+                Text(item.title).lineLimit(2)
+            }
+            Text("Applying replaces overrides for the selected rows on this page. Other rows and the batch defaults stay unchanged.")
+                .foregroundColor(.secondary)
+            if stale {
+                Text("The review or selection changed. Close this editor and select the rows again.")
+                    .foregroundColor(.secondary)
+            }
+            TransferPreferenceControls(preferences: $overrideDraft)
+            HStack {
+                Button("Use Batch Defaults") { finishOverrideEdit(using: nil) }
+                    .disabled(stale)
+                Spacer()
+                Button("Cancel") { editingOverride = false }.keyboardShortcut(.cancelAction)
+                Button(count == 1 ? "Apply to Item" : "Apply to \(count) Items") { finishOverrideEdit(using: overrideDraft) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!overrideDraft.subtitlesAreValid || stale)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 530)
     }
 
     var body: some View {
@@ -679,18 +753,9 @@ private struct PreviewWorkspace: View {
                     if review != nil {
                         DisclosureGroup("Download Options") {
                             TransferPreferenceControls(preferences: $preferences)
-                            HStack {
+                            VStack(alignment: .leading, spacing: 6) {
                                 Button("Reset Download Options") { preferences = .init() }
-                                if preview.selected.count == 1, let id = preview.selected.first {
-                                    Button("Options for Selected Item…") {
-                                        overrideTarget = id
-                                        overrideDraft = preferencesBySource[id] ?? preferences
-                                        editingOverride = true
-                                    }
-                                    if let specific = preferencesBySource[id] {
-                                        Text("Item override: \(specific.summary)").foregroundColor(.secondary)
-                                    }
-                                }
+                                overrideControls
                             }
                         }
                         .disabled(transferring)
@@ -871,6 +936,7 @@ private struct PreviewWorkspace: View {
             if !visible {
                 clearPendingDrop()
                 dismissStagedInput()
+                editingOverride = false
             }
         }
         .task(id: pendingDrop) { @MainActor in
@@ -898,30 +964,10 @@ private struct PreviewWorkspace: View {
             previewPage = 0
             preferencesBySource.removeAll()
             editingOverride = false
-            overrideTarget = nil
+            overrideEdit = nil
         }
-        .sheet(isPresented: $editingOverride) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Options for Selected Item").font(.headline)
-                if let id = overrideTarget, let item = preview.item(withID: id) { Text(item.title).lineLimit(2) }
-                TransferPreferenceControls(preferences: $overrideDraft)
-                HStack {
-                    Button("Use Batch Defaults") {
-                        if let id = overrideTarget { preferencesBySource.removeValue(forKey: id) }
-                        editingOverride = false
-                    }
-                    Spacer()
-                    Button("Cancel") { editingOverride = false }.keyboardShortcut(.cancelAction)
-                    Button("Apply to Item") {
-                        if let id = overrideTarget, preview.item(withID: id) != nil { preferencesBySource[id] = overrideDraft }
-                        editingOverride = false
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!overrideDraft.subtitlesAreValid)
-                }
-            }
-            .padding(20)
-            .frame(minWidth: 530)
+        .sheet(isPresented: $editingOverride, onDismiss: { overrideEdit = nil }) {
+            overrideEditor
         }
         .onDisappear { work?.cancel(); clearPendingDrop(); clearBatchReview() }
     }

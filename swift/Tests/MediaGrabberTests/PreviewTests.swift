@@ -454,6 +454,9 @@ final class PreviewTests: XCTestCase {
                 XCTAssertEqual(preview.state.selected.count, 3)
                 let rows = preview.state.tableRows
                 let override = try XCTUnwrap(rows.last?.id)
+                let edit = try XCTUnwrap(TransferPreferences.OverrideEdit(request: preview.requestID,
+                    selected: preview.state.selected, visible: [override]))
+                let overrides = try XCTUnwrap(edit.updated([:], using: .init(output: .mp3), current: edit))
                 let review = try ArchiveBatchReview.evaluate(rows.map { $0.item.mediaIdentity }, active: []) {
                     if forceVerified && $0 == "v1:youtube:AbCdEF123_-" { return .existing }
                     return holdSecond && $0 == "v1:youtube:BBCDEFGHIJK" ? .needsVerification : .new
@@ -468,7 +471,7 @@ final class PreviewTests: XCTestCase {
                     confirmed: .init(request: preview.requestID, sources: rows.map(\.id), review: review),
                     preferences: .init(quality: .compact, output: .mkv, subtitles: .sidecar,
                                        subtitleSource: .automatic, subtitleLanguage: "zh-Hant"),
-                    overrides: [override: .init(output: .mp3)], forceVerified: forceVerified,
+                    overrides: overrides, forceVerified: forceVerified,
                     pause: pause, run: run, batchPaused: {
                         paused?.fulfill()
                         if stopPaused {

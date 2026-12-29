@@ -1,0 +1,41 @@
+import Foundation
+import XCTest
+@testable import MediaGrabber
+
+final class TransferPreferenceEditTests: XCTestCase {
+    func testBulkEditReplacesOnlySelectedVisibleOverrides() throws {
+        let first = UUID(), second = UUID(), offPage = UUID(), unselected = UUID()
+        let edit = try XCTUnwrap(TransferPreferences.OverrideEdit(request: UUID(),
+            selected: [first, second, offPage], visible: [first, second, unselected]))
+        var prior = TransferPreferences(), replacement = TransferPreferences()
+        prior.output = .mkv
+        replacement.output = .mp3
+        replacement.subtitles = .sidecar
+        replacement.subtitleLanguage = "fr"
+        let existing = [first: prior, offPage: prior, unselected: prior]
+
+        let updated = try XCTUnwrap(edit.updated(existing, using: replacement, current: edit))
+        XCTAssertEqual(updated, [first: replacement, second: replacement, offPage: prior, unselected: prior])
+        XCTAssertEqual(edit.updated(updated, using: nil, current: edit), [offPage: prior, unselected: prior])
+    }
+
+    func testEditCannotApplyAfterReviewOrPageSelectionChanges() throws {
+        let request = UUID(), first = UUID(), second = UUID()
+        let edit = try XCTUnwrap(TransferPreferences.OverrideEdit(request: request,
+            selected: [first, second], visible: [first, second]))
+        let changedPage = TransferPreferences.OverrideEdit(request: request, selected: [first, second], visible: [second])
+        let changedReview = TransferPreferences.OverrideEdit(request: UUID(), selected: [first, second], visible: [first, second])
+        XCTAssertNil(edit.updated([:], using: .init(), current: changedPage))
+        XCTAssertNil(edit.updated([:], using: nil, current: changedReview))
+        XCTAssertNil(TransferPreferences.OverrideEdit(request: request, selected: [first], visible: [second]))
+    }
+
+    func testBulkEditRejectsInvalidOptionsWithoutReplacingPriorOverrides() throws {
+        let item = UUID()
+        let edit = try XCTUnwrap(TransferPreferences.OverrideEdit(request: UUID(), selected: [item], visible: [item]))
+        var invalid = TransferPreferences()
+        invalid.subtitles = .sidecar
+        invalid.subtitleLanguage = "not a language tag"
+        XCTAssertNil(edit.updated([item: .init()], using: invalid, current: edit))
+    }
+}

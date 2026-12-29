@@ -864,9 +864,12 @@ can request separate files but not embedding. Availability is determined by the
 existing worker at transfer time. Native format and validated subtitle choices
 are saved in a separate versioned preference key and can be reset. Destination,
 URLs, cookies and worker state are not stored there. In a reviewed preview,
-select one item to override its format, quality, or subtitle request, then
-select the batch as usual. Overrides apply only to the confirmed source IDs
+edit one item or apply a common override to selected items on the current page.
+The editor counts its targets, can restore their use of batch defaults, and
+rejects a changed review or target set. Off-page and filtered-out selections
+keep their existing overrides. Overrides apply only to the confirmed source IDs
 and are discarded on the next analysis; they are not yet durable queue settings.
+Hosted Swift tests and mounted review of the counted editor are pending.
 
 Native analysis now exposes Direct, current system connection, and custom
 unauthenticated HTTP/SOCKS5 routes. A reviewed transfer uses the same route
