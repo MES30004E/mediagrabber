@@ -48,6 +48,11 @@ for line in sys.stdin:
             emit(command, 'event', 'diagnostic', {'category': 'test', 'level': 'info', 'safe_message': 'shutdown acknowledged'})
             time.sleep(60)
         break
+    elif mode == 'inspection-wrong-source':
+        assert command['type'] == 'media.inspect'
+        emit(command, payload={'status': 'completed', 'result': {
+            'source_id': str(uuid.uuid4()), 'duration_seconds': 125,
+            'available_subtitles': [], 'automatic_captions': [], 'formats': [], 'formats_truncated': False}})
     elif mode == 'timeout':
         continue
     elif mode == 'pending-on-shutdown':

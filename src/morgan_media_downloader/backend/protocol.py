@@ -24,6 +24,7 @@ class ProtocolError(ValueError):
 class CommandType(str, Enum):
     HELLO = 'session.hello'
     ANALYSE = 'analysis.start'
+    INSPECT = 'media.inspect'
     DOWNLOAD = 'jobs.enqueue'
     CANCEL_ANALYSIS = 'analysis.cancel'
     CANCEL_JOB = 'jobs.cancel'
@@ -158,6 +159,12 @@ class Download:
 
 
 @dataclass(frozen=True)
+class Inspect:
+    analysis_request_id: str
+    source_id: str
+
+
+@dataclass(frozen=True)
 class Cancel:
     target_request_id: str | None = None
     expected_job_revision: int | None = None
@@ -175,7 +182,7 @@ class Command:
     session_id: str | None
     job_id: str | None
     source_id: str | None
-    payload: Hello | Analyse | Download | Cancel | Empty
+    payload: Hello | Analyse | Inspect | Download | Cancel | Empty
 
 
 def _payload(kind, value):
@@ -198,6 +205,9 @@ def _payload(kind, value):
         if type(value.get('settings_revision', 0)) is not int or value.get('settings_revision', 0) < 0:
             raise ProtocolError('protocol.invalid_message')
         return Analyse(inputs, Configuration.parse(value.get('config', {})))
+    if kind == CommandType.INSPECT:
+        object_fields(value, ('analysis_request_id', 'source_id'))
+        return Inspect(identifier(value.get('analysis_request_id')), identifier(value.get('source_id')))
     if kind == CommandType.DOWNLOAD:
         object_fields(value, ('analysis_request_id', 'source_ids', 'options', 'config'))
         sources = value.get('source_ids')

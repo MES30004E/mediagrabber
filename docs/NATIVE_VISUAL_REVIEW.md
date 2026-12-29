@@ -57,6 +57,9 @@ Open the full-size PNGs before recording findings:
   and Cancel leaves the prior override unchanged. With a flat fixture that
   reports no languages, confirm the sheet still accepts a manual code and
   does not claim that subtitles are unavailable.
+- In the same sheet choose **Check Formats and Languages** on a synthetic
+  worker that advertises inspection. Check the summary, then close the sheet
+  during a second check and open another item. The old result must not appear.
 - In a disposable preview profile, open Settings with ⌘,. Switch between
   System, Light and Dark and check both Settings and the main window. Relaunch
   to verify the saved choice, then select System and check that it follows

@@ -7,6 +7,7 @@ public enum ProtocolContract {
 public enum CommandType: String, Codable, CaseIterable, Sendable {
     case hello = "session.hello"
     case analyse = "analysis.start"
+    case inspect = "media.inspect"
     case enqueue = "jobs.enqueue"
     case cancelAnalysis = "analysis.cancel"
     case cancelJob = "jobs.cancel"
@@ -67,11 +68,11 @@ func validateTimestamp(_ value: String) throws {
     guard formatter.date(from: value) != nil else { throw BackendError.malformedFrame }
 }
 public enum CommandPayload: Sendable {
-    case hello(HelloPayload), analyse(AnalysePayload), enqueue(EnqueuePayload)
+    case hello(HelloPayload), analyse(AnalysePayload), inspect(InspectPayload), enqueue(EnqueuePayload)
     case cancelAnalysis(CancelAnalysisPayload), cancelJob(CancelJobPayload), ping, shutdown
     var type: CommandType {
         switch self {
-        case .hello: return .hello; case .analyse: return .analyse; case .enqueue: return .enqueue
+        case .hello: return .hello; case .analyse: return .analyse; case .inspect: return .inspect; case .enqueue: return .enqueue
         case .cancelAnalysis: return .cancelAnalysis; case .cancelJob: return .cancelJob
         case .ping: return .ping; case .shutdown: return .shutdown
         }
@@ -104,6 +105,7 @@ public struct BackendCommand: Codable, Sendable {
         switch type {
         case .hello: payload = .hello(try c.decode(HelloPayload.self, forKey: .payload))
         case .analyse: payload = .analyse(try c.decode(AnalysePayload.self, forKey: .payload))
+        case .inspect: payload = .inspect(try c.decode(InspectPayload.self, forKey: .payload))
         case .enqueue: payload = .enqueue(try c.decode(EnqueuePayload.self, forKey: .payload))
         case .cancelAnalysis: payload = .cancelAnalysis(try c.decode(CancelAnalysisPayload.self, forKey: .payload))
         case .cancelJob: payload = .cancelJob(try c.decode(CancelJobPayload.self, forKey: .payload))
@@ -120,6 +122,7 @@ public struct BackendCommand: Codable, Sendable {
         switch payload {
         case .hello(let p): try c.encode(p, forKey: .payload)
         case .analyse(let p): try c.encode(p, forKey: .payload)
+        case .inspect(let p): try c.encode(p, forKey: .payload)
         case .enqueue(let p): try c.encode(p, forKey: .payload)
         case .cancelAnalysis(let p): try c.encode(p, forKey: .payload)
         case .cancelJob(let p): try c.encode(p, forKey: .payload)
@@ -133,7 +136,8 @@ public struct BackendCommand: Codable, Sendable {
     }
 }
 public enum CommandResult: Sendable {
-    case capabilities(Capabilities), operation(OperationAccepted), jobs(JobsAccepted), cancellation(CancellationAccepted), empty
+    case capabilities(Capabilities), operation(OperationAccepted), inspection(InspectedMedia), jobs(JobsAccepted)
+    case cancellation(CancellationAccepted), empty
 }
 public enum ResponseStatus: String, Codable, Sendable { case accepted, completed, rejected }
 public struct BackendResponse: Sendable {
@@ -151,6 +155,7 @@ public struct BackendResponse: Sendable {
         switch type {
         case .hello: result = .capabilities(try c.decode(Capabilities.self, forKey: .result))
         case .analyse: result = .operation(try c.decode(OperationAccepted.self, forKey: .result))
+        case .inspect: result = .inspection(try c.decode(InspectedMedia.self, forKey: .result))
         case .enqueue: result = .jobs(try c.decode(JobsAccepted.self, forKey: .result))
         case .cancelAnalysis, .cancelJob: result = .cancellation(try c.decode(CancellationAccepted.self, forKey: .result))
         case .ping, .shutdown: _ = try c.decode(EmptyPayload.self, forKey: .result); result = .empty

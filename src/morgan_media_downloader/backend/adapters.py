@@ -7,6 +7,7 @@ from pathlib import PurePosixPath
 from urllib.parse import urlsplit, urlunsplit
 
 from ..logging_setup import redact_secrets
+from ..media_details import format_identifier, language_code
 from ..models import DownloadOptions
 from .protocol import ProtocolError, object_fields, string
 
@@ -40,6 +41,27 @@ def media_payload(item, source_id: str) -> dict:
     if identity := verified_media_key(item.media_identity):
         payload['media_identity'] = identity
     return payload
+
+
+def inspection_payload(item, source_id: str) -> dict:
+    details = item.inspection
+    found = details.get('formats') or []
+    formats = []
+    for row in found[:256]:
+        if not (identifier := format_identifier(row.get('id'))):
+            continue
+        height = row.get('height')
+        formats.append({'id': identifier, 'height': height if type(height) is int and 0 < height <= 65535 else None,
+                        'video': row.get('video') is True, 'audio': row.get('audio') is True,
+                        'extension': format_identifier(row.get('extension')),
+                        'language': language_code(row.get('language')),
+                        'original': row.get('original') is True, 'default': row.get('default') is True})
+    def languages(values):
+        return list(dict.fromkeys(code for value in values[:100] if (code := language_code(value))))
+    return {'source_id': source_id, 'duration_seconds': finite(item.duration),
+            'available_subtitles': languages(item.available_subtitles),
+            'automatic_captions': languages(item.automatic_captions), 'formats': formats,
+            'formats_truncated': details.get('formats_truncated') is True or len(found) > 256}
 
 
 OPTION_STRINGS = ('compatibility', 'quality', 'container', 'audio_format', 'audio_bitrate',

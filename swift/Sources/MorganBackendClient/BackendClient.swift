@@ -25,6 +25,7 @@ public actor BackendClient {
     private struct Registration {
         let type: CommandType
         let jobID: UUID?
+        let inspectedSource: UUID?
         var jobs = Set<UUID>()
     }
     private struct Pending {
@@ -84,11 +85,15 @@ public actor BackendClient {
         let bytes = try command.framed()
         let id = command.requestID
         let ticket = WriteTicket()
-        let timeout = configuration?.requestTimeout ?? 10
+        let defaultTimeout = configuration?.requestTimeout ?? 10
+        let timeout = command.type == .inspect ? max(45, defaultTimeout) : defaultTimeout
+        let inspectedSource: UUID?
+        if case .inspect(let payload) = command.payload { inspectedSource = payload.sourceID }
+        else { inspectedSource = nil }
         return try await withTaskCancellationHandler(operation: {
             if Task.isCancelled { throw BackendError.cancelled }
             return try await withCheckedThrowingContinuation { continuation in
-                requests[id] = Registration(type: command.type, jobID: command.jobID)
+                requests[id] = Registration(type: command.type, jobID: command.jobID, inspectedSource: inspectedSource)
                 let timer = Task { [weak self] in
                     do { try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000)) }
                     catch { return }
@@ -149,8 +154,11 @@ public actor BackendClient {
                 throw BackendError.correlationFailure
             }
             if response.status != .rejected {
-                let expected: ResponseStatus = [.hello, .ping, .shutdown].contains(registration.type) ? .completed : .accepted
+                let expected: ResponseStatus = [.hello, .ping, .shutdown, .inspect].contains(registration.type) ? .completed : .accepted
                 guard response.status == expected else { throw BackendError.malformedFrame }
+            }
+            if case .some(.inspection(let result)) = response.result {
+                guard result.sourceID == registration.inspectedSource else { throw BackendError.correlationFailure }
             }
             if case .some(.jobs(let result)) = response.result {
                 registration.jobs = Set(result.jobs.map(\.jobID)); requests[id] = registration

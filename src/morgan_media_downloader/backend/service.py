@@ -19,12 +19,13 @@ from ..archive_file import capture_completion_baseline, capture_output_set
 from ..auth import requires_authentication
 from ..database import ArchiveFileBaseline, Database
 from ..downloader import AnalysisCapacityExceeded, analyse_with_authentication, download_job
+from ..media_identity import verified_media_key
 from ..models import DownloadJob, JobStatus
 from ..paths import find_binary
-from ..parsing import YOUTUBE_HOSTS, is_watch_later, split_input
+from ..parsing import YOUTUBE_HOSTS, input_kind, is_watch_later, split_input
 from ..youtube_companion.session import MODE as COMPANION_MODE
 from ..yt_runtime import RuntimeSnapshot, YtDlpRuntimeManager, version_key
-from .adapters import error_payload, media_payload, options_from_payload, progress_payload, safe_text
+from .adapters import error_payload, inspection_payload, media_payload, options_from_payload, progress_payload, safe_text
 from .protocol import Command, CommandType, Configuration, EventType, MAX_FRAME_BYTES, VERSION, WireMessage
 
 
@@ -138,6 +139,10 @@ class BackendService:
                 if self.fingerprints[command.request_id] != self._fingerprint(command):
                     payload = {'status': 'rejected', 'error': error_payload('request.reused')}
                 else:
+                    if command.type == CommandType.INSPECT:
+                        pending = self.operations.get(command.request_id)
+                        if pending is not None and not pending.finished:
+                            return True  # The original request will receive one terminal response.
                     payload = self.responses.get(command.request_id) or {
                         'status': 'rejected', 'error': error_payload('request.expired')}
                 self._send('response', command.type.value, command, payload)
@@ -184,6 +189,8 @@ class BackendService:
                     self._start(op, self._analyse)
             elif command.type == CommandType.DOWNLOAD:
                 self._enqueue(command)
+            elif command.type == CommandType.INSPECT:
+                self._start_inspection(command)
             elif command.type in (CommandType.CANCEL_ANALYSIS, CommandType.CANCEL_JOB):
                 op = (self.operations.get(command.payload.target_request_id) if command.type == CommandType.CANCEL_ANALYSIS
                       else self.jobs.get(command.job_id))
@@ -299,6 +306,61 @@ class BackendService:
                                  if auth_failed else error_payload('analysis.failed', 'extraction', 'analysis',
                                      'Analysis failed. Check authentication, connection and provider settings.')})
                 op.finished = True
+
+    def _start_inspection(self, command):
+        payload = command.payload
+        entry = self.sources.get(payload.source_id)
+        if not entry or entry[0] != payload.analysis_request_id or entry[0] not in self.completed_analyses:
+            self._respond(command, 'rejected', code='analysis.selection_invalid')
+            return
+        _, item, config = entry
+        try:
+            target = urlsplit(item.source_url)
+            allowed = (target.scheme in ('http', 'https') and target.hostname and target.username is None
+                       and target.password is None and not is_watch_later(item.source_url)
+                       and input_kind(item.source_url) in ('url', 'youtube_music'))
+        except ValueError:
+            allowed = False
+        if not allowed or (config.authentication_mode == COMPANION_MODE and not _is_companion_target(item.source_url)):
+            self._respond(command, 'rejected', code='inspection.unsupported')
+            return
+        if (self._active_count() >= 4 or len(self.operations) >= 4096 or any(
+                not op.finished and op.command.type == CommandType.INSPECT for op in self.operations.values())):
+            self._respond(command, 'rejected', code='worker.capacity')
+            return
+        op = Operation(command, source_id=payload.source_id)
+        self.operations[command.request_id] = op
+        # Reserve the request before starting the thread. Never repeat work on
+        # duplicate delivery, even before a terminal response exists.
+        self.seen.add(command.request_id)
+        self.fingerprints[command.request_id] = self._fingerprint(command)
+        self._start(op, lambda current: self._inspect(current, item, config))
+
+    def _inspect(self, op, item, config):
+        result = None
+        failure = 'inspection.failed'
+        try:
+            if not op.stop.is_set():
+                items, _ = analyse_with_authentication(
+                    item.source_url, config.proxy_url, config.provider_url, config.provider_home,
+                    config.authentication_mode, config.cookies_browser, config.browser_profile,
+                    config.cookies_file, self.runtime_factory(), single_video=True, max_items=1)
+                expected = verified_media_key(item.media_identity)
+                if len(items) == 1 and (expected is None or verified_media_key(items[0].media_identity) == expected):
+                    result = inspection_payload(items[0], op.source_id)
+                elif len(items) == 1:
+                    failure = 'inspection.identity_changed'
+        except Exception as exc:
+            if requires_authentication(exc):
+                failure = 'inspection.authentication_required'
+        with self.lock:
+            op.finished = True
+            if op.stop.is_set():
+                self._respond(op.command, 'rejected', code='inspection.cancelled')
+            elif result is None:
+                self._respond(op.command, 'rejected', code=failure)
+            else:
+                self._respond(op.command, 'completed', result)
 
     def _enqueue(self, command):
         payload = command.payload

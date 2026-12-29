@@ -327,6 +327,10 @@ private struct PreviewWorkspace: View {
     @State private var editingOverride = false
     @State private var overrideEdit: TransferPreferences.OverrideEdit?
     @State private var overrideDraft = TransferPreferences()
+    @State private var inspectReviewed: ((UUID) async throws -> InspectedMedia)?
+    @State private var inspectionWork: Task<Void, Never>?
+    @State private var inspection: InspectedMedia?
+    @State private var inspectionNotice: String?
     @FocusState private var inputFocused: Bool
     #if DEBUG
     @State private var smokeDownloadResult: DownloadCompleted?
@@ -440,7 +444,18 @@ private struct PreviewWorkspace: View {
                 Text("The review or selection changed. Close this editor and select the rows again.")
                     .foregroundColor(.secondary)
             }
-            TransferPreferenceControls(preferences: $overrideDraft, reviewedDetails: item.map(ReviewedMediaDetails.init))
+            let updated = inspection.flatMap { $0.sourceID == item?.sourceID ? $0 : nil }
+            TransferPreferenceControls(preferences: $overrideDraft,
+                reviewedDetails: updated.map(ReviewedMediaDetails.init) ?? item.map(ReviewedMediaDetails.init))
+            if let item, inspectReviewed != nil {
+                HStack {
+                    Button("Check Formats and Languages") { startInspection(for: item.sourceID) }
+                        .disabled(inspectionWork != nil)
+                    if inspectionWork != nil { ProgressView().controlSize(.small) }
+                }
+                if let updated { inspectionSummary(updated) }
+                if let inspectionNotice { Text(inspectionNotice).foregroundColor(.secondary) }
+            }
             HStack {
                 Button("Use Batch Defaults") { finishOverrideEdit(using: nil) }
                     .disabled(stale)
@@ -453,6 +468,43 @@ private struct PreviewWorkspace: View {
         }
         .padding(20)
         .frame(minWidth: 530)
+    }
+
+    private func inspectionSummary(_ item: InspectedMedia) -> some View {
+        let heights = Set(item.formats.compactMap { $0.video ? $0.height : nil }).sorted(by: >)
+        let languages = Set(item.formats.compactMap { $0.audio && !$0.language.isEmpty ? $0.language : nil }).sorted()
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("\(item.formats.count) format entries reported\(item.formatsTruncated ? " (limited)" : "").")
+            if !heights.isEmpty { Text("Video heights: \(heights.prefix(12).map { "\($0)p" }.joined(separator: ", "))") }
+            if !languages.isEmpty { Text("Audio languages: \(languages.prefix(12).joined(separator: ", "))") }
+            Text("This is a format summary. Download options still apply at transfer time.")
+        }
+        .foregroundColor(.secondary)
+    }
+
+    @MainActor private func startInspection(for source: UUID) {
+        guard inspectionWork == nil, let inspectReviewed, let edit = overrideEdit,
+              edit.targets == [source], currentOverrideEdit == edit else { return }
+        inspection = nil
+        inspectionNotice = nil
+        inspectionWork = Task { @MainActor in
+            defer { if !Task.isCancelled { inspectionWork = nil } }
+            do {
+                let result = try await inspectReviewed(source)
+                guard !Task.isCancelled, editingOverride, currentOverrideEdit == edit else { return }
+                inspection = result
+            } catch {
+                guard !Task.isCancelled, editingOverride, currentOverrideEdit == edit else { return }
+                inspectionNotice = "Media details couldn’t be checked with this review’s connection and sign-in. Existing choices were kept."
+            }
+        }
+    }
+
+    private func clearInspection() {
+        inspectionWork?.cancel()
+        inspectionWork = nil
+        inspection = nil
+        inspectionNotice = nil
     }
 
     var body: some View {
@@ -965,13 +1017,14 @@ private struct PreviewWorkspace: View {
         .onChange(of: preview.completedRequestID) { _ in
             previewPage = 0
             preferencesBySource.removeAll()
+            clearInspection()
             editingOverride = false
             overrideEdit = nil
         }
-        .sheet(isPresented: $editingOverride, onDismiss: { overrideEdit = nil }) {
+        .sheet(isPresented: $editingOverride, onDismiss: { overrideEdit = nil; clearInspection() }) {
             overrideEditor
         }
-        .onDisappear { work?.cancel(); clearPendingDrop(); clearBatchReview() }
+        .onDisappear { work?.cancel(); clearPendingDrop(); clearBatchReview(); clearInspection() }
     }
 
     private var downloadInputControls: some View {
@@ -1339,6 +1392,8 @@ private struct PreviewWorkspace: View {
                 if scoped { cookieExport?.stopAccessingSecurityScopedResource() }
                 review?.finish()
                 review = nil
+                inspectReviewed = nil
+                clearInspection()
                 proposed = nil
                 forceCandidate = nil
                 confirming = false
@@ -1371,6 +1426,7 @@ private struct PreviewWorkspace: View {
                             mediaToolNotice = DownloadReadiness.mediaToolResult(tools)
                         }
                         guard value.state.stage == .ready, !value.state.tableRows.isEmpty else { return value.state }
+                        if value.supportsInspection { inspectReviewed = { try await value.inspect($0, using: owner) } }
                         status = "Review the results and select the items to download."
                         let choices = AsyncStream<TransferIntent>(bufferingPolicy: .bufferingNewest(1)) { review = $0 }
                         for await intent in choices {

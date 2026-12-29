@@ -69,6 +69,15 @@ final class ClientTests: XCTestCase {
             await client.abort()
         }
     }
+    func testInspectionReplyMustMatchTheRequestedSourceEvenWithMatchingEnvelope() async throws {
+        let client = BackendClient()
+        _ = try await client.start(configuration("inspection-wrong-source"))
+        do {
+            _ = try await client.send(.inspect(.init(analysisRequestID: UUID(), sourceID: UUID())))
+            XCTFail("A different item’s media details must not reach the requester")
+        } catch { XCTAssertEqual(error as? BackendError, .correlationFailure) }
+        await client.abort()
+    }
     func testTimeoutReleasesRequestAndOwnedWorker() async throws {
         let client = BackendClient()
         _ = try await client.start(configuration("timeout", timeout: 0.3))

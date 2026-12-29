@@ -209,6 +209,16 @@ def test_reported_duration_and_subtitle_sources_cross_the_real_worker():
         assert item['duration_seconds'] == 125
         assert item['available_subtitles'] == ['fr']
         assert item['automatic_captions'] == ['de']
+        inspect = command('media.inspect', {'analysis_request_id': request['request_id'],
+                          'source_id': item['source_id']}, ready['session_id'])
+        write(proc, inspect)
+        response = read(proc)
+        assert (response['type'], response['request_id']) == ('media.inspect', inspect['request_id'])
+        assert response['payload']['status'] == 'completed'
+        details = response['payload']['result']
+        assert details['source_id'] == item['source_id']
+        assert [f['height'] for f in details['formats']] == [720]
+        assert 'fixture.test/stream' not in json.dumps(response)
         write(proc, command('session.shutdown', {}, ready['session_id'])); read(proc)
         stdout, stderr = proc.communicate(timeout=10)
         assert proc.returncode == 0 and stdout == '' and stderr == ''

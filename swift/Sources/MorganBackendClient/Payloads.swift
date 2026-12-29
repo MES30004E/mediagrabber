@@ -39,6 +39,42 @@ public struct AnalysePayload: Codable, Sendable {
         self.inputs = inputs; self.config = config; self.purpose = "preview"; self.settingsRevision = nil
     }
 }
+public struct InspectPayload: Codable, Sendable {
+    public let analysisRequestID: UUID
+    public let sourceID: UUID
+    enum CodingKeys: String, CodingKey { case analysisRequestID = "analysis_request_id", sourceID = "source_id" }
+    public init(analysisRequestID: UUID, sourceID: UUID) {
+        self.analysisRequestID = analysisRequestID; self.sourceID = sourceID
+    }
+}
+
+public struct InspectedMedia: Decodable, Sendable {
+    public struct Format: Decodable, Sendable {
+        public let id: String
+        public let height: Int?
+        public let video: Bool
+        public let audio: Bool
+        public let container: String
+        public let language: String
+        public let original: Bool
+        public let isDefault: Bool
+        enum CodingKeys: String, CodingKey {
+            case id, height, video, audio, language, original
+            case container = "extension", isDefault = "default"
+        }
+    }
+    public let sourceID: UUID
+    public let durationSeconds: Double?
+    public let availableSubtitles: [String]
+    public let automaticCaptions: [String]
+    public let formats: [Format]
+    public let formatsTruncated: Bool
+    enum CodingKeys: String, CodingKey {
+        case sourceID = "source_id", durationSeconds = "duration_seconds", availableSubtitles = "available_subtitles"
+        case automaticCaptions = "automatic_captions", formats, formatsTruncated = "formats_truncated"
+    }
+}
+
 public struct DownloadOptions: Codable, Sendable {
     public var downloadDir: String
     public var compatibility: String?

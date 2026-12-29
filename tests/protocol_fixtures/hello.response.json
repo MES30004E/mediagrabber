@@ -14,6 +14,7 @@
       "capabilities": [
         "session.hello",
         "analysis.start",
+        "media.inspect",
         "jobs.enqueue",
         "analysis.cancel",
         "jobs.cancel",

@@ -7,6 +7,26 @@ struct ReviewedPreview {
     let state: PreviewState
     let requestID: UUID
     var mediaToolsPresent: [String: Bool]? = nil
+    var supportsInspection = false
+
+    func inspect(_ source: UUID, using owner: BackendClient) async throws -> InspectedMedia {
+        guard supportsInspection, state.stage == .ready, state.item(withID: source) != nil else {
+            throw BackendError.invalidLifecycle
+        }
+        let id = UUID()
+        do {
+            let message = try await owner.send(.inspect(.init(analysisRequestID: requestID, sourceID: source)), requestID: id)
+            guard case .response(let response) = message.payload,
+                  case .some(.inspection(let result)) = response.result else { throw BackendError.malformedFrame }
+            try Task.checkCancellation()
+            return result
+        } catch {
+            if Task.isCancelled || (error as? BackendError) == .timeout {
+                Task.detached { _ = try? await owner.send(.cancelAnalysis(.init(targetRequestID: id))) }
+            }
+            throw error
+        }
+    }
 }
 
 struct PreviewService {
@@ -116,7 +136,8 @@ struct PreviewService {
                 }
                 try Task.checkCancellation()
                 let value = try await perform(ReviewedPreview(state: result, requestID: id,
-                    mediaToolsPresent: capabilities.mediaToolsPresent), client)
+                    mediaToolsPresent: capabilities.mediaToolsPresent,
+                    supportsInspection: capabilities.capabilities.contains(CommandType.inspect.rawValue)), client)
                 try await client.shutdown()
                 return value
             } catch {

@@ -877,8 +877,14 @@ language codes for the chosen source (normal, automatic, or both). Picking a
 code updates only the current override draft; caption source and output settings
 stay unchanged. Empty metadata means analysis did not report codes, not that
 the media has no subtitles. Manual entry and the worker's transfer-time checks
-remain available. This preview makes no extra request, does not inspect every
-playlist item, and does not yet expose audio tracks or format inventory.
+remain available without another request. A separate **Check Formats and
+Languages** action inspects just that item in the live reviewed worker if it
+advertises the capability. It reuses the reviewed route and authentication,
+rejects a mismatched verified media ID, and shows a bounded format, height and
+audio-language summary plus refreshed subtitle codes. Closing the sheet discards
+the result and requests cancellation; an extractor already in I/O may finish
+before the worker releases the slot. The check neither starts a download nor
+selects exact format IDs or audio tracks. Hosted Swift and visual checks remain.
 
 Native analysis now exposes Direct, current system connection, and custom
 unauthenticated HTTP/SOCKS5 routes. A reviewed transfer uses the same route

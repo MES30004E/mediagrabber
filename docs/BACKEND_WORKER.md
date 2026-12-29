@@ -40,6 +40,12 @@ substitute live worker session/source IDs rather than replaying example IDs.
 
 - session.hello / session.ping: capabilities and liveness.
 - analysis.start: inputs, purpose preview, optional config; structured item IDs.
+- media.inspect (advertised capability): one completed analysis_request_id and
+  source_id, with no URL, config override or download options. The correlated
+  completed response echoes the source ID and carries duration, subtitle codes
+  and at most 256 format summaries. No stream URLs, headers or file paths are
+  returned. analysis.cancel can mark an in-flight inspection cancelled; its
+  slot is retained until the current extraction call finishes.
 - jobs.enqueue: completed analysis_request_id, selected source_ids, options with
   download_dir, optional config override. The worker creates job/attempt UUIDs.
 - analysis.cancel: target_request_id. jobs.cancel: job_id plus last observed
@@ -48,7 +54,8 @@ substitute live worker session/source IDs rather than replaying example IDs.
 
 The worker limits concurrent operations to four. Source IDs belong to successful
 analysis in this session. Reusing a request UUID does not rerun work; retained
-responses replay, expired cached responses reject. Sources and jobs are
+responses replay, expired cached responses reject. A duplicate in-flight
+inspection does not start another extraction. Sources and jobs are
 in-memory, not durable queue state. EOF requests cancellation and waits for
 threads. There is no automatic resume, restart, deletion or replay on crash.
 Never run Qt/worker transfers concurrently to the same output paths.

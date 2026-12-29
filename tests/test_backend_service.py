@@ -8,6 +8,7 @@ import pytest
 from morgan_media_downloader.archive_batch import check_archive_batch
 from morgan_media_downloader.archive_file import capture_completion_baseline, capture_output_set
 from morgan_media_downloader.archive_policy import Admission, BatchEntry
+from morgan_media_downloader.backend.adapters import inspection_payload
 from morgan_media_downloader.backend.service import BackendService, Operation
 from morgan_media_downloader.database import Database
 from morgan_media_downloader.models import DownloadJob, DownloadOptions, JobStatus, MediaItem
@@ -66,6 +67,103 @@ def send(worker, kind, payload, hello=False, job_id=None):
 
 def events(messages, kind):
     return [m for m in messages if m['type'] == kind and m['kind'] == 'event']
+
+
+def test_inspect_reviewed_item_reuses_review_route_and_returns_only_metadata(service, monkeypatch):
+    worker, messages = service
+    calls = []
+
+    def extract(value, proxy, provider, home, auth, browser, profile, cookies, *_args, **kwargs):
+        calls.append((value, proxy, auth, browser, kwargs.get('single_video', False)))
+        inspection = {'formats': [{'id': 'video1', 'height': 720, 'video': True, 'audio': False,
+                                   'extension': 'mp4', 'url': 'https://fixture.test/token=private'}]}
+        return [MediaItem('https://fixture.test/video?sig=private', 'Fixture', duration=125,
+                          available_subtitles=['fr'], inspection=inspection)], auth
+
+    monkeypatch.setattr('morgan_media_downloader.backend.service.analyse_with_authentication', extract)
+    analysis = send(worker, 'analysis.start', {'inputs': ['https://fixture.test/playlist'], 'config': {
+        'authentication_mode': 'Browser Cookies', 'cookies_browser': 'Firefox',
+        'proxy': {'mode': 'Custom SOCKS5 Proxy', 'host': '127.0.0.1', 'port': 1080}}})
+    assert worker.wait_idle(5)
+    source = events(messages, 'analysis.item')[0]['source_id']
+    wrong = send(worker, 'media.inspect', {'analysis_request_id': str(uuid4()), 'source_id': source})
+    assert next(m for m in messages if m['request_id'] == wrong)['payload']['error']['code'] == 'analysis.selection_invalid'
+    request = send(worker, 'media.inspect', {'analysis_request_id': analysis, 'source_id': source})
+    assert worker.wait_idle(5)
+    result, = [m for m in messages if m['request_id'] == request]
+    assert result['payload']['status'] == 'completed'
+    assert result['payload']['result'] == {'source_id': source,
+        'duration_seconds': 125, 'available_subtitles': ['fr'], 'automatic_captions': [],
+        'formats': [{'id': 'video1', 'height': 720, 'video': True, 'audio': False, 'extension': 'mp4',
+                     'language': '', 'original': False, 'default': False}], 'formats_truncated': False}
+    assert 'private' not in json.dumps(result)
+    assert calls == [
+        ('https://fixture.test/playlist', 'socks5h://127.0.0.1:1080', 'Browser Cookies', 'Firefox', False),
+        ('https://fixture.test/video?sig=private', 'socks5h://127.0.0.1:1080', 'Browser Cookies', 'Firefox', True)]
+    assert not worker.jobs
+
+
+def test_cancelling_inflight_inspection_discards_results_and_does_not_repeat_extraction(service, monkeypatch):
+    worker, messages = service
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    def extract(value, *_args, **kwargs):
+        calls.append(value)
+        if kwargs.get('single_video'):
+            entered.set()
+            assert release.wait(5)
+        return [MediaItem('https://fixture.test/video', 'Fixture')], 'None'
+
+    monkeypatch.setattr('morgan_media_downloader.backend.service.analyse_with_authentication', extract)
+    analysis = send(worker, 'analysis.start', {'inputs': ['https://fixture.test/playlist']})
+    assert worker.wait_idle(5)
+    source = events(messages, 'analysis.item')[0]['source_id']
+    payload = {'analysis_request_id': analysis, 'source_id': source}
+    request = command('media.inspect', payload, worker.session_id)
+    try:
+        parsed = parse_command(json.dumps(request).encode())
+        worker.handle(parsed)
+        assert entered.wait(5)
+        worker.handle(parsed)
+        concurrent = send(worker, 'media.inspect', payload)
+        assert next(m for m in messages if m['request_id'] == concurrent)['payload']['error']['code'] == 'worker.capacity'
+        send(worker, 'analysis.cancel', {'target_request_id': request['request_id']})
+    finally:
+        release.set()
+    assert worker.wait_idle(5)
+    replies = [m['payload'] for m in messages if m['request_id'] == request['request_id']]
+    assert len(replies) == 1 and replies[0]['status'] == 'rejected'
+    assert replies[0]['error']['code'] == 'inspection.cancelled'
+    assert calls == ['https://fixture.test/playlist', 'https://fixture.test/video']
+
+
+def test_inspection_does_not_return_metadata_for_a_different_verified_video(service, monkeypatch):
+    worker, messages = service
+
+    def extract(value, *_args, **kwargs):
+        identity = 'v1:youtube:BBCDEFGHIJK' if kwargs.get('single_video') else 'v1:youtube:AbCdEF123_-'
+        return [MediaItem('https://www.youtube.com/watch?v=AbCdEF123_-', 'Fixture', media_identity=identity)], 'None'
+
+    monkeypatch.setattr('morgan_media_downloader.backend.service.analyse_with_authentication', extract)
+    analysis = send(worker, 'analysis.start', {'inputs': ['https://fixture.test/playlist']})
+    assert worker.wait_idle(5)
+    source = events(messages, 'analysis.item')[0]['source_id']
+    request = send(worker, 'media.inspect', {'analysis_request_id': analysis, 'source_id': source})
+    assert worker.wait_idle(5)
+    assert next(m for m in messages if m['request_id'] == request)['payload']['error']['code'] == 'inspection.identity_changed'
+
+
+def test_inspection_metadata_caps_format_and_language_inventory():
+    item = MediaItem('https://fixture.test/video', 'Fixture', available_subtitles=[f'x-{i}' for i in range(110)])
+    item.inspection = {'formats': [{'id': str(i), 'audio': True, 'url': 'https://fixture.test/stream'} for i in range(256)]
+                                  + [{'id': 'overflow'}]}
+    result = inspection_payload(item, str(uuid4()))
+    assert len(result['formats']) == 256
+    assert result['formats'][-1]['id'] == '255'
+    assert result['formats_truncated'] is True
+    assert len(result['available_subtitles']) == 100
+    assert 'fixture.test' not in json.dumps(result)
 
 
 def test_capabilities_report_only_media_presence_not_discovery_paths(monkeypatch):

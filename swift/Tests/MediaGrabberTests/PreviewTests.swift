@@ -80,6 +80,18 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(details.languages(for: .automatic), ["de"])
     }
 
+    func testOnDemandInspectionUsesTheSameReviewedWorkerAndReturnsFormatSummary() async throws {
+        try await fixtureService().withReviewedPreview(["https://example.test/reported-details"]) { review, owner in
+            let row = try XCTUnwrap(review.state.tableRows.first)
+            XCTAssertTrue(review.supportsInspection)
+            let details = try await review.inspect(row.id, using: owner)
+            XCTAssertEqual(details.sourceID, row.id)
+            XCTAssertEqual(details.formats.map(\.height), [720])
+            XCTAssertEqual(details.formats.map(\.id), ["v1"])
+            XCTAssertEqual(ReviewedMediaDetails(details).languages(for: .automatic), ["de"])
+        }
+    }
+
     func testOverCapacityPlaylistNeverBecomesTransferableInSwiftReview() async throws {
         let state = try await fixtureService().withReviewedPreview(["https://example.test/playlist-5001"],
                                                                         inactivityNanoseconds: 10_000_000_000) { preview, _ in

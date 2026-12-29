@@ -14,8 +14,12 @@ class FixtureYDL:
     def extract_info(self, target, download=False):
         assert download is False
         if target == 'https://example.test/reported-details':
-            return {'title': 'Reported details fixture', 'webpage_url': target, 'duration': 125,
+            info = {'title': 'Reported details fixture', 'webpage_url': target, 'duration': 125,
                     'subtitles': {'fr': []}, 'automatic_captions': {'de': []}}
+            if self.params.get('noplaylist'):
+                info['formats'] = [{'format_id': 'v1', 'url': 'https://fixture.test/stream?secret=fixture',
+                                    'height': 720, 'ext': 'mp4', 'vcodec': 'avc1', 'acodec': 'none'}]
+            return info
         if target in {'https://example.test/playlist-5000', 'https://example.test/playlist-5001'}:
             size = int(target.rsplit('-', 1)[1])
             return {'title': 'Large synthetic playlist', 'entries': [

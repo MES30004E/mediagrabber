@@ -1,16 +1,24 @@
 import Foundation
 import MorganBackendClient
 
-/// A projection of the completed analysis, not a second media inspection.
+/// Reported metadata from the completed analysis or an explicit inspection.
 struct ReviewedMediaDetails {
     let durationLabel: String?
     private let normal: Set<String>
     private let captions: Set<String>
 
     init(_ item: MediaItem) {
-        durationLabel = Self.durationLabel(for: item.durationSeconds)
-        normal = Set(item.availableSubtitles.prefix(100).filter(TransferPreferences.isSubtitleLanguage))
-        captions = Set(item.automaticCaptions.prefix(100).filter(TransferPreferences.isSubtitleLanguage))
+        self.init(seconds: item.durationSeconds, normal: item.availableSubtitles, captions: item.automaticCaptions)
+    }
+
+    init(_ item: InspectedMedia) {
+        self.init(seconds: item.durationSeconds, normal: item.availableSubtitles, captions: item.automaticCaptions)
+    }
+
+    private init(seconds: Double?, normal: [String], captions: [String]) {
+        durationLabel = Self.durationLabel(for: seconds)
+        self.normal = Set(normal.prefix(100).filter(TransferPreferences.isSubtitleLanguage))
+        self.captions = Set(captions.prefix(100).filter(TransferPreferences.isSubtitleLanguage))
     }
 
     func languages(for source: TransferPreferences.SubtitleSource) -> [String] {
