@@ -1,7 +1,7 @@
 import Foundation
 
 /// Durable progress only. No source URLs, session IDs, or replay authority.
-struct BatchReceipt: Codable, Sendable {
+struct BatchReceipt: Codable, Equatable, Sendable {
     enum State: String, Codable, Sendable { case running, finished, interrupted }
     enum Interruption: String, Codable, Sendable { case stopped, authentication, recording, transfer, appClosed, inactivity }
     let id: UUID

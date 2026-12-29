@@ -78,7 +78,9 @@ Open the full-size PNGs before recording findings:
   Unfinished as rows change state. Check the count and the empty filter state.
   Page-scoped actions must not touch hidden rows; confirm that Clear Completed
   still describes its whole-batch scope even from a different filter.
-- In History, choose Last Batch or Previous Batch after a disposable failure.
+- In History, use Batch Scope to choose Last Batch, Previous Batch, or an older
+  saved batch after a disposable failure. Generate more than 20 receipts to
+  check Newer/Older Batch Choices, then reopen the app and choose an old one.
   Verify that **Review Failed or Interrupted Attempts** counts only that
   receipt, reports omitted links, protects any existing Download draft, and
   doesn’t run analysis until requested. Refresh or change scopes while

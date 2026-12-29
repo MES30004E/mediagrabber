@@ -11,8 +11,8 @@ struct TransferHistoryWorkspace: View {
     @State private var attemptOrdinals: [UUID: Int] = [:]
     @State private var sharedHistoryLimited = false
     @State private var sharedHistoryUnavailable = false
-    @State private var latestBatch: BatchReceipt?
-    @State private var previousBatch: BatchReceipt?
+    @State private var savedBatches = TransferJournal.SavedBatchReceipts()
+    @State private var batchListPage = 0
     @State private var batchScope: UUID?
     @State private var unreadableCount = 0
     @State private var query = ""
@@ -74,8 +74,54 @@ struct TransferHistoryWorkspace: View {
 
     private var scopedReceipt: BatchReceipt? {
         guard let id = batchScope else { return nil }
-        if latestBatch?.id == id { return latestBatch }
-        return previousBatch?.id == id ? previousBatch : nil
+        return savedBatches.receipts.first { $0.id == id }
+    }
+
+    private var savedBatchControls: some View {
+        let receipts = savedBatches.receipts
+        let count = savedBatches.choicePageCount
+        let shownPage = min(batchListPage, max(0, count - 1))
+        return VStack(alignment: .leading, spacing: 6) {
+            if let latestBatch = receipts.first, latestBatch.id == savedBatches.latestID {
+                Text("Last batch (\(latestBatch.state.rawValue)): \(latestBatch.summary)").foregroundColor(.secondary)
+            }
+            if !receipts.isEmpty {
+                HStack {
+                    Menu("Batch Scope") {
+                        Button("Full History") { batchScope = nil }
+                        ForEach(savedBatches.choicePage(shownPage), id: \.self) { index in
+                            let receipt = receipts[index]
+                            Button(batchLabel(receipt, at: index)) { batchScope = receipt.id }
+                        }
+                    }
+                    .fixedSize()
+                    Text(scopedReceipt.map { $0.started.formatted(date: .abbreviated, time: .shortened) } ?? "Full History")
+                        .foregroundColor(.secondary)
+                }
+                .disabled(checking || importing || relinking)
+                if count > 1 {
+                    HStack {
+                        Button("Newer Batch Choices") { batchListPage = shownPage - 1 }.disabled(shownPage == 0)
+                        Text("Batch choices \(shownPage + 1) of \(count)").foregroundColor(.secondary)
+                        Button("Older Batch Choices") { batchListPage = shownPage + 1 }.disabled(shownPage + 1 == count)
+                    }
+                }
+            }
+            if let receipt = scopedReceipt, receipt.id != savedBatches.latestID {
+                Text("Selected batch (\(receipt.state.rawValue)): \(receipt.summary)").foregroundColor(.secondary)
+            }
+            if savedBatches.unreadableCount > 0 {
+                Text("\(savedBatches.unreadableCount) saved batch summaries couldn’t be read and were left unchanged.")
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private func batchLabel(_ receipt: BatchReceipt, at position: Int) -> String {
+        let date = receipt.started.formatted(date: .abbreviated, time: .shortened)
+        let name = receipt.id == savedBatches.latestID ? "Last Batch" :
+            receipt.id == savedBatches.previousID ? "Previous Batch" : "Batch \(position + 1)"
+        return "\(name) — \(date) · \(receipt.selectedCount) items"
     }
 
     var body: some View {
@@ -102,24 +148,7 @@ struct TransferHistoryWorkspace: View {
             case .failed:
                 Text("Transfer records couldn’t be read. No records or downloaded files were changed.")
             case .ready:
-                if let latestBatch {
-                    Text("Last batch (\(latestBatch.state.rawValue)): \(latestBatch.summary)").foregroundColor(.secondary)
-                }
-                if let previousBatch {
-                    DisclosureGroup("Previous Batch") {
-                        Text("\(previousBatch.state.rawValue.capitalized): \(previousBatch.summary)")
-                            .foregroundColor(.secondary)
-                    }
-                }
-                if latestBatch != nil || previousBatch != nil {
-                    Picker("Batch", selection: $batchScope) {
-                        Text("Full History").tag(nil as UUID?)
-                        if let latestBatch { Text("Last Batch").tag(Optional(latestBatch.id)) }
-                        if let previousBatch { Text("Previous Batch").tag(Optional(previousBatch.id)) }
-                    }
-                    .fixedSize()
-                    .disabled(checking || importing || relinking)
-                }
+                savedBatchControls
                 if let receipt = scopedReceipt, receipt.state != .running, let reviewAgain {
                     Button("Review Failed or Interrupted Attempts…") { prepareBatchReview(receipt) }
                         .disabled(checking || importing || relinking || recoveryWork != nil || confirmingBatchReview)
@@ -520,14 +549,10 @@ struct TransferHistoryWorkspace: View {
             let snapshot = try await journal?.historySnapshot()
             try Task.checkCancellation()
             let native = snapshot?.records ?? []
-            if let journal {
-                let latest = try? await journal.latestBatchReceipt()
-                latestBatch = latest
-                previousBatch = try? await journal.previousBatchReceipt(excluding: latest?.id)
-            } else {
-                latestBatch = nil
-                previousBatch = nil
-            }
+            let receipts: TransferJournal.SavedBatchReceipts
+            do { receipts = try await journal?.savedBatchReceipts() ?? .init() }
+            catch is CancellationError { return }
+            catch { receipts = .init(unreadableCount: 1) }
             let shared: SharedArchiveReader.RecentHistory
             do {
                 shared = try await journal?.recentSharedHistory() ?? .init()
@@ -549,7 +574,8 @@ struct TransferHistoryWorkspace: View {
             attemptOrdinals = ordinals
             sharedEntries = merged.sharedEntries
             records = merged.records
-            if let scoped = batchScope, scoped != latestBatch?.id, scoped != previousBatch?.id { batchScope = nil }
+            savedBatches = receipts
+            if let scoped = batchScope, !receipts.receipts.contains(where: { $0.id == scoped }) { batchScope = nil }
             updateResults(preserving: previousKey == searchKey ? position : nil)
             sharedHistoryLimited = shared.limited
             unreadableCount = snapshot?.unreadableCount ?? 0

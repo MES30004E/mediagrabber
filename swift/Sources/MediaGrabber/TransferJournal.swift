@@ -188,6 +188,21 @@ actor TransferJournal {
         let records: [Record]
         let unreadableCount: Int
     }
+    struct SavedBatchReceipts: Sendable {
+        var receipts: [BatchReceipt] = []
+        var unreadableCount = 0
+        var latestID: UUID? = nil
+        var previousID: UUID? = nil
+        private static let pageSize = 20
+
+        var choicePageCount: Int { (receipts.count + Self.pageSize - 1) / Self.pageSize }
+
+        func choicePage(_ index: Int) -> Range<Int> {
+            guard index >= 0, index < choicePageCount else { return 0..<0 }
+            let start = index * Self.pageSize
+            return start..<min(start + Self.pageSize, receipts.count)
+        }
+    }
     enum Admission: Equatable, Sendable {
         case new, missing, existing, storageUnavailable, needsVerification, active, forced, verificationBusy
     }
@@ -217,6 +232,23 @@ actor TransferJournal {
 
     private var latestBatchURL: URL { directory.appendingPathComponent("LatestBatchReceipt-v1.json") }
     private var priorBatchURL: URL { directory.appendingPathComponent("PreviousBatchReceipt-v1.json") }
+    private static let archivedBatchPrefix = "BatchReceipt-v1-"
+
+    private func archivedBatchURL(_ id: UUID) -> URL {
+        directory.appendingPathComponent(Self.archivedBatchPrefix + id.uuidString).appendingPathExtension("json")
+    }
+
+    /// The receipt owner holds the rotation lease while writing. Terminal
+    /// receipts are immutable, and archived copies exist before aliases rotate.
+    private func preserveBatchReceipt(_ receipt: BatchReceipt) throws {
+        let path = archivedBatchURL(receipt.id)
+        if let existing = try readBatchReceipt(at: path) {
+            guard existing == receipt, existing.state != .running else { throw Failure.invalidRecord }
+            return
+        }
+        guard receipt.state != .running else { throw Failure.invalidRecord }
+        try JSONEncoder().encode(receipt).write(to: path, options: .atomic)
+    }
 
     func beginBatchReceipt(selectedCount: Int, result: ReviewedTransfer.BatchResult = .init()) throws -> UUID {
         try Task.checkCancellation()
@@ -231,10 +263,14 @@ actor TransferJournal {
         // Preserve the previous outcome before replacing the latest receipt.
         // The receipt lease serializes this with another batch starting.
         if var previous = try readBatchReceipt(at: latestBatchURL) {
+            if let older = try readBatchReceipt(at: priorBatchURL), older.id != previous.id {
+                try preserveBatchReceipt(older)
+            }
             if previous.state == .running {
                 previous.state = .interrupted
                 previous.interruption = .appClosed
             }
+            try preserveBatchReceipt(previous)
             try JSONEncoder().encode(previous).write(to: priorBatchURL, options: .atomic)
         }
         try JSONEncoder().encode(receipt).write(to: latestBatchURL, options: .atomic)
@@ -280,6 +316,53 @@ actor TransferJournal {
     func previousBatchReceipt(excluding id: UUID?) throws -> BatchReceipt? {
         guard let receipt = try readBatchReceipt(at: priorBatchURL), receipt.id != id else { return nil }
         return receipt
+    }
+
+    func savedBatchReceipts() throws -> SavedBatchReceipts {
+        try Task.checkCancellation()
+        var snapshot = SavedBatchReceipts()
+        do {
+            if let latest = try latestBatchReceipt() {
+                snapshot.latestID = latest.id
+                snapshot.receipts.append(latest)
+            }
+        }
+        catch { snapshot.unreadableCount += 1 }
+        do {
+            if let previous = try previousBatchReceipt(excluding: snapshot.latestID) {
+                guard previous.state != .running else { throw Failure.invalidRecord }
+                snapshot.previousID = previous.id
+                snapshot.receipts.append(previous)
+            }
+        } catch { snapshot.unreadableCount += 1 }
+
+        let paths: [URL]
+        do { paths = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return snapshot }
+        let current = Dictionary(uniqueKeysWithValues: snapshot.receipts.map { ($0.id, $0) })
+        var archived: [BatchReceipt] = []
+        for path in paths {
+            try Task.checkCancellation()
+            let stem = path.deletingPathExtension().lastPathComponent
+            guard path.pathExtension == "json", stem.hasPrefix(Self.archivedBatchPrefix),
+                  let id = UUID(uuidString: String(stem.dropFirst(Self.archivedBatchPrefix.count))) else { continue }
+            do {
+                guard path.lastPathComponent == archivedBatchURL(id).lastPathComponent,
+                      let receipt = try readBatchReceipt(at: path), receipt.id == id,
+                      receipt.state != .running else { throw Failure.invalidRecord }
+                if let alias = current[id] {
+                    // A writer might have archived a receipt since the alias
+                    // snapshot. A terminal alias, however, must agree.
+                    guard alias.state == .running || alias == receipt else { throw Failure.invalidRecord }
+                } else {
+                    archived.append(receipt)
+                }
+            } catch { snapshot.unreadableCount += 1 }
+        }
+        snapshot.receipts.append(contentsOf: archived.sorted {
+            $0.started == $1.started ? $0.id.uuidString < $1.id.uuidString : $0.started > $1.started
+        })
+        return snapshot
     }
 
     private func readBatchReceipt(at url: URL) throws -> BatchReceipt? {

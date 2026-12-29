@@ -1398,15 +1398,25 @@ not change transfer scheduling or what can be resumed after a restart.
 Swift model coverage includes 5,000 items and finish/clear transitions;
 hosted Swift execution and visual review of the picker are pending.
 
-In History, the Last Batch and Previous Batch filters now offer **Review
-Failed or Interrupted Attempts** after the batch stops running. The app
+In History, Batch Scope offers the last and previous batches as well as older
+saved summaries, in menus of up to 20 choices. As a new batch rotates the
+latest and previous summaries, it preserves terminal outcomes by batch ID,
+including the older previous summary from an existing installation. An
+abandoned running batch is retained as interrupted after its lease is free.
+Older summaries already rotated out by earlier builds cannot be reconstructed.
+Unreadable saved summaries are reported separately from unreadable attempts.
+
+A saved batch can offer **Review Failed or Interrupted Attempts** after the
+batch stops running. The app
 uses recorded attempts from that receipt, regardless of the current page
 or text search. It rebuilds supported links in attempt order and reports
 repeated or unavailable links. Pending, completed and unrecorded items
 aren’t recovered. The links are staged only after the user accepts them in
 Download, and replacing an existing draft still needs confirmation. No
 credentials, original URLs or replay instructions are added to the journal.
-Hosted Swift verification is pending, including the reopened worker fixture.
+Hosted Swift verification is pending, including the reopened worker fixture,
+multi-batch rotation and older-scope interaction. Receipt choices are paged;
+History still enumerates and reads saved summaries on refresh.
 
 Cancelling the next item at a native pause boundary now wakes the scheduler
 to skip that item and save its updated receipt count. The following eligible

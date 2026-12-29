@@ -222,6 +222,93 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertEqual(previous?.result.held, 1)
     }
 
+    func testSavedBatchHistoryKeepsLegacyPreviousAndAbandonedOutcomesAfterRotation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let legacy = BatchReceipt(id: UUID(), started: .distantPast, selectedCount: 2,
+                                  state: .finished, result: .init(completed: 2))
+        try JSONEncoder().encode(legacy).write(to: root.appendingPathComponent("PreviousBatchReceipt-v1.json"))
+        var prior: TransferJournal? = TransferJournal(directory: root)
+        let abandoned = try await prior!.beginBatchReceipt(selectedCount: 3, result: .init(completed: 1))
+        let destination = root.appendingPathComponent("fixture-output", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        let preparation = try await prior!.prepare(in: destination, mediaIdentity: "v1:vimeo:123456", force: false,
+                                                   batchID: abandoned)
+        guard case .reserved(_, _, let attempt) = preparation else {
+            return XCTFail("The fixture transfer must reserve a new output folder")
+        }
+        try await prior!.fail(attempt, kind: .download)
+        prior = nil
+
+        let current = TransferJournal(directory: root)
+        let middle = try await current.beginBatchReceipt(selectedCount: 2)
+        try await current.updateBatchReceipt(middle, result: .init(completed: 2), state: .finished)
+        let latest = try await current.beginBatchReceipt(selectedCount: 2)
+        let reopened = TransferJournal(directory: root)
+        let snapshot = try await reopened.savedBatchReceipts()
+        withExtendedLifetime(current) {}
+        XCTAssertEqual(snapshot.receipts.map(\.id), [latest, middle, abandoned, legacy.id])
+        XCTAssertEqual(snapshot.receipts.map(\.state), [.running, .finished, .interrupted, .finished])
+        XCTAssertEqual(snapshot.receipts.first { $0.id == abandoned }?.interruption, .appClosed)
+        XCTAssertEqual(snapshot.receipts.first { $0.id == abandoned }?.result.completed, 1)
+        XCTAssertEqual(snapshot.unreadableCount, 0)
+        let receipt = try XCTUnwrap(snapshot.receipts.first { $0.id == abandoned })
+        let attempts = try await reopened.historySnapshot()
+        let recovery = try TransferJournal.Record.batchFreshReview(attempts.records, receipt: receipt)
+        XCTAssertEqual(recovery?.links, ["https://vimeo.com/123456"])
+    }
+
+    func testUnreadableArchivedReceiptDoesNotHideValidBatches() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = TransferJournal(directory: root)
+        let prior = try await journal.beginBatchReceipt(selectedCount: 2)
+        try await journal.updateBatchReceipt(prior, result: .init(completed: 2), state: .finished)
+        let latest = try await journal.beginBatchReceipt(selectedCount: 2)
+        let invalid = root.appendingPathComponent("BatchReceipt-v1-\(UUID().uuidString).json")
+        try Data([0xFF]).write(to: invalid)
+
+        let snapshot = try await journal.savedBatchReceipts()
+        XCTAssertEqual(snapshot.receipts.map(\.id), [latest, prior])
+        XCTAssertEqual(snapshot.unreadableCount, 1)
+        XCTAssertEqual(try Data(contentsOf: invalid), Data([0xFF]))
+    }
+
+    func testRotationLeavesLatestIntactWhenAnArchiveCopyConflicts() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = TransferJournal(directory: root)
+        let latest = try await journal.beginBatchReceipt(selectedCount: 2)
+        try await journal.updateBatchReceipt(latest, result: .init(completed: 2), state: .finished)
+        let current = try await journal.latestBatchReceipt()
+        var conflicting = try XCTUnwrap(current)
+        conflicting.result = .init(failed: 2)
+        let archive = root.appendingPathComponent("BatchReceipt-v1-\(latest.uuidString).json")
+        let bytes = try JSONEncoder().encode(conflicting)
+        try bytes.write(to: archive)
+
+        do {
+            _ = try await journal.beginBatchReceipt(selectedCount: 3)
+            XCTFail("Rotation must not choose between conflicting terminal receipts")
+        } catch TransferJournal.Failure.invalidRecord {}
+        let after = try await journal.latestBatchReceipt()
+        XCTAssertEqual(after?.id, latest)
+        XCTAssertEqual(after?.result.completed, 2)
+        XCTAssertEqual(try Data(contentsOf: archive), bytes)
+    }
+
+    func testSavedBatchChoicesArePagedWithoutDroppingOlderReceipts() {
+        let fixtures = (0..<42).map { index in
+            BatchReceipt(id: UUID(), started: Date(timeIntervalSince1970: Double(100 - index)), selectedCount: 2)
+        }
+        let snapshot = TransferJournal.SavedBatchReceipts(receipts: fixtures)
+        XCTAssertEqual(snapshot.choicePage(0).count, 20)
+        XCTAssertEqual(snapshot.choicePage(1).first, 20)
+        XCTAssertEqual(Array(snapshot.choicePage(2)), [40, 41])
+        XCTAssertTrue(snapshot.choicePage(3).isEmpty)
+    }
+
     func testHistoryScopesOnlyExplicitBatchAttemptsAndReadsLegacyRows() throws {
         let first = UUID()
         let second = UUID()
