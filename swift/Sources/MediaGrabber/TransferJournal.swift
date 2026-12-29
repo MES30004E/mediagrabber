@@ -322,12 +322,10 @@ actor TransferJournal {
     func reviewBatch(_ identities: [String?], continuing previous: ArchiveBatchReview? = nil,
                      volumeAt: @escaping @Sendable (URL) -> UUID? = { TransferDestination.readableLocalVolume($0) }) async throws -> ArchiveBatchReview {
         guard identities.count <= PreviewState.maximumPreviewRows else { throw Failure.invalidRecord }
-        let journal = try historySnapshot()
         let active = Set(owned.values.compactMap(\.mediaIdentity))
         let keys = ArchiveBatchReview.pendingIdentities(identities, continuing: previous).subtracting(active)
-        let local = Dictionary(grouping: journal.records.filter { record in
-            record.state == .completed && record.mediaIdentity.map { keys.contains($0) } == true
-        }, by: { $0.mediaIdentity ?? "" })
+        let journal = try archiveHistorySnapshot(for: keys)
+        let local = Dictionary(grouping: journal.records, by: { $0.mediaIdentity ?? "" })
         let archive = sharedArchive
         return try await runExplicitProbe {
             let shared = try archive?.snapshots(keys) ?? [:]
@@ -364,9 +362,9 @@ actor TransferJournal {
         try Task.checkCancellation()
         guard let key = Self.reviewedMediaIdentity(mediaIdentity) else { return .new }
         if owned.values.contains(where: { $0.mediaIdentity == key }) { return .active }
-        let snapshot = try historySnapshot()
+        let snapshot = try archiveHistorySnapshot(for: [key])
         guard snapshot.unreadableCount == 0 else { return .needsVerification }
-        let locations = snapshot.records.filter { $0.mediaIdentity == key && $0.state == .completed }
+        let locations = snapshot.records
         let archive = sharedArchive
         guard !locations.isEmpty || archive != nil else { return .new }
         guard !checkingFiles else { return .verificationBusy }
@@ -399,9 +397,8 @@ actor TransferJournal {
             }
         }
         if owned.values.contains(where: { $0.mediaIdentity == key }) { return .active }
-        let newest = try historySnapshot()
-        guard newest.unreadableCount == 0,
-              newest.records.filter({ $0.mediaIdentity == key && $0.state == .completed }) == locations else {
+        let newest = try archiveHistorySnapshot(for: [key])
+        guard newest.unreadableCount == 0, newest.records == locations else {
             return .needsVerification
         }
         return decision
@@ -744,6 +741,19 @@ actor TransferJournal {
     }
 
     func historySnapshot() throws -> HistorySnapshot {
+        try scanHistory { _ in true }
+    }
+
+    /// Archive checks still validate every record, including pending leases
+    /// and unreadable rows, but never retain or sort unrelated history.
+    func archiveHistorySnapshot(for identities: Set<String>) throws -> HistorySnapshot {
+        try scanHistory { record in
+            guard record.state == .completed, let key = record.mediaIdentity else { return false }
+            return identities.contains(key)
+        }
+    }
+
+    private func scanHistory(retaining include: (Record) -> Bool) throws -> HistorySnapshot {
         let candidates: [URL]
         do {
             candidates = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
@@ -759,7 +769,8 @@ actor TransferJournal {
             }
             do {
                 guard path.lastPathComponent == url(id).lastPathComponent else { throw Failure.invalidRecord }
-                records.append(try recoverRecord(id))
+                let record = try recoverRecord(id)
+                if include(record) { records.append(record) }
             } catch {
                 unreadable += 1
             }

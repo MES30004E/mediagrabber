@@ -1406,3 +1406,12 @@ cancelled row. Consecutive cancelled rows don’t rewrite identical receipts.
 The three-item worker regression checks that only the first attempt exists
 while paused and that the third starts only after explicit Resume. Hosted
 Swift execution of that regression remains pending.
+
+Duplicate admission and playlist review now use a scoped journal snapshot:
+only matching completed records are retained and sorted. Invalid records,
+including unrelated ones, are still counted, and admission still repeats the
+scan after probing files. This avoids materializing the full History view
+for each transfer, but journal reads remain linear in the number of saved
+attempts. On-disk indexing and native scale measurements remain open. Swift
+coverage checks case-sensitive matching, order, and failing closed if a
+damaged record appears during a probe; hosted execution is pending.

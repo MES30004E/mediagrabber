@@ -643,6 +643,70 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(TransferJournal.Record.self, from: bytes).fileEvidence)
     }
 
+    func testArchiveSnapshotRetainsOnlyMatchingCompletedRowsAndReportsUnrelatedDamage() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let key = "v1:youtube:abcdefghijk"
+        let differentKey = "v1:youtube:Abcdefghijk"
+        let date = Date(timeIntervalSince1970: 1000)
+        let oldest = TransferJournal.Record(id: UUID(), directory: "/fixture", started: date,
+            mediaIdentity: key, state: .completed, files: ["/fixture/old.mp4"])
+        let newest = TransferJournal.Record(id: UUID(), directory: "/fixture", started: date.addingTimeInterval(1),
+            mediaIdentity: key, state: .completed, files: ["/fixture/new.mp4"])
+        let interrupted = TransferJournal.Record(id: UUID(), directory: "/fixture", started: date,
+            mediaIdentity: key, state: .interrupted, files: [])
+        let unrelated = TransferJournal.Record(id: UUID(), directory: "/fixture", started: date,
+            mediaIdentity: differentKey, state: .completed, files: ["/fixture/other.mp4"])
+        for record in [oldest, newest, interrupted, unrelated] {
+            try JSONEncoder().encode(record).write(to: directory.appendingPathComponent("\(record.id.uuidString).json"))
+        }
+        let damaged = directory.appendingPathComponent("\(UUID().uuidString).json")
+        try Data("incomplete".utf8).write(to: damaged)
+        let journal = TransferJournal(directory: directory)
+        let scoped = try await journal.archiveHistorySnapshot(for: [key])
+        XCTAssertEqual(scoped.records, [newest, oldest])
+        XCTAssertEqual(scoped.unreadableCount, 1)
+        let full = try await journal.historySnapshot()
+        XCTAssertEqual(Set(full.records.map(\.id)), [oldest.id, newest.id, interrupted.id, unrelated.id])
+        let admission = try await journal.admission(for: key, force: true)
+        XCTAssertEqual(admission, .needsVerification)
+    }
+
+    func testDuplicateAdmissionHoldsIfJournalChangesDuringFileProbe() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appendingPathComponent("journal")
+        let journal = TransferJournal(directory: directory)
+        let volume = UUID(), key = "v1:youtube:abcdefghijk"
+        let destination = try TransferDestination.reserve(in: root, volumeAt: { _ in volume })
+        let output = destination.directory.appendingPathComponent("output.mp4")
+        try Data([1]).write(to: output)
+        let id = try await journal.begin(destination: destination, mediaIdentity: key)
+        let evidence = try XCTUnwrap(destination.captureEvidence(for: [output.path]))
+        try await journal.complete(id, files: [output.path], fileEvidence: evidence)
+
+        let damaged = directory.appendingPathComponent("\(UUID().uuidString).json")
+        let entered = expectation(description: "Checking the copy against its volume")
+        entered.assertForOverFulfill = false
+        let release = DispatchSemaphore(value: 0)
+        let probe = Task {
+            try await journal.admission(for: key, force: true, volumeAt: { _ in
+                entered.fulfill()
+                _ = release.wait(timeout: .now() + .seconds(5))
+                release.signal()
+                return volume
+            })
+        }
+        defer { release.signal(); probe.cancel() }
+        await fulfillment(of: [entered], timeout: 2)
+        try Data("incomplete".utf8).write(to: damaged, options: .atomic)
+        release.signal()
+        let admission = try await probe.value
+        XCTAssertEqual(admission, .needsVerification)
+    }
+
     func testRecoverySearchUsesReadableStatusesAndOutputPaths() {
         let complete = TransferJournal.Record(id: UUID(), directory: "/fixture/attempt",
             started: Date(), state: .completed, files: ["/fixture/attempt/short film.mp4"])
