@@ -92,10 +92,12 @@ def test_inspect_reviewed_item_reuses_review_route_and_returns_only_metadata(ser
     assert worker.wait_idle(5)
     result, = [m for m in messages if m['request_id'] == request]
     assert result['payload']['status'] == 'completed'
-    assert result['payload']['result'] == {'source_id': source, 'required_audio_language': True,
+    assert result['payload']['result'] == {'source_id': source, 'required_audio_language': True, 'exact_stream_selection': True,
         'duration_seconds': 125, 'available_subtitles': ['fr'], 'automatic_captions': [],
         'formats': [{'id': 'video1', 'height': 720, 'video': True, 'audio': False, 'extension': 'mp4',
-                     'language': '', 'original': False, 'default': False}], 'formats_truncated': False}
+                     'language': '', 'original': False, 'default': False, 'selectable': True,
+                     'video_only': False, 'audio_only': False}],
+        'formats_truncated': False}
     assert 'private' not in json.dumps(result)
     assert calls == [
         ('https://fixture.test/playlist', 'socks5h://127.0.0.1:1080', 'Browser Cookies', 'Firefox', False),
@@ -164,6 +166,15 @@ def test_inspection_metadata_caps_format_and_language_inventory():
     assert result['formats_truncated'] is True
     assert len(result['available_subtitles']) == 100
     assert 'fixture.test' not in json.dumps(result)
+
+
+def test_inspection_marks_duplicate_format_ids_even_when_one_is_outside_the_response():
+    item = MediaItem('https://fixture.test/video', 'Fixture')
+    item.inspection = {'formats': [{'id': str(i), 'audio': True, 'video_codec': 'none'} for i in range(256)]
+                                  + [{'id': '0', 'audio': True, 'video_codec': 'none'}]}
+    result = inspection_payload(item, str(uuid4()))
+    assert result['formats'][0]['id'] == '0' and result['formats'][0]['selectable'] is False
+    assert result['formats'][1]['audio_only'] is True and result['formats'][1]['selectable'] is True
 
 
 def test_capabilities_report_only_media_presence_not_discovery_paths(monkeypatch):
@@ -778,26 +789,30 @@ def test_download_auth_failure_is_preserved_in_terminal_error(service, tmp_path,
     assert 'fixture-secret' not in json.dumps(messages)
 
 
-def test_download_required_audio_failure_preserves_safe_reason(service, tmp_path, monkeypatch):
+@pytest.mark.parametrize(('options', 'reason', 'code'), [
+    ({'audio_language': 'pt-BR'}, 'Required audio language unavailable', 'download.audio_language_unavailable'),
+    ({'video_format_id': 'v1'}, 'Selected stream unavailable', 'download.stream_unavailable'),
+])
+def test_download_explicit_stream_failure_preserves_safe_reason(service, tmp_path, monkeypatch, options, reason, code):
     worker, messages = service
     analysis = send(worker, 'analysis.start', {'inputs': ['search']})
     assert worker.wait_idle(5)
 
     def unavailable(job, *_):
-        assert job.options.audio_language == 'pt-BR'
+        assert all(getattr(job.options, field) == value for field, value in options.items())
         job.status = JobStatus.FAILED
-        job.failure_code = 'Required audio language unavailable'
+        job.failure_code = reason
         job.error = 'unavailable at /private/fixture-path'
         return job
 
     monkeypatch.setattr('morgan_media_downloader.backend.service.download_job', unavailable)
     request = send(worker, 'jobs.enqueue', {'analysis_request_id': analysis,
         'source_ids': [events(messages, 'analysis.item')[0]['source_id']],
-        'options': {'download_dir': str(tmp_path), 'audio_language': 'pt-BR'}})
+        'options': {'download_dir': str(tmp_path), **options}})
     assert worker.wait_idle(5)
     terminal, = events(messages, 'download.failed')
     assert terminal['request_id'] == request
-    assert terminal['payload']['error']['code'] == 'download.audio_language_unavailable'
+    assert terminal['payload']['error']['code'] == code
     assert 'fixture-path' not in json.dumps(messages)
 
 

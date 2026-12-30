@@ -131,7 +131,7 @@ enum ReviewedTransfer {
         let rows = preview.state.tableRows.filter { selected.contains($0.id) }
         guard rows.count == selected.count, confirmed.request == preview.requestID,
               confirmed.sources == rows.map(\.id), confirmed.review.decisions.count == rows.count,
-              Set(overrides.keys).isSubset(of: selected), preferences.areValid, preferences.audioLanguage == nil,
+              Set(overrides.keys).isSubset(of: selected), preferences.areValid, !preferences.hasItemStreamOverride,
               overrides.values.allSatisfy(\.areValid) else {
             throw BackendError.malformedFrame
         }
@@ -286,7 +286,8 @@ enum ReviewedTransfer {
             await stop?.finish()
             let mayContinue = continueOnSettledFailure && !Task.isCancelled &&
                 (failure.error == .operationFailed("download.failed") ||
-                 failure.error == .operationFailed("download.audio_language_unavailable"))
+                 failure.error == .operationFailed("download.audio_language_unavailable") ||
+                 failure.error == .operationFailed("download.stream_unavailable"))
             if !mayContinue { await owner.abortAndWaitForExit() }
             do {
                 try await journal.fail(record, kind: failure.error == .authenticationRequired ? .authentication : .download)

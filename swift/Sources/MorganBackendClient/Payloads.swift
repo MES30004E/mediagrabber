@@ -54,13 +54,17 @@ public struct InspectedMedia: Decodable, Sendable {
         public let height: Int?
         public let video: Bool
         public let audio: Bool
+        public let videoOnly: Bool?
+        public let audioOnly: Bool?
+        public let selectable: Bool?
         public let container: String
         public let language: String
         public let original: Bool
         public let isDefault: Bool
         enum CodingKeys: String, CodingKey {
-            case id, height, video, audio, language, original
+            case id, height, video, audio, language, original, selectable
             case container = "extension", isDefault = "default"
+            case videoOnly = "video_only", audioOnly = "audio_only"
         }
     }
     public let sourceID: UUID
@@ -70,10 +74,12 @@ public struct InspectedMedia: Decodable, Sendable {
     public let formats: [Format]
     public let formatsTruncated: Bool
     public let requiredAudioLanguage: Bool?
+    public let exactStreamSelection: Bool?
     enum CodingKeys: String, CodingKey {
         case sourceID = "source_id", durationSeconds = "duration_seconds", availableSubtitles = "available_subtitles"
         case automaticCaptions = "automatic_captions", formats, formatsTruncated = "formats_truncated"
         case requiredAudioLanguage = "required_audio_language"
+        case exactStreamSelection = "exact_stream_selection"
     }
 }
 
@@ -85,6 +91,8 @@ public struct DownloadOptions: Codable, Sendable {
     public var audioFormat: String?
     public var audioBitrate: String?
     public var audioLanguage: String?
+    public var videoFormatID: String?
+    public var audioFormatID: String?
     public var subtitleSource: String?
     public var subtitleLanguage: String?
     public var filenameTemplate: String?
@@ -100,6 +108,7 @@ public struct DownloadOptions: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case compatibility, quality, container
         case downloadDir = "download_dir", audioFormat = "audio_format", audioBitrate = "audio_bitrate", audioLanguage = "audio_language"
+        case videoFormatID = "video_format_id", audioFormatID = "audio_format_id"
         case subtitleSource = "subtitle_source", subtitleLanguage = "subtitle_language", filenameTemplate = "filename_template"
         case embedThumbnail = "embed_thumbnail", embedMetadata = "embed_metadata", embedChapters = "embed_chapters"
         case embedSubtitles = "embed_subtitles", writeSubtitles = "write_subtitles"

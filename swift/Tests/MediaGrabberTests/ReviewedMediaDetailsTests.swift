@@ -37,6 +37,36 @@ final class ReviewedMediaDetailsTests: XCTestCase {
         }
     }
 
+    func testStreamChoicesNeedSomethingToPairWithUnlessTheListIsShortened() throws {
+        let audioAndCombined = [format("a", audio: true), format("c", video: true, audio: true)]
+        var item = try decodeInspection(audioAndCombined)
+        XCTAssertEqual(InspectedStreamChoices(item, preferences: .init()).audio.map(\.id), [])
+        XCTAssertEqual(InspectedStreamChoices(item, preferences: .init()).video.map(\.id), ["c"])
+        XCTAssertEqual(InspectedStreamChoices(item, preferences: .init(output: .mp3)).audio.map(\.id), ["a"])
+        item = try decodeInspection(audioAndCombined, truncated: true)
+        XCTAssertEqual(InspectedStreamChoices(item, preferences: .init()).audio.map(\.id), ["a"])
+
+        item = try decodeInspection([format("v", video: true), format("c", video: true, audio: true)])
+        XCTAssertEqual(InspectedStreamChoices(item, preferences: .init()).video.map(\.id), ["c"])
+        item = try decodeInspection([format("v", video: true), format("a", audio: true, language: "fr")])
+        XCTAssertEqual(InspectedStreamChoices(item, preferences: .init()).video.map(\.id), ["v"])
+        XCTAssertEqual(InspectedStreamChoices(item, preferences: .init(audioLanguage: "fr")).video.map(\.id), ["v"])
+        XCTAssertEqual(InspectedStreamChoices(item, preferences: .init(audioLanguage: "de")).video.map(\.id), [])
+    }
+
+    private func format(_ id: String, video: Bool = false, audio: Bool = false, language: String = "") -> [String: Any] {
+        ["id": id, "video": video, "audio": audio, "video_only": video && !audio, "audio_only": audio && !video,
+         "selectable": true, "extension": "mp4", "language": language, "original": false, "default": false]
+    }
+
+    private func decodeInspection(_ formats: [[String: Any]], truncated: Bool = false) throws -> InspectedMedia {
+        let row: [String: Any] = [
+            "source_id": UUID().uuidString, "available_subtitles": [String](), "automatic_captions": [String](),
+            "formats": formats, "formats_truncated": truncated, "exact_stream_selection": true
+        ]
+        return try JSONDecoder().decode(InspectedMedia.self, from: JSONSerialization.data(withJSONObject: row))
+    }
+
     private func decodeItem(duration: Double?, normal: [String], captions: [String]) throws -> MediaItem {
         var row: [String: Any] = [
             "source_id": UUID().uuidString, "title": "Fixture", "uploader": "Synthetic",

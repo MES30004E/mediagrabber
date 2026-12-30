@@ -887,9 +887,12 @@ before the worker releases the slot. If the worker supports a required audio
 language, the sheet can apply one of the reported codes to that item alone.
 Automatic Audio removes the requirement; it is never stored as a default.
 The download resolves the language against fresh formats, including after its
-one metadata refresh, and won’t substitute a different track. This does not
-choose an exact stream ID or claim a track is original. Hosted Swift and visual
-checks remain.
+one metadata refresh, and won’t substitute a different track. With a capable
+worker, the sheet also offers exact video and audio-only stream IDs from
+inspection. The worker revalidates unique playable IDs and stream compatibility
+before transfer and after its metadata refresh. Exact choices are per-item,
+are not saved as defaults, and do not claim a track is original. Hosted Swift
+and visual checks remain.
 
 Native analysis now exposes Direct, current system connection, and custom
 unauthenticated HTTP/SOCKS5 routes. A reviewed transfer uses the same route

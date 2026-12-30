@@ -20,7 +20,7 @@ struct TransferPreferences: Codable, Equatable, Sendable {
         func updated(_ existing: [UUID: TransferPreferences], using preferences: TransferPreferences?,
                      current: Self?) -> [UUID: TransferPreferences]? {
             guard current == self, preferences?.areValid != false,
-                  preferences?.audioLanguage == nil || targets.count == 1 else { return nil }
+                  preferences?.hasItemStreamOverride != true || targets.count == 1 else { return nil }
             var updated = existing
             for target in targets { updated[target] = preferences }
             return updated
@@ -45,10 +45,15 @@ struct TransferPreferences: Codable, Equatable, Sendable {
     var subtitleLanguage = "en"
     // Per-item, for this review only; never a saved batch default.
     var audioLanguage: String? = nil
+    var videoFormatID: String? = nil
+    var audioFormatID: String? = nil
 
     var summary: String {
-        let base = isAudio ? output.rawValue : "\(output.rawValue) · \(quality.rawValue)"
-        let format = audioLanguage.map { "\(base) · Required audio: \($0)" } ?? base
+        let base = isAudio || videoFormatID != nil ? output.rawValue : "\(output.rawValue) · \(quality.rawValue)"
+        var format = base
+        if let videoFormatID { format += " · Video stream: \(videoFormatID)" }
+        if let audioFormatID { format += " · Audio stream: \(audioFormatID)" }
+        if let audioLanguage { format += " · Required audio: \(audioLanguage)" }
         guard let language = requestedSubtitleLanguage else { return format }
         return "\(format) · \(subtitles.rawValue): \(language) (\(subtitleSource.rawValue))"
     }
@@ -75,7 +80,18 @@ struct TransferPreferences: Codable, Equatable, Sendable {
                                               options: .regularExpression) != nil
     }
 
-    var areValid: Bool { subtitlesAreValid && (audioLanguage.map(Self.isAudioLanguage) ?? true) }
+    static func isFormatID(_ id: String) -> Bool {
+        id.utf8.count <= 128 && id.range(of: #"\A[A-Za-z0-9_.:-]{1,128}\z"#, options: .regularExpression) != nil
+    }
+
+    var hasItemStreamOverride: Bool { audioLanguage != nil || videoFormatID != nil || audioFormatID != nil }
+
+    var areValid: Bool {
+        subtitlesAreValid && (audioLanguage.map(Self.isAudioLanguage) ?? true) &&
+            (videoFormatID.map(Self.isFormatID) ?? true) && (audioFormatID.map(Self.isFormatID) ?? true) &&
+            !(isAudio && videoFormatID != nil) &&
+            !(audioFormatID != nil && (audioLanguage != nil || audioFormatID == videoFormatID))
+    }
 
     func requiresUnavailableMediaTools(_ tools: [String: Bool]?) -> Bool {
         // Older workers have no presence field. Leave their existing behavior
@@ -91,6 +107,8 @@ struct TransferPreferences: Codable, Equatable, Sendable {
         guard subtitlesAreValid else { return nil }
         var value = self
         value.audioLanguage = nil
+        value.videoFormatID = nil
+        value.audioFormatID = nil
         if value.subtitles == .off { value.subtitleLanguage = "en" }
         return value
     }
@@ -109,6 +127,8 @@ struct TransferPreferences: Codable, Equatable, Sendable {
     func options(downloadDir: String) -> DownloadOptions {
         var options = DownloadOptions(downloadDir: downloadDir)
         if let audioLanguage, Self.isAudioLanguage(audioLanguage) { options.audioLanguage = audioLanguage }
+        if let videoFormatID, Self.isFormatID(videoFormatID) { options.videoFormatID = videoFormatID }
+        if let audioFormatID, Self.isFormatID(audioFormatID) { options.audioFormatID = audioFormatID }
         if !isAudio, quality != .best { options.quality = quality.rawValue }
         switch output {
         case .mp4: options.container = "MP4"

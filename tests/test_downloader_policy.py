@@ -371,3 +371,58 @@ def test_required_audio_language_never_retries_with_a_different_track(tmp_path, 
     assert result.status == JobStatus.FAILED and result.retry_count == 1
     assert result.failure_code == 'Required audio language unavailable'
     assert not list(tmp_path.iterdir())
+
+
+def test_exact_stream_is_not_substituted_after_metadata_refresh(tmp_path, monkeypatch):
+    job, run = _run(tmp_path, monkeypatch, mode='Browser Cookies')
+    job.options.video_format_id = 'v'
+    job.options.audio_format_id = 'a'
+    calls = []
+
+    def extract(self, _url, download=False):
+        assert 'cookiesfrombrowser' in self.params
+        formats = FORMATS if not calls else [FORMATS[0], {**FORMATS[1], 'format_id': 'replacement'}]
+        return {'title': 'Readable title', 'ext': 'mp4', 'formats': formats}
+
+    def transfer(self, *_args, **_kwargs):
+        calls.append(self.params['format'])
+        raise RuntimeError('HTTP Error 403')
+
+    monkeypatch.setattr(FakeYDL, 'extract_info', extract)
+    monkeypatch.setattr(FakeYDL, 'process_ie_result', transfer)
+    result = run()
+    assert calls == ['best*[format_id="v"]+best*[format_id="a"]']
+    assert result.status == JobStatus.FAILED and result.retry_count == 1
+    assert result.failure_code == 'Selected stream unavailable'
+    assert not list(tmp_path.iterdir())
+
+
+def test_exact_id_is_ambiguous_even_when_duplicate_cannot_be_played(tmp_path, monkeypatch):
+    job, run = _run(tmp_path, monkeypatch)
+    job.options.video_format_id = 'v'
+
+    def extract(self, _url, download=False):
+        return {'title': 'Readable title', 'ext': 'mp4',
+                'formats': [*FORMATS, {**FORMATS[0], 'ext': 'jpg', 'format_note': 'storyboard'}]}
+
+    def transfer(*_args, **_kwargs):
+        pytest.fail('No transfer may start for the ambiguous format ID')
+
+    monkeypatch.setattr(FakeYDL, 'extract_info', extract)
+    monkeypatch.setattr(FakeYDL, 'process_ie_result', transfer)
+    result = run()
+    assert result.status == JobStatus.FAILED
+    assert result.failure_code == 'Selected stream unavailable'
+
+
+def test_unpairable_exact_audio_fails_without_changing_authentication(tmp_path, monkeypatch):
+    job, run = _run(tmp_path, monkeypatch, mode='Browser Cookies')
+    job.options.audio_format_id = 'a'
+    combined = {**FORMATS[0], 'format_id': 'combined', 'acodec': 'aac'}
+    monkeypatch.setattr(FakeYDL, 'extract_info', lambda *_args, **_kwargs: {
+        'title': 'Readable title', 'ext': 'mp4', 'formats': [combined, FORMATS[1]]})
+    monkeypatch.setattr(FakeYDL, 'process_ie_result', lambda *_args, **_kwargs: pytest.fail('No transfer may start'))
+    result = run()
+    assert result.status == JobStatus.FAILED
+    assert result.failure_code == 'Selected stream unavailable'
+    assert all('cookiesfrombrowser' in attempt for attempt in FakeYDL.attempts)

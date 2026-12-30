@@ -13,7 +13,7 @@ struct TransferPreferenceControls: View {
                 Picker("Quality", selection: $preferences.quality) {
                     ForEach(TransferPreferences.Quality.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
-                .disabled(preferences.isAudio)
+                .disabled(preferences.isAudio || preferences.videoFormatID != nil)
             }
             HStack {
                 Picker("Subtitles", selection: $preferences.subtitles) {

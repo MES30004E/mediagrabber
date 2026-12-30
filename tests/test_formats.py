@@ -1,6 +1,7 @@
 import pytest
 
 from morgan_media_downloader.formats import build_ydl_options, format_selector, resolve_available_format
+from morgan_media_downloader.job_diagnostics import classify_failure
 from morgan_media_downloader.models import DownloadOptions
 
 
@@ -96,3 +97,43 @@ def test_explicit_audio_language_excludes_video_with_unknown_audio_codec():
     assert resolve_available_format(formats, 'Best', 'Auto', 'MP3', audio_language='pt-BR')[0] == 'best*[format_id="portuguese"]'
     with pytest.raises(ValueError, match='required audio language'):
         resolve_available_format(formats[:-1], 'Best', 'Auto', 'Original/best audio', audio_language='pt-BR')
+
+
+def test_exact_stream_ids_reject_duplicate_or_incompatible_formats():
+    video = {'format_id': 'v', 'url': 'u', 'vcodec': 'avc1', 'acodec': 'none', 'height': 720}
+    audio = {'format_id': 'a', 'url': 'u', 'vcodec': 'none', 'acodec': 'aac', 'language': 'fr'}
+    assert resolve_available_format([video, audio], '480p', 'Auto', 'Original/best audio',
+                                    video_format_id='v', audio_format_id='a')[0] == 'best*[format_id="v"]+best*[format_id="a"]'
+    with pytest.raises(ValueError, match='selected video stream'):
+        resolve_available_format([video, {**video, 'vcodec': 'vp9'}, audio], 'Best', 'Auto', 'Original/best audio',
+                                 video_format_id='v', audio_format_id='a')
+    with pytest.raises(ValueError, match='selected audio stream'):
+        resolve_available_format([video, audio, {**audio, 'language': 'en'}], 'Best', 'Auto', 'MP3', audio_format_id='a')
+    with pytest.raises(ValueError, match='selected audio stream'):
+        resolve_available_format([video, {**audio, 'vcodec': 'avc1'}], 'Best', 'Auto', 'Original/best audio',
+                                 audio_format_id='a')
+    with pytest.raises(ValueError, match='selected video stream'):
+        resolve_available_format([{**video, 'has_drm': True}, audio], 'Best', 'Auto', 'Original/best audio',
+                                 video_format_id='v')
+
+
+@pytest.mark.parametrize(('formats', 'choice', 'label'), [
+    (['audio', 'combined'], {'audio_format_id': 'audio'}, 'audio'),
+    (['audio'], {'audio_format_id': 'audio'}, 'audio'),
+    (['video'], {'video_format_id': 'video'}, 'video'),
+    (['video', 'combined'], {'video_format_id': 'video'}, 'video'),
+    (['protected'], {'video_format_id': 'protected'}, 'video'),
+    ([], {'video_format_id': 'video'}, 'video'),
+])
+def test_unusable_exact_choice_is_reported_as_the_selected_stream(formats, choice, label):
+    known = {
+        'video': {'vcodec': 'avc1', 'acodec': 'none', 'height': 720},
+        'audio': {'vcodec': 'none', 'acodec': 'aac'},
+        'combined': {'vcodec': 'avc1', 'acodec': 'aac', 'height': 360},
+        'protected': {'vcodec': 'avc1', 'acodec': 'aac', 'height': 360, 'has_drm': True},
+    }
+    with pytest.raises(ValueError) as error:
+        resolve_available_format([{'format_id': name, 'url': 'u', **known[name]} for name in formats],
+                                 'Best', 'Auto', 'Original/best audio', **choice)
+    assert f'the selected {label} stream' in str(error.value).casefold()
+    assert classify_failure(error.value)['code'] == 'Selected stream unavailable'

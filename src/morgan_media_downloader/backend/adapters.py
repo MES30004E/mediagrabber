@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import math
+from collections import Counter
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit, urlunsplit
 
@@ -46,6 +47,7 @@ def media_payload(item, source_id: str) -> dict:
 def inspection_payload(item, source_id: str) -> dict:
     details = item.inspection
     found = details.get('formats') or []
+    counts = Counter(row.get('id') for row in found)
     formats = []
     for row in found[:256]:
         if not (identifier := format_identifier(row.get('id'))):
@@ -55,17 +57,22 @@ def inspection_payload(item, source_id: str) -> dict:
                         'video': row.get('video') is True, 'audio': row.get('audio') is True,
                         'extension': format_identifier(row.get('extension')),
                         'language': language_code(row.get('language')),
+                        'selectable': counts[identifier] == 1 and row.get('selectable') is not False,
+                        'video_only': row.get('video') is True and row.get('audio_codec') == 'none',
+                        'audio_only': row.get('audio') is True and row.get('video_codec') == 'none',
                         'original': row.get('original') is True, 'default': row.get('default') is True})
     def languages(values):
         return list(dict.fromkeys(code for value in values[:100] if (code := language_code(value))))
     return {'source_id': source_id, 'duration_seconds': finite(item.duration), 'required_audio_language': True,
+            'exact_stream_selection': True,
             'available_subtitles': languages(item.available_subtitles),
             'automatic_captions': languages(item.automatic_captions), 'formats': formats,
             'formats_truncated': details.get('formats_truncated') is True or len(found) > 256}
 
 
 OPTION_STRINGS = ('compatibility', 'quality', 'container', 'audio_format', 'audio_bitrate',
-                  'subtitle_source', 'subtitle_language', 'audio_language', 'filename_template', 'download_dir')
+                  'subtitle_source', 'subtitle_language', 'audio_language', 'video_format_id', 'audio_format_id',
+                  'filename_template', 'download_dir')
 OPTION_BOOLS = ('embed_thumbnail', 'embed_metadata', 'embed_chapters', 'embed_subtitles',
                 'write_subtitles', 'verify_postprocessing', 'keep_original')
 
@@ -83,6 +90,11 @@ def options_from_payload(value: dict) -> DownloadOptions:
             raise ProtocolError('protocol.invalid_message')
     audio_language = value.get('audio_language', '')
     if audio_language and language_code(audio_language) != audio_language:
+        raise ProtocolError('protocol.invalid_message')
+    video_id, audio_id = value.get('video_format_id', ''), value.get('audio_format_id', '')
+    if (any(v and format_identifier(v) != v for v in (video_id, audio_id)) or
+            (audio_id and (audio_language or audio_id == video_id)) or
+            (video_id and value.get('audio_format', 'Original/best audio') != 'Original/best audio')):
         raise ProtocolError('protocol.invalid_message')
     template = PurePosixPath(value.get('filename_template', '%(title)s.%(ext)s').replace('\\', '/'))
     if template.is_absolute() or '..' in template.parts:

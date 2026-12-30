@@ -64,6 +64,10 @@ Open the full-size PNGs before recording findings:
   and check the choice in the single-item confirmation. Reopen its options and
   restore Automatic Audio. Other selected rows and saved defaults must not
   inherit the requirement.
+- Inspect an item with separate video/audio streams and a combined stream.
+  Check that choosing the combined stream hides the separate audio choices,
+  that audio-only output clears any selected video stream, and that the exact
+  choice appears in confirmation without changing the batch defaults.
 - In a disposable preview profile, open Settings with ⌘,. Switch between
   System, Light and Dark and check both Settings and the main window. Relaunch
   to verify the saved choice, then select System and check that it follows

@@ -376,7 +376,7 @@ class BackendService:
         if not options.download_dir.strip():
             self._respond(command, 'rejected', code='download.destination_required')
             return
-        if options.destination_inode is not None and len(entries) != 1:
+        if (options.destination_inode is not None or options.video_format_id or options.audio_format_id) and len(entries) != 1:
             self._respond(command, 'rejected', code='analysis.selection_invalid')
             return
         for _, item, analysis_config in entries:
@@ -438,6 +438,10 @@ class BackendService:
                     elif op.job.options.audio_language and result.failure_code == 'Required audio language unavailable':
                         failure = error_payload('download.audio_language_unavailable', 'transfer', 'format',
                                                 'The required audio language is unavailable.')
+                    elif ((op.job.options.video_format_id or op.job.options.audio_format_id) and
+                          result.failure_code == 'Selected stream unavailable'):
+                        failure = error_payload('download.stream_unavailable', 'transfer', 'format',
+                                                'The selected media stream is no longer available or compatible.')
                     else:
                         failure = error_payload('download.failed', 'transfer', 'download',
                                                 'Download failed. Check the source and settings.')

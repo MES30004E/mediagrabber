@@ -50,3 +50,43 @@ struct ReviewedMediaDetails {
         return "\(hours):\(String(format: "%02d", minutes)):\(paddedSeconds)"
     }
 }
+
+/// Treat duplicate IDs as ambiguous, even if only one matching row would
+/// otherwise be eligible for the current output and audio options. A separate
+/// stream is offered only when the item reports something to pair it with.
+struct InspectedStreamChoices {
+    let video: [InspectedMedia.Format]
+    let audio: [InspectedMedia.Format]
+
+    init(_ item: InspectedMedia, preferences: TransferPreferences) {
+        let grouped = Dictionary(grouping: item.formats, by: \.id)
+        let unique = item.formats.filter {
+            $0.selectable == true && grouped[$0.id]?.count == 1 && TransferPreferences.isFormatID($0.id)
+        }
+        // A shortened list cannot show that a counterpart is missing. The worker
+        // still checks the pairing against fresh formats before any transfer.
+        let hasSeparateAudio = item.formatsTruncated || item.formats.contains { format in
+            guard format.audio && !format.video else { return false }
+            guard let language = preferences.audioLanguage else { return true }
+            return format.language.caseInsensitiveCompare(language) == .orderedSame
+        }
+        let hasSeparateVideo = item.formatsTruncated || item.formats.contains { $0.videoOnly == true }
+        if preferences.isAudio {
+            video = []
+        } else {
+            video = unique.filter { format in
+                guard format.video else { return false }
+                if preferences.audioFormatID != nil { return format.videoOnly == true }
+                if let language = preferences.audioLanguage {
+                    return (format.videoOnly == true && hasSeparateAudio) ||
+                        (format.audio && format.language.caseInsensitiveCompare(language) == .orderedSame)
+                }
+                return format.audio || (format.videoOnly == true && hasSeparateAudio)
+            }
+        }
+        let selectedVideo = preferences.videoFormatID.flatMap { id in unique.first { $0.id == id } }
+        let audioCanPair = preferences.isAudio || (hasSeparateVideo &&
+            (selectedVideo == nil || selectedVideo?.videoOnly == true))
+        audio = audioCanPair ? unique.filter { $0.audioOnly == true } : []
+    }
+}

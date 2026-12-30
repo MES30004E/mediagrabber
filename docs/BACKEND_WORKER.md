@@ -52,6 +52,10 @@ substitute live worker session/source IDs rather than replaying example IDs.
   accept a single exact `options.audio_language` code, not a format expression.
   If fresh formats don’t report it, `download.audio_language_unavailable`
   reports the failure instead of substituting another track.
+  A worker returning `exact_stream_selection` also accepts `video_format_id`
+  and `audio_format_id` for a single source. IDs are not selector expressions;
+  ambiguous, missing or incompatible streams are rejected. Exact audio IDs
+  cannot be combined with a required language.
 - analysis.cancel: target_request_id. jobs.cancel: job_id plus last observed
   expected_job_revision. A stale revision rejects with state.conflict.
 - session.shutdown: request stop on active work, join owned threads, then respond.

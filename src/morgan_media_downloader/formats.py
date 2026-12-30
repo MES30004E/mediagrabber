@@ -55,22 +55,29 @@ def resolve_available_format(formats: list[dict[str, Any]], quality: str, contai
                              video_format_id: str = "", audio_format_id: str = "", audio_language: str = "") -> tuple[str, list[str]]:
     """Resolve concrete format IDs from formats that extraction actually returned."""
     usable = [entry for entry in formats if entry.get("format_id") and is_playable_format(entry)]
+    if video_format_id or audio_format_id:
+        usable = [entry for entry in usable if not entry.get("has_drm")]
+    # The existing Python queue lets an exact item choice override its batch
+    # language. Native IPC rejects the combination at its separate boundary.
+    exact = {}
+    for label, identity, codec in (("video", video_format_id, "vcodec"), ("audio", audio_format_id, "acodec")):
+        if not identity:
+            continue
+        matching = [entry for entry in formats if str(entry.get("format_id")) == identity]
+        if (format_identifier(identity) != identity or len(matching) != 1 or
+                not is_playable_format(matching[0]) or matching[0].get("has_drm") or matching[0].get(codec) in (None, "none") or
+                (label == "audio" and matching[0].get("vcodec") != "none")):
+            raise ValueError(f"The selected {label} stream is no longer available. Inspect the video again.")
+        exact[label] = matching[0]
     if not usable:
         raise ValueError("No compatible format was found with the current settings.")
-    for label, identity, codec in (("video", video_format_id, "vcodec"), ("audio", audio_format_id, "acodec")):
-        if identity and (format_identifier(identity) != identity or not any(
-                str(entry["format_id"]) == identity and entry.get(codec) not in (None, "none") for entry in usable)):
-            raise ValueError(f"The selected {label} stream is no longer available. Inspect the video again.")
     if video_format_id and audio_format != "Original/best audio":
         raise ValueError("A selected video stream cannot be used with audio-only conversion; clear the video override.")
     if audio_format_id:
-        audio_choice = next(entry for entry in usable if str(entry["format_id"]) == audio_format_id)
-        if audio_choice.get("vcodec") not in (None, "none"):
-            raise ValueError("The selected audio override must be an audio-only stream.")
-        if video_format_id and any(str(entry["format_id"]) == video_format_id and entry.get("acodec") not in (None, "none") for entry in usable):
-            raise ValueError("Choose a video-only stream when overriding its audio track.")
-        usable = [entry for entry in usable if str(entry["format_id"]) == audio_format_id or (
-            entry.get("vcodec") not in (None, "none") and entry.get("acodec") in (None, "none"))]
+        if video_format_id and exact["video"].get("acodec") != "none":
+            raise ValueError("The selected video stream cannot be combined with the selected audio stream. Inspect the video again.")
+        usable = [entry for entry in usable if entry is exact["audio"] or (
+            entry.get("vcodec") not in (None, "none") and entry.get("acodec") == "none")]
     elif audio_language:
         if audio_language != "@original" and language_code(audio_language) != audio_language:
             raise ValueError("Invalid required audio language. Inspect available tracks again.")
@@ -82,6 +89,8 @@ def resolve_available_format(formats: list[dict[str, Any]], quality: str, contai
             raise ValueError("The required audio language is not reported for this video. Inspect its tracks or clear the batch requirement.")
         usable = [entry for entry in usable if id(entry) in matched or (
             entry.get("vcodec") not in (None, "none") and entry.get("acodec") == "none")]
+        if video_format_id and not any(entry is exact["video"] for entry in usable):
+            raise ValueError("The selected video stream does not carry the required audio language. Inspect the video again.")
     warnings: list[str] = []
     if audio_format != "Original/best audio":
         audio = [entry for entry in usable if entry.get("acodec") not in (None, "none")]
@@ -102,6 +111,8 @@ def resolve_available_format(formats: list[dict[str, Any]], quality: str, contai
             if actual and actual < limit:
                 warnings.append(f"{quality} unavailable. Using {actual}p.")
     if not videos:
+        if audio_format_id:
+            raise ValueError("The selected audio stream has no separate video stream to pair with. Inspect the video again.")
         raise ValueError("No compatible video format was found with the current settings.")
     quicktime = compatibility in {"macOS / QuickTime", "Universal"}
     preferred_ext = "mp4" if quicktime else (container.casefold() if container != "Auto" else "")
@@ -123,6 +134,8 @@ def resolve_available_format(formats: list[dict[str, Any]], quality: str, contai
         progressive = [entry for entry in videos if entry.get("acodec") not in (None, "none")]
         if progressive:
             return _exact_id(max(progressive, key=lambda entry: float(entry.get("tbr") or 0))), warnings
+        if video_format_id:
+            raise ValueError("The selected video stream has no separate audio stream to pair with. Inspect the video again.")
         raise ValueError("No compatible audio stream was found with the selected video.")
     compatible_audio = [entry for entry in audios if _quicktime_audio(entry)] if quicktime else []
     preferred_audio = [entry for entry in audios if entry.get("ext") in ({"m4a"} if preferred_ext == "mp4" else {preferred_ext})]

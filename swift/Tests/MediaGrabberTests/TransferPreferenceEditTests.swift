@@ -3,6 +3,23 @@ import XCTest
 @testable import MediaGrabber
 
 final class TransferPreferenceEditTests: XCTestCase {
+    func testExactStreamsAreSingleItemOnlyAndDoNotBecomeSavedDefaults() throws {
+        let request = UUID(), a = UUID(), b = UUID()
+        let one = try XCTUnwrap(TransferPreferences.OverrideEdit(request: request, selected: [a], visible: [a, b]))
+        let many = try XCTUnwrap(TransferPreferences.OverrideEdit(request: request, selected: [a, b], visible: [a, b]))
+        let stream = TransferPreferences(videoFormatID: "137", audioFormatID: "140")
+        let override = try XCTUnwrap(one.updated([:], using: stream, current: one)?[a])
+        XCTAssertEqual(override.options(downloadDir: "/fixture").videoFormatID, "137")
+        XCTAssertEqual(override.options(downloadDir: "/fixture").audioFormatID, "140")
+        XCTAssertNil(many.updated([:], using: stream, current: many))
+        XCTAssertNil(one.updated([:], using: .init(output: .mp3, videoFormatID: "137"), current: one))
+        XCTAssertNil(one.updated([:], using: .init(audioLanguage: "fr", audioFormatID: "140"), current: one))
+        XCTAssertNil(one.updated([:], using: .init(videoFormatID: "best[height=720]"), current: one))
+        let restored = TransferPreferences.restore(try XCTUnwrap(override.savedData()))
+        XCTAssertNil(restored.videoFormatID)
+        XCTAssertNil(restored.audioFormatID)
+    }
+
     func testRequiredAudioLanguageIsSingleItemOnlyAndNeverSavedAsBatchDefault() throws {
         let a = UUID(), b = UUID(), request = UUID()
         let one = try XCTUnwrap(TransferPreferences.OverrideEdit(request: request, selected: [a], visible: [a, b]))

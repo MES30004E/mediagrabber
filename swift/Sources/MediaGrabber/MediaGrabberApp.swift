@@ -456,6 +456,7 @@ private struct PreviewWorkspace: View {
                 if let updated {
                     inspectionSummary(updated)
                     if updated.requiredAudioLanguage == true { audioLanguageControl(updated) }
+                    if updated.exactStreamSelection == true { exactStreamControls(updated) }
                 }
                 if let inspectionNotice { Text(inspectionNotice).foregroundColor(.secondary) }
             }
@@ -463,6 +464,18 @@ private struct PreviewWorkspace: View {
                 HStack {
                     Text("Required audio: \(requiredAudio)")
                     Button("Use Automatic Audio") { overrideDraft.audioLanguage = nil }
+                }
+            }
+            if let selectedVideo = overrideDraft.videoFormatID {
+                HStack {
+                    Text("Selected video stream: \(selectedVideo)")
+                    Button("Use Automatic Video") { overrideDraft.videoFormatID = nil }
+                }
+            }
+            if let selectedAudio = overrideDraft.audioFormatID {
+                HStack {
+                    Text("Selected audio stream: \(selectedAudio)")
+                    Button("Use Automatic Audio") { overrideDraft.audioFormatID = nil }
                 }
             }
             HStack {
@@ -477,6 +490,12 @@ private struct PreviewWorkspace: View {
         }
         .padding(20)
         .frame(minWidth: 530)
+        .onChange(of: overrideDraft.output) { _ in
+            if overrideDraft.isAudio && overrideDraft.videoFormatID != nil {
+                overrideDraft.videoFormatID = nil
+                inspectionNotice = "The video stream choice was cleared for audio-only output."
+            }
+        }
     }
 
     private func inspectionSummary(_ item: InspectedMedia) -> some View {
@@ -494,7 +513,7 @@ private struct PreviewWorkspace: View {
     @ViewBuilder private func audioLanguageControl(_ item: InspectedMedia) -> some View {
         let languages = Set(item.formats.filter { $0.audio && TransferPreferences.isAudioLanguage($0.language) }
             .map(\.language)).sorted()
-        if !languages.isEmpty {
+        if !languages.isEmpty && overrideDraft.audioFormatID == nil && overrideDraft.videoFormatID == nil {
             Menu("Require Audio Language") {
                 ForEach(Array(languages.prefix(20)), id: \.self) { code in
                     Button(code) { overrideDraft.audioLanguage = code }
@@ -504,6 +523,38 @@ private struct PreviewWorkspace: View {
                 "A required language won’t be substituted if it’s unavailable at download time.")
                 .foregroundColor(.secondary)
         }
+    }
+
+    @ViewBuilder private func exactStreamControls(_ item: InspectedMedia) -> some View {
+        let choices = InspectedStreamChoices(item, preferences: overrideDraft)
+        HStack {
+            if !choices.video.isEmpty {
+                Menu("Choose Video Stream") {
+                    ForEach(choices.video.prefix(20), id: \.id) { stream in
+                        Button(streamLabel(stream)) { overrideDraft.videoFormatID = stream.id }
+                    }
+                }
+            }
+            if !choices.audio.isEmpty && overrideDraft.audioLanguage == nil {
+                Menu("Choose Audio Stream") {
+                    ForEach(choices.audio.prefix(20), id: \.id) { stream in
+                        Button(streamLabel(stream)) { overrideDraft.audioFormatID = stream.id }
+                    }
+                }
+            }
+        }
+        if choices.video.count > 20 || choices.audio.count > 20 {
+            Text("Stream menus show up to 20 compatible choices each.").foregroundColor(.secondary)
+        }
+    }
+
+    private func streamLabel(_ stream: InspectedMedia.Format) -> String {
+        var parts = [stream.id]
+        if let height = stream.height { parts.append("\(height)p") }
+        if !stream.container.isEmpty { parts.append(stream.container) }
+        if !stream.language.isEmpty { parts.append(stream.language) }
+        if stream.video && stream.audio { parts.append("includes audio") }
+        return parts.joined(separator: " · ")
     }
 
     @MainActor private func startInspection(for source: UUID) {
@@ -1595,6 +1646,8 @@ private struct PreviewWorkspace: View {
                         status = "The transfer stopped reporting progress. Files were kept; see History."
                     } else if (error as? BackendError) == .operationFailed("download.audio_language_unavailable") {
                         status = "The required audio language is no longer available. Check the item again or choose Automatic Audio."
+                    } else if (error as? BackendError) == .operationFailed("download.stream_unavailable") {
+                        status = "The selected stream is no longer available or compatible. Check the item again or use automatic stream selection."
                     } else if ReviewedTransfer.destinationUnavailable(error) {
                         status = "The download folder changed or became unavailable. Reconnect the original drive or choose another folder. Files were kept."
                     } else {

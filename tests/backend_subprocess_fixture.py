@@ -17,8 +17,13 @@ class FixtureYDL:
             info = {'title': 'Reported details fixture', 'webpage_url': target, 'duration': 125,
                     'subtitles': {'fr': []}, 'automatic_captions': {'de': []}}
             if self.params.get('noplaylist'):
-                info['formats'] = [{'format_id': 'v1', 'url': 'https://fixture.test/stream?secret=fixture',
-                                    'height': 720, 'ext': 'mp4', 'vcodec': 'avc1', 'acodec': 'none'}]
+                info['formats'] = [
+                    {'format_id': 'v1', 'url': 'https://fixture.test/stream?secret=fixture',
+                     'height': 720, 'ext': 'mp4', 'vcodec': 'avc1', 'acodec': 'none'},
+                    {'format_id': 'a1', 'url': 'https://fixture.test/audio', 'ext': 'm4a',
+                     'vcodec': 'none', 'acodec': 'aac', 'language': 'fr'},
+                    {'format_id': 'combined', 'url': 'https://fixture.test/combined', 'height': 360, 'ext': 'mp4',
+                     'vcodec': 'avc1', 'acodec': 'aac', 'language': 'de'}]
             return info
         if target in {'https://example.test/playlist-5000', 'https://example.test/playlist-5001'}:
             size = int(target.rsplit('-', 1)[1])

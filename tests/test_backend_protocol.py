@@ -104,6 +104,16 @@ def test_options_adapter_has_explicit_types_and_allowlist():
             options_from_payload(invalid)
 
 
+def test_exact_stream_options_are_ids_not_selector_expressions():
+    opts = options_from_payload({'video_format_id': 'v:720', 'audio_format_id': 'a.2'})
+    assert (opts.video_format_id, opts.audio_format_id) == ('v:720', 'a.2')
+    for invalid in [{'video_format_id': 'best[height=720]'}, {'audio_format_id': 'a/b'},
+                    {'audio_format_id': 'a', 'audio_language': 'en'},
+                    {'video_format_id': 'v', 'audio_format_id': 'v'}]:
+        with pytest.raises(ProtocolError):
+            options_from_payload(invalid)
+
+
 def test_enqueue_can_carry_one_required_audio_language_without_selector_grammar():
     payload = {'analysis_request_id': str(uuid4()), 'source_ids': [str(uuid4())],
                'options': {'download_dir': '/selected/media', 'audio_language': 'pt-BR'}}

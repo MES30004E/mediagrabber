@@ -389,9 +389,11 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
             job.failure_stage = "Format resolution"
             selected_streams = {key: getattr(job.options, key) for key in ("video_format_id", "audio_format_id", "audio_language")
                                 if getattr(job.options, key, "")}
+            exact_stream = "video_format_id" in selected_streams or "audio_format_id" in selected_streams
             try:
                 selector, format_warnings = resolve_available_format(
-                    playable, job.options.quality, job.options.container, job.options.audio_format,
+                    (all_formats or playable) if exact_stream else playable,
+                    job.options.quality, job.options.container, job.options.audio_format,
                     job.options.compatibility, **selected_streams)
             except ValueError as error:
                 availability = str(info.get("availability") or info.get("live_status") or "").casefold()
@@ -430,12 +432,14 @@ def download_job(job: DownloadJob, proxy: str | None, provider_url: str, provide
                 resolved_key = identity_from_extraction(refreshed)
                 job.metadata_success = True
                 refreshed_playable = playable_formats(refreshed or {})
+                refreshed_formats = list(refreshed.get("formats") or [])
                 job.formats_total = len((refreshed or {}).get("formats") or []) or 1
                 job.formats_playable = len(refreshed_playable)
                 job.playable_format_summary = safe_format_summary(refreshed_playable)
                 job.failure_stage = "Format resolution"
                 refreshed_selector, refreshed_warnings = resolve_available_format(
-                    refreshed_playable, job.options.quality, job.options.container, job.options.audio_format,
+                    (refreshed_formats or refreshed_playable) if exact_stream else refreshed_playable,
+                    job.options.quality, job.options.container, job.options.audio_format,
                     job.options.compatibility, **selected_streams)
                 job.warnings.extend(w for w in refreshed_warnings if w not in job.warnings)
                 _activate_resolved_format(ydl, refreshed_selector)

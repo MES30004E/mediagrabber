@@ -217,7 +217,9 @@ def test_reported_duration_and_subtitle_sources_cross_the_real_worker():
         assert response['payload']['status'] == 'completed'
         details = response['payload']['result']
         assert details['source_id'] == item['source_id']
-        assert [f['height'] for f in details['formats']] == [720]
+        assert details['exact_stream_selection'] is True
+        assert [(f['height'], f['video_only'], f['audio_only']) for f in details['formats']] == [
+            (720, True, False), (None, False, True), (360, False, False)]
         assert 'fixture.test/stream' not in json.dumps(response)
         write(proc, command('session.shutdown', {}, ready['session_id'])); read(proc)
         stdout, stderr = proc.communicate(timeout=10)
