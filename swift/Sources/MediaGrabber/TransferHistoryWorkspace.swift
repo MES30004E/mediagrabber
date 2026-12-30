@@ -150,9 +150,9 @@ struct TransferHistoryWorkspace: View {
             case .ready:
                 savedBatchControls
                 if let receipt = scopedReceipt, receipt.state != .running, let reviewAgain {
-                    Button("Review Failed or Interrupted Attempts…") { prepareBatchReview(receipt) }
+                    Button("Review Unfinished Items…") { prepareBatchReview(receipt) }
                         .disabled(checking || importing || relinking || recoveryWork != nil || confirmingBatchReview)
-                        .help("Uses recorded attempts across the saved batch, not just this page or search.")
+                        .help("Uses failed, interrupted and unattempted items across the saved batch, not just this page or search.")
                         .confirmationDialog("Prepare a fresh review from History?", isPresented: $confirmingBatchReview,
                                             titleVisibility: .visible, presenting: batchSuggestion) { suggestion in
                             if !suggestion.links.isEmpty {
@@ -164,7 +164,7 @@ struct TransferHistoryWorkspace: View {
                             }
                             Button(suggestion.links.isEmpty ? "OK" : "Cancel", role: .cancel) { batchSuggestion = nil }
                         } message: { suggestion in
-                            Text("\(suggestion.links.count) links can be rebuilt. Repeated links omitted: \(suggestion.duplicateLinkCount). Original link required: \(suggestion.missingLinkCount). Items that never started are not recorded. This won’t reuse sign-in or resume partial files.")
+                            Text("\(suggestion.links.count) links can be rebuilt. Repeated links omitted: \(suggestion.duplicateLinkCount). Original link required: \(suggestion.missingLinkCount). Items an interrupted batch did not attempt are included when it saved them, even if you cancelled them. This won’t reuse sign-in or resume partial files.")
                         }
                 }
                 if let recoveryNotice { Text(recoveryNotice).foregroundColor(.secondary) }
@@ -508,15 +508,16 @@ struct TransferHistoryWorkspace: View {
 
     @MainActor
     private func prepareBatchReview(_ receipt: BatchReceipt) {
-        guard recoveryWork == nil, batchScope == receipt.id else { return }
+        guard recoveryWork == nil, batchScope == receipt.id, let journal else { return }
         let snapshot = records
         recoveryNotice = nil
         recoveryWork = Task { @MainActor in
             defer { if !Task.isCancelled { recoveryWork = nil } }
-            let operation = Task.detached(priority: .userInitiated) {
-                try TransferJournal.Record.batchFreshReview(snapshot, receipt: receipt)
-            }
             do {
+                let plan = try await journal.batchPlan(for: receipt.id)
+                let operation = Task.detached(priority: .userInitiated) {
+                    try TransferJournal.Record.batchFreshReview(snapshot, receipt: receipt, plan: plan)
+                }
                 let suggestion = try await withTaskCancellationHandler { try await operation.value }
                     onCancel: { operation.cancel() }
                 try Task.checkCancellation()
@@ -525,7 +526,7 @@ struct TransferHistoryWorkspace: View {
                     batchSuggestion = suggestion
                     confirmingBatchReview = true
                 } else {
-                    recoveryNotice = "No failed or interrupted attempts were found in this saved batch. Unreadable or unrecorded items cannot be recovered here."
+                    recoveryNotice = "No unfinished items were found in this saved batch. Unreadable or unrecorded items cannot be recovered here."
                 }
             } catch is CancellationError {
                 return

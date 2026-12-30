@@ -98,10 +98,13 @@ Open the full-size PNGs before recording findings:
 - In History, use Batch Scope to choose Last Batch, Previous Batch, or an older
   saved batch after a disposable failure. Generate more than 20 receipts to
   check Newer/Older Batch Choices, then reopen the app and choose an old one.
-  Verify that **Review Failed or Interrupted Attempts** counts only that
-  receipt, reports omitted links, protects any existing Download draft, and
+  Verify that **Review Unfinished Items** counts only that receipt, reports
+  omitted links, protects any existing Download draft, and
   doesn’t run analysis until requested. Refresh or change scopes while
   preparing the review and confirm stale results are discarded.
+- Quit during a disposable batch with items still waiting, then reopen the app.
+  **Review Unfinished Items** should include the items that never started, and
+  nothing should download until a new review is confirmed.
 - For a disposable native attempt with a stable media ID, remove its fixture
   output while the destination is still readable. **Check Files** should
   show it as missing and offer **Review Missing Download**. Check that the

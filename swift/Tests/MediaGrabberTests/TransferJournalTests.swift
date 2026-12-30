@@ -364,6 +364,61 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertEqual(review.missingLinkCount, 1)
     }
 
+    func testInterruptedBatchPlanRecoversUnattemptedItemsAfterRelaunch() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let output = root.appendingPathComponent("output", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let planned = ["v1:vimeo:111", "v1:vimeo:222", nil, "v1:dailymotion:kPrivateID", "v1:vimeo:333"]
+        var owner: TransferJournal? = TransferJournal(directory: root)
+        let id = try await owner!.beginBatchReceipt(selectedCount: 6, result: .init(held: 1), planned: planned)
+        let prepared = try await owner!.prepare(in: output, mediaIdentity: "v1:vimeo:111", force: false, batchID: id)
+        guard case .reserved(_, _, let attempt) = prepared else { return XCTFail("The fixture item must be reserved") }
+        try await owner!.fail(attempt, kind: .download)
+        owner = nil
+
+        let reopened = TransferJournal(directory: root)
+        let latest = try await reopened.latestBatchReceipt()
+        let receipt = try XCTUnwrap(latest)
+        XCTAssertEqual(receipt.state, .interrupted)
+        let plan = try await reopened.batchPlan(for: id)
+        let records = try await reopened.recover()
+        let review = try XCTUnwrap(TransferJournal.Record.batchFreshReview(records, receipt: receipt, plan: plan))
+        XCTAssertEqual(review.links, ["https://vimeo.com/111", "https://vimeo.com/222", "https://vimeo.com/333"])
+        XCTAssertEqual(review.missingLinkCount, 2)
+        XCTAssertEqual(review.duplicateLinkCount, 0)
+
+        let otherPlan = BatchPlan(id: UUID(), identities: ["v1:vimeo:444"])
+        let unrelated = try TransferJournal.Record.batchFreshReview(records, receipt: receipt, plan: otherPlan)
+        XCTAssertEqual(unrelated?.links, ["https://vimeo.com/111"])
+    }
+
+    func testBatchPlanKeepsOnlyIdentitiesAndIsRemovedWhenTheBatchFinishes() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = TransferJournal(directory: root)
+        let stopped = try await journal.beginBatchReceipt(selectedCount: 2,
+            planned: ["https://example.test/video?token=fixture", "v1:vimeo:222"])
+        try await journal.updateBatchReceipt(stopped, result: .init(), state: .interrupted, interruption: .stopped)
+        let kept = try await journal.batchPlan(for: stopped)
+        XCTAssertEqual(kept?.identities, [nil, "v1:vimeo:222"])
+
+        let finished = try await journal.beginBatchReceipt(selectedCount: 2, planned: ["v1:vimeo:333", "v1:vimeo:444"])
+        try await journal.updateBatchReceipt(finished, result: .init(completed: 2), state: .finished)
+        let removed = try await journal.batchPlan(for: finished)
+        XCTAssertNil(removed)
+        let stillKept = try await journal.batchPlan(for: stopped)
+        XCTAssertEqual(stillKept, kept)
+        let history = try await journal.historySnapshot()
+        XCTAssertEqual(history.unreadableCount, 0)
+
+        try Data([0xFF]).write(to: root.appendingPathComponent("BatchPlan-v1-\(stopped.uuidString).json"))
+        do {
+            _ = try await journal.batchPlan(for: stopped)
+            XCTFail("A damaged plan must not look like a batch without one")
+        } catch {}
+    }
+
     func testBatchReviewFromHistoryCannotStageRunningOrUnlinkedReceipts() throws {
         let id = UUID()
         let row = TransferJournal.Record(id: UUID(), directory: "/fixture", started: .distantPast,

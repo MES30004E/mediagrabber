@@ -146,11 +146,12 @@ enum ReviewedTransfer {
         result.held = confirmed.review.unavailable + confirmed.review.uncertain + confirmed.review.active + confirmed.review.deferred
         if confirmed.review.deferred > 0 { result.deferredChecks = confirmed.review.deferred }
         result.repeated = confirmed.review.repeated
-        let receipt = try await journal.beginBatchReceipt(selectedCount: rows.count, result: result)
-        await batchProgress(.init(selected: rows.count, result: result))
         let eligible = zip(rows, confirmed.review.decisions).filter { _, decision in
             decision.permitsDownload(forceVerified: forceVerified)
         }
+        let receipt = try await journal.beginBatchReceipt(selectedCount: rows.count, result: result,
+                                                          planned: eligible.map { $0.0.item.mediaIdentity })
+        await batchProgress(.init(selected: rows.count, result: result))
         var eligibleCount = eligible.count
         for (row, decision) in eligible {
             let priorResult = result

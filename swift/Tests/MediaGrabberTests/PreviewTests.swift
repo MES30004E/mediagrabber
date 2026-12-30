@@ -585,6 +585,14 @@ final class PreviewTests: XCTestCase {
         let records = try await reopened.recover()
         let fresh = try TransferJournal.Record.batchFreshReview(records, receipt: XCTUnwrap(latest))
         XCTAssertEqual(fresh?.links ?? [], failFirst || authFailure ? ["https://www.youtube.com/watch?v=AbCdEF123_-"] : [])
+        let plan = try await reopened.batchPlan(for: receiptID)
+        let interrupted = authFailure || replaceParent || stopPaused
+        XCTAssertEqual(plan?.identities, interrupted ? ["v1:youtube:AbCdEF123_-", "v1:youtube:BBCDEFGHIJK"] : nil)
+        if interrupted {
+            let recovered = try TransferJournal.Record.batchFreshReview(records, receipt: XCTUnwrap(latest), plan: plan)
+            XCTAssertEqual(recovered?.links, (authFailure ? ["https://www.youtube.com/watch?v=AbCdEF123_-"] : [])
+                + ["https://www.youtube.com/watch?v=BBCDEFGHIJK"])
+        }
         let events = await MainActor.run { updates.events }
         let expectedStatuses: [BatchRun.Status]
         if changeVerifiedCopy { expectedStatuses = [.checking, .held] }

@@ -101,20 +101,41 @@ actor TransferJournal {
         }
 
         /// The History snapshot is newest-first. Build a review in attempt
-        /// order without recovering URLs or inferring which rows never started.
-        static func batchFreshReview(_ records: [Self], receipt: BatchReceipt) throws -> FreshReviewInput? {
+        /// order, then add confirmed items an interrupted batch never attempted.
+        /// Without a saved plan, unattempted items stay unknown, not guessed.
+        static func batchFreshReview(_ records: [Self], receipt: BatchReceipt,
+                                     plan: BatchPlan? = nil) throws -> FreshReviewInput? {
             guard receipt.state != .running else { return nil }
             var review = FreshReviewInput(links: [])
             var seen = Set<String>()
+            var attempted = Set<String>()
+            var unidentifiedAttempts = 0
             for row in records.reversed() {
                 try Task.checkCancellation()
-                guard row.batchID == receipt.id, row.state == .interrupted else { continue }
+                guard row.batchID == receipt.id else { continue }
+                if let identity = row.mediaIdentity { attempted.insert(identity) }
+                else { unidentifiedAttempts += 1 }
+                guard row.state == .interrupted else { continue }
                 guard let link = row.reviewAgainURL?.absoluteString else {
                     review.missingLinkCount += 1
                     continue
                 }
                 if seen.insert(link).inserted { review.links.append(link) }
                 else { review.duplicateLinkCount += 1 }
+            }
+            if receipt.state == .interrupted, let plan, plan.id == receipt.id {
+                var unidentified = 0
+                for identity in plan.identities {
+                    try Task.checkCancellation()
+                    guard let identity else { unidentified += 1; continue }
+                    guard !attempted.contains(identity) else { continue }
+                    guard let link = TransferJournal.freshReviewURL(for: identity)?.absoluteString else {
+                        review.missingLinkCount += 1
+                        continue
+                    }
+                    if seen.insert(link).inserted { review.links.append(link) }
+                }
+                review.missingLinkCount += max(0, unidentified - unidentifiedAttempts)
             }
             return review.links.isEmpty && review.missingLinkCount == 0 ? nil : review
         }
@@ -234,6 +255,20 @@ actor TransferJournal {
     private var priorBatchURL: URL { directory.appendingPathComponent("PreviousBatchReceipt-v1.json") }
     private static let archivedBatchPrefix = "BatchReceipt-v1-"
 
+    private func batchPlanURL(_ id: UUID) -> URL {
+        directory.appendingPathComponent("BatchPlan-v1-" + id.uuidString).appendingPathExtension("json")
+    }
+
+    /// Older batches and finished ones have no plan.
+    func batchPlan(for id: UUID) throws -> BatchPlan? {
+        let data: Data
+        do { data = try boundedRecord(at: batchPlanURL(id)) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return nil }
+        let plan = try JSONDecoder().decode(BatchPlan.self, from: data)
+        guard plan.id == id, plan.valid else { throw Failure.invalidRecord }
+        return plan
+    }
+
     private func archivedBatchURL(_ id: UUID) -> URL {
         directory.appendingPathComponent(Self.archivedBatchPrefix + id.uuidString).appendingPathExtension("json")
     }
@@ -250,14 +285,16 @@ actor TransferJournal {
         try JSONEncoder().encode(receipt).write(to: path, options: .atomic)
     }
 
-    func beginBatchReceipt(selectedCount: Int, result: ReviewedTransfer.BatchResult = .init()) throws -> UUID {
+    func beginBatchReceipt(selectedCount: Int, result: ReviewedTransfer.BatchResult = .init(),
+                           planned: [String?] = []) throws -> UUID {
         try Task.checkCancellation()
         // One receipt owner per journal directory. This lock does not
         // supersede the existing per-item cross-process locks.
         guard batchReceipts.isEmpty,
               let lease = try claimLease(id: Self.receiptLeaseID, identity: nil, create: true) else { throw Failure.verifying }
         let receipt = BatchReceipt(id: UUID(), started: Date(), selectedCount: selectedCount, result: result)
-        guard receipt.valid else { throw Failure.invalidRecord }
+        let plan = BatchPlan(id: receipt.id, identities: planned)
+        guard receipt.valid, plan.valid, planned.count <= selectedCount else { throw Failure.invalidRecord }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         // Preserve the previous outcome before replacing the latest receipt.
@@ -273,6 +310,8 @@ actor TransferJournal {
             try preserveBatchReceipt(previous)
             try JSONEncoder().encode(previous).write(to: priorBatchURL, options: .atomic)
         }
+        // Save the plan first: a visible receipt then never lacks its items.
+        if !planned.isEmpty { try JSONEncoder().encode(plan).write(to: batchPlanURL(receipt.id), options: .atomic) }
         try JSONEncoder().encode(receipt).write(to: latestBatchURL, options: .atomic)
         batchReceipts[receipt.id] = receipt
         batchReceiptLease = lease
@@ -296,6 +335,8 @@ actor TransferJournal {
         }
         try JSONEncoder().encode(receipt).write(to: latestBatchURL, options: .atomic)
         if state == .running { batchReceipts[id] = receipt }
+        // Every item of a finished batch has an outcome, so its plan is done.
+        if state == .finished { try? FileManager.default.removeItem(at: batchPlanURL(id)) }
     }
 
     func latestBatchReceipt() throws -> BatchReceipt? {

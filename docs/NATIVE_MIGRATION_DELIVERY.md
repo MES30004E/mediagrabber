@@ -1429,12 +1429,21 @@ abandoned running batch is retained as interrupted after its lease is free.
 Older summaries already rotated out by earlier builds cannot be reconstructed.
 Unreadable saved summaries are reported separately from unreadable attempts.
 
-A saved batch can offer **Review Failed or Interrupted Attempts** after the
+A saved batch can offer **Review Unfinished Items** after the
 batch stops running. The app
 uses recorded attempts from that receipt, regardless of the current page
 or text search. It rebuilds supported links in attempt order and reports
-repeated or unavailable links. Pending, completed and unrecorded items
-aren’t recovered. The links are staged only after the user accepts them in
+repeated or unavailable links. Pending and completed items aren’t recovered.
+
+Each batch also saves a plan of its confirmed items before the first transfer,
+so an interrupted batch can add the items it never attempted, including after
+a crash. The plan holds validated content identities in review order, with no
+URLs, titles, options or sign-in. It is removed when the batch finishes.
+Items without a supported identity are counted as needing the original link.
+Batches saved by earlier builds have no plan and recover attempts only.
+Per-item options aren’t saved, so the fresh review starts from the defaults.
+
+The links are staged only after the user accepts them in
 Download, and replacing an existing draft still needs confirmation. No
 credentials, original URLs or replay instructions are added to the journal.
 Hosted Swift verification is pending, including the reopened worker fixture,
