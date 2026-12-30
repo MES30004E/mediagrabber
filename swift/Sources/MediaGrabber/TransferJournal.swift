@@ -122,6 +122,7 @@ actor TransferJournal {
                 }
                 if seen.insert(link).inserted { review.links.append(link) }
                 else { review.duplicateLinkCount += 1 }
+                if let identity = row.mediaIdentity, plan?.id == receipt.id { review.choices[identity] = plan?.choices?[identity] }
             }
             if receipt.state == .interrupted, let plan, plan.id == receipt.id {
                 var unidentified = 0
@@ -134,6 +135,7 @@ actor TransferJournal {
                         continue
                     }
                     if seen.insert(link).inserted { review.links.append(link) }
+                    review.choices[identity] = plan.choices?[identity]
                 }
                 review.missingLinkCount += max(0, unidentified - unidentifiedAttempts)
             }
@@ -238,6 +240,30 @@ actor TransferJournal {
     private var checkingFiles = false
     private var batchReceipts: [UUID: BatchReceipt] = [:]
     private var batchReceiptLease: Lease?
+    /// Settled records from earlier scans, reused only while the file on disk
+    /// is unchanged. A batch rescans the journal for every item.
+    private struct Scanned {
+        let stamp: FileStamp
+        let record: Record
+    }
+    private struct FileStamp: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let size: off_t
+        let modified: [Int]
+        let changed: [Int]
+
+        init?(_ info: stat) {
+            guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { return nil }
+            (device, inode, size) = (info.st_dev, info.st_ino, info.st_size)
+            modified = [info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec]
+            changed = [info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec]
+        }
+    }
+    private static let maximumScannedRecords = 10_000
+    private var scanned: [UUID: Scanned] = [:]
+    /// Lets tests bound the work of a scan without timing it.
+    private(set) var recordDecodeCount = 0
     private static let receiptLeaseID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 
     private final class Lease {
@@ -286,14 +312,14 @@ actor TransferJournal {
     }
 
     func beginBatchReceipt(selectedCount: Int, result: ReviewedTransfer.BatchResult = .init(),
-                           planned: [String?] = []) throws -> UUID {
+                           planned: [String?] = [], choices: [String: TransferPreferences] = [:]) throws -> UUID {
         try Task.checkCancellation()
         // One receipt owner per journal directory. This lock does not
         // supersede the existing per-item cross-process locks.
         guard batchReceipts.isEmpty,
               let lease = try claimLease(id: Self.receiptLeaseID, identity: nil, create: true) else { throw Failure.verifying }
         let receipt = BatchReceipt(id: UUID(), started: Date(), selectedCount: selectedCount, result: result)
-        let plan = BatchPlan(id: receipt.id, identities: planned)
+        let plan = BatchPlan(id: receipt.id, identities: planned, choices: choices)
         guard receipt.valid, plan.valid, planned.count <= selectedCount else { throw Failure.invalidRecord }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
@@ -335,8 +361,11 @@ actor TransferJournal {
         }
         try JSONEncoder().encode(receipt).write(to: latestBatchURL, options: .atomic)
         if state == .running { batchReceipts[id] = receipt }
-        // Every item of a finished batch has an outcome, so its plan is done.
-        if state == .finished { try? FileManager.default.removeItem(at: batchPlanURL(id)) }
+        // Every item of a finished batch has an outcome. Keep its plan only if
+        // a failed item might still need the choices made for it.
+        if state == .finished, (result.failed ?? 0) == 0 || (try? batchPlan(for: id))??.choices == nil {
+            try? FileManager.default.removeItem(at: batchPlanURL(id))
+        }
     }
 
     func latestBatchReceipt() throws -> BatchReceipt? {
@@ -893,6 +922,7 @@ actor TransferJournal {
         }
         var records: [Record] = []
         var unreadable = 0
+        var present = Set<UUID>()
         for path in candidates {
             try Task.checkCancellation()
             guard path.pathExtension == "json", let id = UUID(uuidString: path.deletingPathExtension().lastPathComponent) else {
@@ -900,12 +930,14 @@ actor TransferJournal {
             }
             do {
                 guard path.lastPathComponent == url(id).lastPathComponent else { throw Failure.invalidRecord }
+                present.insert(id)
                 let record = try recoverRecord(id)
                 if include(record) { records.append(record) }
             } catch {
                 unreadable += 1
             }
         }
+        if scanned.count > present.count { scanned = scanned.filter { present.contains($0.key) } }
         return HistorySnapshot(records: records.sorted {
             if $0.started == $1.started { return $0.id.uuidString < $1.id.uuidString }
             return $0.started > $1.started
@@ -913,7 +945,7 @@ actor TransferJournal {
     }
 
     private func recoverRecord(_ id: UUID) throws -> Record {
-        var record = try readRecord(id)
+        var record = try scannedRecord(id)
         guard record.state == .pending && owned[id] == nil else { return record }
         if record.usesLease != true {
             record.state = .interrupted
@@ -927,13 +959,40 @@ actor TransferJournal {
         return record
     }
 
+    /// For whole-journal scans only. Anything about to rewrite a record uses
+    /// `readRecord`, which always reads the file.
+    private func scannedRecord(_ id: UUID) throws -> Record {
+        var info = stat()
+        if let known = scanned[id], lstat(url(id).path, &info) == 0, FileStamp(info) == known.stamp { return known.record }
+        scanned.removeValue(forKey: id)
+        var stamp: FileStamp?
+        let record = try readRecord(id, stamp: &stamp)
+        // A pending record's outcome depends on its lease, not its contents.
+        if let stamp, record.state != .pending, scanned.count < Self.maximumScannedRecords {
+            scanned[id] = Scanned(stamp: stamp, record: record)
+        }
+        return record
+    }
+
     private func readRecord(_ id: UUID) throws -> Record {
-        let record = try JSONDecoder().decode(Record.self, from: boundedRecord(at: url(id)))
+        var stamp: FileStamp?
+        return try readRecord(id, stamp: &stamp)
+    }
+
+    private func readRecord(_ id: UUID, stamp: inout FileStamp?) throws -> Record {
+        recordDecodeCount += 1
+        let record = try JSONDecoder().decode(Record.self, from: boundedRecord(at: url(id), stamp: &stamp))
         guard record.id == id else { throw Failure.invalidRecord }
         return record
     }
 
     private func boundedRecord(at path: URL) throws -> Data {
+        var stamp: FileStamp?
+        return try boundedRecord(at: path, stamp: &stamp)
+    }
+
+    /// The stamp is set only if the file did not change while it was read.
+    private func boundedRecord(at path: URL, stamp: inout FileStamp?) throws -> Data {
         let fd = open(path.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard fd >= 0 else {
             if errno == ENOENT { throw CocoaError(.fileReadNoSuchFile) }
@@ -947,6 +1006,8 @@ actor TransferJournal {
         }
         let bytes = try file.read(upToCount: 2_097_153) ?? Data()
         guard bytes.count <= 2_097_152 else { throw Failure.invalidRecord }
+        var after = stat()
+        if let before = FileStamp(info), fstat(fd, &after) == 0, FileStamp(after) == before { stamp = before }
         return bytes
     }
 
@@ -965,15 +1026,7 @@ actor TransferJournal {
         // Encode the key so case-insensitive filesystems don't conflate
         // distinct case-sensitive platform IDs.
         let name = identity.map { $0.utf8.map { String(format: "%02x", $0) }.joined() } ?? id.uuidString
-        let flags = O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (create ? O_CREAT : 0)
-        var fd = mg_openat(folderFD, name, flags, 0o600)
-        // macOS can report ENOENT when two callers create the same lock at
-        // once. Reopen it so the loser sees the held lock, not a failure.
-        var retries = 3
-        while fd < 0, create, errno == ENOENT, retries > 0 {
-            retries -= 1
-            fd = mg_openat(folderFD, name, flags, 0o600)
-        }
+        let fd = mg_openat(folderFD, name, O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (create ? O_CREAT : 0), 0o600)
         guard fd >= 0 else { throw Failure.leaseUnavailable }
         let lease = Lease(fd)
         var info = stat()

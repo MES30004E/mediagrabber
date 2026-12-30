@@ -16,6 +16,9 @@ def analyse(value, *_args, **_kwargs):
         assert _args[0] == os.environ["MEDIAGRABBER_FIXTURE_ROUTE"]
     if os.environ.get("MEDIAGRABBER_FIXTURE_BROWSER"):
         assert _args[3:7] == ("Browser Cookies", os.environ["MEDIAGRABBER_FIXTURE_BROWSER"], "", "")
+    if (size := os.environ.get("MEDIAGRABBER_FIXTURE_BATCH_SIZE", "")).isdigit():
+        return [MediaItem(value, "Reviewed fixture", media_identity=f"v1:youtube:{index:011d}")
+                for index in range(int(size))], "None"
     if os.environ.get("MEDIAGRABBER_FIXTURE_BATCH") == "distinct":
         return [MediaItem(value, "Reviewed fixture", media_identity=f"v1:youtube:{key}")
                 for key in ("AbCdEF123_-", "BBCDEFGHIJK", "CBCDEFGHIJK")], "None"

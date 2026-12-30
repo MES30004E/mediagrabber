@@ -164,7 +164,7 @@ struct TransferHistoryWorkspace: View {
                             }
                             Button(suggestion.links.isEmpty ? "OK" : "Cancel", role: .cancel) { batchSuggestion = nil }
                         } message: { suggestion in
-                            Text("\(suggestion.links.count) links can be rebuilt. Repeated links omitted: \(suggestion.duplicateLinkCount). Original link required: \(suggestion.missingLinkCount). Items an interrupted batch did not attempt are included when it saved them, even if you cancelled them. This won’t reuse sign-in or resume partial files.")
+                            Text("\(suggestion.links.count) links can be rebuilt. Repeated links omitted: \(suggestion.duplicateLinkCount). Original link required: \(suggestion.missingLinkCount). Items an interrupted batch did not attempt are included when it saved them, even if you cancelled them. Choices saved for individual items are offered again after analysis. This won’t reuse sign-in or resume partial files.")
                         }
                 }
                 if let recoveryNotice { Text(recoveryNotice).foregroundColor(.secondary) }

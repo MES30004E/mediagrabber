@@ -34,7 +34,8 @@ final class WorkerIntegrationTests: XCTestCase {
             for try await message in events {
                 if message.type.hasPrefix("analysis.") {
                     messages.append(message)
-                    if message.eventType == .analysisCompleted { return messages }
+                    // Stop on any outcome, so a failed analysis fails the test.
+                    if [.analysisCompleted, .analysisFailed, .analysisCancelled].contains(message.eventType) { return messages }
                 }
             }
             throw BackendError.workerEOF
@@ -44,7 +45,7 @@ final class WorkerIntegrationTests: XCTestCase {
         let messages = try await collected.value
         XCTAssertEqual(messages.map(\.type), ["analysis.started", "analysis.item", "analysis.completed"])
         XCTAssertTrue(messages.allSatisfy { $0.requestID == response.requestID })
-        guard case .analysisItem(let payload) = messages[1].payload else { return XCTFail("No item") }
+        guard messages.count == 3, case .analysisItem(let payload) = messages[1].payload else { return XCTFail("No item") }
         XCTAssertFalse(payload.item.title.contains("private-value"))
         XCTAssertEqual(payload.item.displayURL, "https://youtube.test/watch")
         try await client.shutdown()

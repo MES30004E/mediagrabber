@@ -387,9 +387,12 @@ enum NativeWindowSmoke {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         guard let completed = workspaceDownloadResult else { throw Failure.downloadTransfer }
-        guard completed.finalFiles.count == 1, let path = completed.finalFiles.first,
+        guard completed.finalFiles.count == 1, let reported = completed.finalFiles.first,
               try Data(contentsOf: original) == bytes else { throw Failure.downloadTransfer }
-        let downloaded = URL(fileURLWithPath: path)
+        // History names the reserved folder, which can differ from the
+        // worker's spelling of the same path under a system alias.
+        let downloaded = URL(fileURLWithPath: reported).resolvingSymlinksInPath()
+        let path = downloaded.path
         do {
             // yt-dlp can remux the file to add metadata. Verify actual decode
             // and duration rather than requiring identical container bytes.

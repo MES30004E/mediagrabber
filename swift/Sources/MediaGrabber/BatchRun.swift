@@ -49,6 +49,7 @@ final class BatchRun: ObservableObject {
         let title: String
         let initial: Status
         var mediaIdentity: String? = nil
+        var choice: TransferPreferences? = nil
     }
 
     struct Update: Sendable {
@@ -190,6 +191,7 @@ final class BatchRun: ObservableObject {
         guard finished, !selection.isEmpty else { return nil }
         var links: [String] = []
         var seen = Set<String>()
+        var choices: [String: TransferPreferences] = [:]
         var missing = 0, duplicates = 0
         for position in selection.compactMap({ positions[$0] }).sorted() {
             if let item = items[position], shownStatus(item).filter == .unfinished {
@@ -197,12 +199,13 @@ final class BatchRun: ObservableObject {
                     missing += 1
                     continue
                 }
+                if let identity = item.mediaIdentity, let choice = item.choice { choices[identity] = choice }
                 if seen.insert(link).inserted { links.append(link) }
                 else { duplicates += 1 }
             }
         }
         guard !links.isEmpty || missing > 0 else { return nil }
-        return FreshReviewInput(links: links, missingLinkCount: missing, duplicateLinkCount: duplicates)
+        return FreshReviewInput(links: links, missingLinkCount: missing, duplicateLinkCount: duplicates, choices: choices)
     }
 
     func clearCompleted(_ confirmed: Set<UUID>) {

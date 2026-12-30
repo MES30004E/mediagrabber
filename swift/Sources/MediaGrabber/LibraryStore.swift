@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import MediaGrabberPOSIX
 import SwiftUI
 
 struct LibraryFile: Sendable {
@@ -51,7 +52,7 @@ struct LibraryFile: Sendable {
         let parent = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         let lock = parent.appendingPathComponent(".\(url.lastPathComponent).lock")
-        let fd = open(lock.path, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
+        let fd = mg_openat(AT_FDCWD, lock.path, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw InvalidCatalog.unsafeFile }
         defer { _ = close(fd) }
         var info = stat()

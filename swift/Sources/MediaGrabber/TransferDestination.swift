@@ -220,6 +220,18 @@ struct TransferDestination: Sendable {
         }
     }
 
+    /// The worker reports real paths, while macOS shortens `/private/tmp` to
+    /// `/tmp`. Name the same folder one way. Validation still checks the
+    /// folder's identity and every file.
+    func reportedOutputs(_ paths: [String]) -> [String] {
+        paths.map { path in
+            let output = URL(fileURLWithPath: path)
+            guard !path.utf8.contains(0), output.path == path,
+                  output.deletingLastPathComponent().resolvingSymlinksInPath().path == directory.path else { return path }
+            return directory.appendingPathComponent(output.lastPathComponent).path
+        }
+    }
+
     func validateOutputs(_ paths: [String]) throws {
         try validateIdentity()
         guard !paths.isEmpty, Set(paths).count == paths.count else { throw Failure.outsideReservation }

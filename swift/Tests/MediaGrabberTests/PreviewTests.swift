@@ -589,7 +589,8 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(fresh?.links ?? [], failFirst || authFailure ? ["https://www.youtube.com/watch?v=AbCdEF123_-"] : [])
         let plan = try await reopened.batchPlan(for: receiptID)
         let interrupted = authFailure || replaceParent || stopPaused
-        XCTAssertEqual(plan?.identities, interrupted ? ["v1:youtube:AbCdEF123_-", "v1:youtube:BBCDEFGHIJK"] : nil)
+        // A failed item can still need its saved choice after the batch ends.
+        XCTAssertEqual(plan?.identities, interrupted || failFirst ? ["v1:youtube:AbCdEF123_-", "v1:youtube:BBCDEFGHIJK"] : nil)
         if interrupted {
             let recovered = try TransferJournal.Record.batchFreshReview(records, receipt: XCTUnwrap(latest), plan: plan)
             XCTAssertEqual(recovered?.links, (authFailure ? ["https://www.youtube.com/watch?v=AbCdEF123_-"] : [])

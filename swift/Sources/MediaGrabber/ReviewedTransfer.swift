@@ -150,7 +150,8 @@ enum ReviewedTransfer {
             decision.permitsDownload(forceVerified: forceVerified)
         }
         let receipt = try await journal.beginBatchReceipt(selectedCount: rows.count, result: result,
-                                                          planned: eligible.map { $0.0.item.mediaIdentity })
+                                                          planned: eligible.map { $0.0.item.mediaIdentity },
+                                                          choices: savedChoices(eligible.map(\.0), overrides: overrides))
         await batchProgress(.init(selected: rows.count, result: result))
         var eligibleCount = eligible.count
         for (row, decision) in eligible {
@@ -218,6 +219,15 @@ enum ReviewedTransfer {
         return result
     }
 
+    /// Choices for items that can be found again by their content identity.
+    static func savedChoices(_ rows: [PreviewRow], overrides: [UUID: TransferPreferences]) -> [String: TransferPreferences] {
+        Dictionary(rows.compactMap { row in
+            guard let choice = overrides[row.id],
+                  let identity = TransferJournal.reviewedMediaIdentity(row.item.mediaIdentity) else { return nil }
+            return (identity, choice)
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
     static func destinationUnavailable(_ error: Error) -> Bool {
         guard let failure = error as? TransferDestination.Failure else { return false }
         switch failure {
@@ -276,12 +286,13 @@ enum ReviewedTransfer {
                                     destination: destination, preferences: preferences,
                                     stop: stop, timeoutNanoseconds: timeoutNanoseconds, progress: progress)
             await stop?.finish()
-            try destination.validateOutputs(result.output.finalFiles)
+            let files = destination.reportedOutputs(result.output.finalFiles)
+            try destination.validateOutputs(files)
             // A stable extractor ID is needed for duplicate admission, not
             // for proving that this attempt still has its own output files.
-            let evidence = destination.captureEvidence(for: result.output.finalFiles)
-            try destination.validateOutputs(result.output.finalFiles)
-            try await journal.complete(record, files: result.output.finalFiles, fileEvidence: evidence, archiveAttempt: result.attempt)
+            let evidence = destination.captureEvidence(for: files)
+            try destination.validateOutputs(files)
+            try await journal.complete(record, files: files, fileEvidence: evidence, archiveAttempt: result.attempt)
             return result.output
         } catch let failure as SettledFailure {
             await stop?.finish()

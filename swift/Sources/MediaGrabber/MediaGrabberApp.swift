@@ -324,6 +324,9 @@ private struct PreviewWorkspace: View {
     @State private var reviewedMediaTools: [String: Bool]?
     @State private var choosingCookieExport = false
     @State private var preferencesBySource: [UUID: TransferPreferences] = [:]
+    // From an earlier batch's unfinished items, until other input replaces them.
+    @State private var savedChoices: [String: TransferPreferences] = [:]
+    @State private var restoredSources: Set<UUID> = []
     @State private var editingOverride = false
     @State private var overrideEdit: TransferPreferences.OverrideEdit?
     @State private var overrideDraft = TransferPreferences()
@@ -400,6 +403,7 @@ private struct PreviewWorkspace: View {
     private func finishOverrideEdit(using value: TransferPreferences?) {
         if let updated = overrideEdit?.updated(preferencesBySource, using: value, current: currentOverrideEdit) {
             preferencesBySource = updated
+            if let targets = overrideEdit?.targets { restoredSources.subtract(targets) }
         } else {
             status = "The review or selection changed. No item options were updated."
         }
@@ -774,7 +778,7 @@ private struct PreviewWorkspace: View {
                             ? "Choose Split Input for Review before analysing."
                             : "Choose Authentication if needed, then Analyse."
                         stageReviewInput(review.links.joined(separator: "\n"),
-                            message: "Batch links ready. \(guidance)")
+                            message: "Batch links ready. \(guidance)", choices: review.choices)
                     }
                     .id(batchRun.id)
                 }
@@ -787,6 +791,19 @@ private struct PreviewWorkspace: View {
                     if preview.requiresMatchReview {
                         Text("Select the matches you want to keep. Match scores are estimates.")
                             .foregroundColor(.secondary)
+                    }
+                    if !restoredSources.isEmpty {
+                        HStack {
+                            Text("Choices restored from the earlier batch: \(restoredSources.count) items.")
+                                .foregroundColor(.secondary)
+                            Button("Use Batch Defaults Instead") {
+                                for id in restoredSources { preferencesBySource.removeValue(forKey: id) }
+                                restoredSources = []
+                                savedChoices = [:]
+                            }
+                            .disabled(transferring || confirming)
+                        }
+                        .accessibilityIdentifier("restored-item-choices")
                     }
                     TextField("Search results", text: $previewQuery)
                         .accessibilityLabel("Search analysis results")
@@ -1091,7 +1108,9 @@ private struct PreviewWorkspace: View {
         }
         .onChange(of: preview.completedRequestID) { _ in
             previewPage = 0
-            preferencesBySource.removeAll()
+            preferencesBySource = preview.completedRequestID == nil ? [:] :
+                FreshReviewInput.restored(savedChoices, to: preview.tableRows.map { ($0.id, $0.item.mediaIdentity) })
+            restoredSources = Set(preferencesBySource.keys)
             clearInspection()
             editingOverride = false
             overrideEdit = nil
@@ -1386,11 +1405,13 @@ private struct PreviewWorkspace: View {
         let next = PreviewState.inputIssue(suggestion.links) == nil
             ? "Choose Authentication if needed, then Analyse."
             : "Choose Split Input for Review to stage smaller groups."
-        stageReviewInput(text, message: "History input ready. \(next) No download has started.")
+        stageReviewInput(text, message: "History input ready. \(next) No download has started.",
+                         choices: suggestion.choices)
     }
 
-    private func stageReviewInput(_ text: String, message: String) {
+    private func stageReviewInput(_ text: String, message: String, choices: [String: TransferPreferences] = [:]) {
         historyReviewInput = nil
+        savedChoices = choices
         input = text
         pendingGroupInput = nil
         updateInputs(input)
@@ -1522,7 +1543,8 @@ private struct PreviewWorkspace: View {
                                 let currentRun = BatchRun(items: zip(rows, batch.review.decisions).map { row, decision in
                                     .init(id: row.id, title: row.item.title,
                                           initial: .init(decision: decision, forceVerified: intent.force),
-                                          mediaIdentity: TransferJournal.reviewedMediaIdentity(row.item.mediaIdentity))
+                                          mediaIdentity: TransferJournal.reviewedMediaIdentity(row.item.mediaIdentity),
+                                          choice: intent.overrides[row.id])
                                 })
                                 batchRun = currentRun
                                 review?.finish()
