@@ -277,7 +277,7 @@ private struct PreviewWorkspace: View {
     @State private var stagedExternalInput: String?
     @State private var dropTargeted = false
     @State private var pendingDrop: UUID?
-    @State private var dropLoad: Progress?
+    @State private var dropLoad: Foundation.Progress?
     @State private var input = ""
     @State private var parsedInputs: [String] = []
     @State private var inputIssue: PreviewState.InputIssue? = .empty

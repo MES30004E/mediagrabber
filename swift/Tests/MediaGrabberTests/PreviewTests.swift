@@ -477,7 +477,8 @@ final class PreviewTests: XCTestCase {
         let pause = pauseBatch ? await MainActor.run { BatchPause() } : nil
         let updates = await MainActor.run { BatchUpdates() }
         do {
-            let result = try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
+            // Stopping cancels the batch's own task, not the relaunch checks below.
+            let work = Task { try await service.withReviewedPreview(["https://example.test/reviewed-fixture"]) { preview, owner in
                 XCTAssertEqual(preview.state.selected.count, 3)
                 let rows = preview.state.tableRows
                 let override = try XCTUnwrap(rows.last?.id)
@@ -544,7 +545,8 @@ final class PreviewTests: XCTestCase {
                             } catch { XCTFail("Couldn’t replace fixture destination: \(error)") }
                         }
                     })
-            }
+            } }
+            let result = try await work.value
             XCTAssertFalse(authFailure || replaceParent || stopPaused)
             XCTAssertEqual(result, .init(completed: changeVerifiedCopy ? 0 : ((holdSecond || failFirst || cancelWaiting || cancelAllPaused) ? 1 : 2),
                                          held: changeVerifiedCopy ? 2 : (holdSecond ? 1 : 0), repeated: 1,
