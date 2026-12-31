@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+from dataclasses import dataclass
 import fcntl
 import hashlib
 import os
@@ -19,6 +20,20 @@ from .logging_setup import redact_secrets
 
 FALLBACK_BUNDLE_ID = "com.morgan.media-downloader"
 FALLBACK_EXECUTABLES = (DISPLAY_NAME, "Morgan Media Downloader")
+
+
+@dataclass(frozen=True)
+class Product:
+    """One separately installed app. Neither product accepts the other's releases."""
+    bundle_id: str
+    executables: tuple[str, ...]
+    archive_prefix: str
+    manifest_name: str
+    accepts_legacy_name: bool = False
+
+
+FALLBACK = Product(FALLBACK_BUNDLE_ID, FALLBACK_EXECUTABLES, DISPLAY_NAME, "release.json", True)
+NATIVE = Product("com.mediagrabber.preview", (DISPLAY_NAME,), f"{DISPLAY_NAME}-Native", "native-release.json")
 
 
 class InstallationError(RuntimeError):
@@ -82,9 +97,9 @@ def require_app_stopped(target):
             raise InstallationError(f"Close {DISPLAY_NAME} and its bundle processes before replacement")
 
 
-def validate_signature(candidate):
+def validate_signature(candidate, product=FALLBACK):
     with (candidate / "Contents/Info.plist").open("rb") as stream: info = plistlib.load(stream)
-    if info.get("CFBundleIdentifier") != FALLBACK_BUNDLE_ID or info.get("CFBundleExecutable") not in FALLBACK_EXECUTABLES:
+    if info.get("CFBundleIdentifier") != product.bundle_id or info.get("CFBundleExecutable") not in product.executables:
         raise InstallationError("Unexpected application bundle identity")
     try:
         subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(candidate)],

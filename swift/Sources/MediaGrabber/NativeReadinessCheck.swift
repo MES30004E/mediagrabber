@@ -12,7 +12,13 @@ final class NativeReadinessCheck: ObservableObject {
     @Published private(set) var message: String?
     @Published private(set) var isChecking = false
     @Published private var reviews = 0
+    @Published private var conversions = 0
     private var task: Task<Void, Never>?
+
+    /// Work that quitting for an update would interrupt, in any window.
+    var isBusy: Bool { isChecking || reviews > 0 || conversions > 0 }
+    func beginConversion() { conversions += 1 }
+    func endConversion() { if conversions > 0 { conversions -= 1 } }
 
     var hasReview: Bool { reviews > 0 }
 

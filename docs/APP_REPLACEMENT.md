@@ -22,7 +22,13 @@ Rollback also checks the activated candidate's directory identity before moving
 the destination; a foreign replacement during post-activation validation is
 preserved with the previous backup for manual recovery.
 
+The native app does not use this function. It has its own atomic swap, journal,
+recovery and rollback: see [APP_UPDATES.md](APP_UPDATES.md).
+
 ## Destination remains unresolved
+
+The external drive was exFAT when this was written. On 1 January 2027 it was
+APFS and supported the symlinks, renames and atomic swap an update needs.
 
 The preferred path is still the external project's
 `dist/Morgan Media Downloader.app`. The user explicitly chose to **decide later**

@@ -150,4 +150,8 @@ if __name__ == "__main__":
             # Paths and media metadata must not spill into captured logs.
             raise SystemExit(1) from None
         raise SystemExit(0)
+    if len(sys.argv) >= 4 and sys.argv[1] == "--app-update" and os.environ.get("MEDIAGRABBER_APP_UPDATE") == "1":
+        from morgan_media_downloader.native_app_update import main as app_update
+
+        raise SystemExit(app_update(sys.argv[2:]))
     raise SystemExit(main())

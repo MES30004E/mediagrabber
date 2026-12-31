@@ -15,7 +15,7 @@ import tempfile
 import unicodedata
 
 from . import DISPLAY_NAME
-from .app_installation import FALLBACK_BUNDLE_ID, FALLBACK_EXECUTABLES, validate_signature
+from .app_installation import FALLBACK, validate_signature
 
 APP_NAME = f"{DISPLAY_NAME}.app"
 LEGACY_APP_NAME = "Morgan Media Downloader.app"
@@ -29,22 +29,22 @@ def _digest(path):
     with path.open("rb") as stream: return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _asset_name(version, *, legacy=False):
+def _asset_name(version, *, legacy=False, product=FALLBACK):
     if not isinstance(version, str) or not VERSION.fullmatch(version): raise ValueError("Invalid app version")
-    product = "Morgan-Media-Downloader" if legacy else DISPLAY_NAME
-    return f"{product}-{version}-macos-arm64.tar.gz"
+    prefix = "Morgan-Media-Downloader" if legacy else product.archive_prefix
+    return f"{prefix}-{version}-macos-arm64.tar.gz"
 
 
-def _archive_root(version, name):
-    if name == _asset_name(version): return APP_NAME
-    if name == _asset_name(version, legacy=True): return LEGACY_APP_NAME
+def _archive_root(version, name, product=FALLBACK):
+    if name == _asset_name(version, product=product): return APP_NAME
+    if product.accepts_legacy_name and name == _asset_name(version, legacy=True): return LEGACY_APP_NAME
     raise ValueError("Invalid candidate asset")
 
 
-def _bundle_metadata(app, version):
+def _bundle_metadata(app, version, product=FALLBACK):
     with (app / "Contents/Info.plist").open("rb") as stream: info = plistlib.load(stream)
     executable = info.get("CFBundleExecutable")
-    if (info.get("CFBundleIdentifier") != FALLBACK_BUNDLE_ID or executable not in FALLBACK_EXECUTABLES or
+    if (info.get("CFBundleIdentifier") != product.bundle_id or executable not in product.executables or
             info.get("CFBundleShortVersionString", info.get("CFBundleVersion")) != version):
         raise ValueError("Bundle identity/version does not match candidate")
     minimum = info.get("LSMinimumSystemVersion")
@@ -91,13 +91,13 @@ def _contained_links(app):
         if not target.is_relative_to(root): raise ValueError("Resolved app symlink escapes bundle")
 
 
-def build_development_archive(app, destination, version, commit, *, validator=validate_signature):
-    name = _asset_name(version)
+def build_development_archive(app, destination, version, commit, *, validator=validate_signature, product=FALLBACK):
+    name = _asset_name(version, product=product)
     if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit): raise ValueError("Invalid source commit")
     app = Path(app).resolve(strict=True)
     if app.name not in (APP_NAME, LEGACY_APP_NAME) or not app.is_dir(): raise ValueError("Unexpected app bundle")
     _contained_links(app)
-    minimum = _bundle_metadata(app, version)
+    minimum = _bundle_metadata(app, version, product)
     validator(app)
     if Path(destination).resolve().is_relative_to(app): raise ValueError("Candidate output must be separate from its source bundle")
     destination = _new_destination(destination)
@@ -119,9 +119,9 @@ def build_development_archive(app, destination, version, commit, *, validator=va
                     "version": version, "source_commit": commit, "platform": "macos", "architecture": "arm64",
                     "minimum_macos": minimum,
                     "asset": {"name": name, "size": asset.stat().st_size, "sha256": _digest(asset)}}
-        manifest_path = output / "release.json"
+        manifest_path = output / product.manifest_name
         manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-        (output / "SHA256SUMS").write_text(f"{manifest['asset']['sha256']}  {name}\n{_digest(manifest_path)}  release.json\n")
+        (output / "SHA256SUMS").write_text(f"{manifest['asset']['sha256']}  {name}\n{_digest(manifest_path)}  {product.manifest_name}\n")
         (output / "RELEASE_NOTES.md").write_text(f"# {DISPLAY_NAME} {version} — development candidate\n\n"
             f"Source commit: {commit}\n\nApple Silicon; minimum macOS {minimum}.\n\n"
             "Not approved for publication. Not a stable release, Developer ID signing, notarisation or licensing clearance.\n"
@@ -132,7 +132,7 @@ def build_development_archive(app, destination, version, commit, *, validator=va
     return manifest
 
 
-def _validate_manifest(manifest, *, channel="development"):
+def _validate_manifest(manifest, *, channel="development", product=FALLBACK):
     if not isinstance(manifest, dict): raise ValueError("Invalid development manifest")
     if (channel not in {"development", "stable"} or type(manifest.get("schema")) is not int or manifest["schema"] != 1 or
             manifest.get("channel") != channel or manifest.get("publication_approved") is not (channel == "stable") or
@@ -145,13 +145,13 @@ def _validate_manifest(manifest, *, channel="development"):
             not 0 < asset["size"] <= MAX_ARCHIVE_BYTES or not isinstance(asset.get("sha256"), str) or
             not re.fullmatch(r"[0-9a-f]{64}", asset["sha256"])):
         raise ValueError("Invalid candidate asset")
-    _archive_root(manifest.get("version"), asset.get("name"))
+    _archive_root(manifest.get("version"), asset.get("name"), product)
     return asset
 
 
-def _extract_archive(archive, manifest, destination, *, validator, channel):
-    asset = _validate_manifest(manifest, channel=channel)
-    bundle_name = _archive_root(manifest["version"], asset["name"])
+def _extract_archive(archive, manifest, destination, *, validator, channel, product=FALLBACK):
+    asset = _validate_manifest(manifest, channel=channel, product=product)
+    bundle_name = _archive_root(manifest["version"], asset["name"], product)
     archive = Path(archive)
     with archive.open("rb") as source, tempfile.TemporaryFile(mode="w+b") as snapshot:
         if archive.name != asset["name"] or os.fstat(source.fileno()).st_size != asset["size"]:
@@ -175,7 +175,7 @@ def _extract_archive(archive, manifest, destination, *, validator, channel):
                 stream.extractall(output, members=members, filter="data")
                 app = output / bundle_name
                 _contained_links(app)
-                if _bundle_metadata(app, manifest["version"]) != manifest.get("minimum_macos"):
+                if _bundle_metadata(app, manifest["version"], product) != manifest.get("minimum_macos"):
                     raise ValueError("Candidate deployment metadata mismatch")
                 validator(app)
                 if destination.exists() or destination.is_symlink(): raise FileExistsError(destination)
@@ -187,6 +187,6 @@ def extract_development_archive(archive, manifest, destination, *, validator=val
     return _extract_archive(archive, manifest, destination, validator=validator, channel="development")
 
 
-def extract_release_archive(archive, manifest, destination, *, validator=validate_signature):
+def extract_release_archive(archive, manifest, destination, *, validator=validate_signature, product=FALLBACK):
     """Stage a stable contract; this never approves publication or installs it."""
-    return _extract_archive(archive, manifest, destination, validator=validator, channel="stable")
+    return _extract_archive(archive, manifest, destination, validator=validator, channel="stable", product=product)

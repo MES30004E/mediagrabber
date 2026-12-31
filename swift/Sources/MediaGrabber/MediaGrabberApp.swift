@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 struct MediaGrabberApp: App {
     @StateObject private var library = MediaGrabberApp.makeLibrary()
     @StateObject private var readiness = NativeReadinessCheck()
+    @StateObject private var updater = AppUpdater.bundled()
     @State private var journal = MediaGrabberApp.transferJournal()
     @AppStorage("NativeAppearance-v1") private var savedAppearance = NativeAppearance.system.rawValue
     @AppStorage("NativeDefaultDownloadFolder-v1") private var savedDownloadFolder = Data()
@@ -79,6 +80,7 @@ struct MediaGrabberApp: App {
             let service = previewService()
             MainWorkspace(service: service, library: library, journal: journal, allowsTransfers: allowsTransfers(service), readiness: readiness,
                           savedDownloadFolder: $savedDownloadFolder)
+                .modifier(UpdateNotice(updater: updater))
                 .onAppear { applyAppearance(NativeAppearance(savedValue: savedAppearance)) }
                 .onChange(of: savedAppearance) { value in applyAppearance(NativeAppearance(savedValue: value)) }
         }
@@ -90,7 +92,7 @@ struct MediaGrabberApp: App {
                     savedAppearance = value.rawValue
                     applyAppearance(value)
                 }
-            ), savedDownloadFolder: $savedDownloadFolder, readiness: readiness, service: service,
+            ), savedDownloadFolder: $savedDownloadFolder, readiness: readiness, updater: updater, service: service,
                transfersEnabled: journal != nil && allowsTransfers(service))
             .onAppear { applyAppearance(NativeAppearance(savedValue: savedAppearance)) }
         }
@@ -238,7 +240,7 @@ private struct MainWorkspace: View {
                 }
                 if let conversionWorker {
                     ConversionWorkspace(worker: conversionWorker, library: library, requestedSource: $conversionInput,
-                                        isVisible: destination == .convert)
+                                        isVisible: destination == .convert, activity: readiness)
                         .opacity(destination == .convert ? 1 : 0)
                         .allowsHitTesting(destination == .convert)
                         .accessibilityHidden(destination != .convert)

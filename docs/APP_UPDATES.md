@@ -1,4 +1,77 @@
-# Application update staging — not installation
+# Application updates
+
+The native app can check, download, install and undo an update. The Python
+fallback can only download and verify one. No release has been published, so
+neither has updated from a real one.
+
+## Native app
+
+Settings > Updates runs one-shot commands of the bundled worker
+(`MediaGrabberWorker --app-update …`, `native_app_update.py`). They are separate
+from the JSONL worker protocol. `AppUpdater.swift` turns their fixed reason words
+into messages; paths and error text are never passed to the screen.
+
+| Step | What happens |
+| --- | --- |
+| `check` | Reads release metadata only, when the user clicks. There are no automatic checks. |
+| `stage` | Downloads and verifies the app as described below, then records a digest of its exact contents. |
+| `prepare` | While the app is open: re-verifies the download, and checks the folder, free space and a real test swap. Copies the running version's worker into the update folder as `MediaGrabberUpdater`. |
+| `run` | The helper waits up to 2 minutes for the app to quit, verifies again, swaps the apps, and reopens. |
+| `recover` | Works out what an interrupted update left behind. Also reports the last result. |
+
+**Route.** Requests use the Mac's normal connection and system proxy settings, not
+the proxy or Tor route chosen in Download. The screen says so.
+
+**Where files go.** Downloads and records live in
+`~/Library/Application Support/MediaGrabber/AppUpdates`. When the app is on another
+drive they go in `.MediaGrabber Updates` beside it, so an update does not fill the
+Mac's own drive.
+
+**Separate releases.** Native files are `native-release.json` and
+`MediaGrabber-Native-VERSION-macos-arm64.tar.gz`; the fallback keeps
+`release.json`. One GitHub release may hold both, and neither app accepts the
+other's files or bundle identifier.
+
+**Replacement.** The new app is copied into a private `.mediagrabber-update-*`
+folder beside the current one, then `renamex_np(RENAME_SWAP)` exchanges the two in
+one step. The app's location is never empty. Volumes that cannot do this are
+refused before the app quits, as are App Translocation and folders the user
+cannot change. Nothing asks for an administrator password.
+
+**Active work.** Install and Go Back are unavailable during a review, download or
+conversion in any window. The helper never closes the app. If any process from
+the app is still running after 2 minutes, nothing is replaced. The Companion host
+is the one exception, because Chrome owns it.
+
+**If the new version does not open.** The app leaves a marker once its window
+appears. If the marker is missing after a minute and the app is not running, the
+helper swaps the old version back and reopens it. A slow app that is running is
+left alone.
+
+**Previous version.** One is kept, and Go Back can restore it. An older one is
+removed only after a newer version has opened, and only from a folder this
+updater made whose identity still matches. User media is never touched.
+
+**Interruptions.** `install.json` records the identity of both apps before the
+swap. `recover` compares it with what is really there. If the app in place is
+neither one, it changes nothing and says so.
+
+### Trust limit
+
+Checks prove that the download matches what the GitHub release lists. They do not
+prove who published it: apps are ad-hoc signed, and anyone able to publish a
+release to the repository could publish an app. Before the first real release,
+sign the manifest with a key kept off GitHub, or use a Developer ID, and check it
+here. See R07 in the [backlog](FEATURE_BACKLOG.md).
+
+### Checks
+
+`tests/test_native_app_update.py` covers failures at each step, interruption
+before and after the swap, damaged records and a real signed miniature app.
+`AppUpdaterTests` covers the screen's model. `scripts/check_native_update.py`
+updates a packaged app for real with made-up releases, in a folder of its own.
+
+## Python fallback: staging, not installation
 
 Settings → Updates offers **Stage verified stable app** and cancellation through
 the existing TaskManager worker lifecycle. Staging does not Apply unrelated

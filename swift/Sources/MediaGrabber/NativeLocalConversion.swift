@@ -73,7 +73,7 @@ enum NativeLocalConversion {
 
     /// Serialize the cancellation handler and normal cleanup. Only the read
     /// end is inherited by the worker; closing the writer asks it to stop.
-    private final class OwnerPipe: @unchecked Sendable {
+    final class OwnerPipe: @unchecked Sendable {
         let input = Pipe()
         private let lock = NSLock()
         private var closed = false

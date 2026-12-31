@@ -4,7 +4,9 @@ from __future__ import annotations
 import copy
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+import errno
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -21,7 +23,7 @@ import urllib.request
 from uuid import uuid4
 
 from .app_archives import APP_NAME, LEGACY_APP_NAME, MAX_ARCHIVE_BYTES, _asset_name, _validate_manifest, extract_release_archive
-from .app_installation import validate_signature
+from .app_installation import FALLBACK, NATIVE, validate_signature
 from .logging_setup import redact_secrets
 
 API = "https://api.github.com/repos/MES30004E/mediagrabber/releases/latest"
@@ -30,8 +32,25 @@ HEADERS = {"User-Agent": "MediaGrabber/0.1", "Accept": "application/vnd.github+j
            "X-GitHub-Api-Version": "2026-03-10"}
 
 
+# Names this updater may request, for either product.
+RELEASE_FILES = {FALLBACK.manifest_name, NATIVE.manifest_name}
+
+
 class AppUpdateError(RuntimeError):
-    pass
+    def __init__(self, message, reason="invalid_release"):
+        super().__init__(message)
+        self.reason = reason
+
+
+def failure_reason(error) -> str:
+    """A fixed word for the app to explain; never the error's own text."""
+    if isinstance(error, AppUpdateError): return error.reason
+    if isinstance(error, InterruptedError): return "cancelled"
+    if isinstance(error, urllib.error.HTTPError):
+        return {403: "rate_limited", 404: "no_release", 429: "rate_limited"}.get(error.code, "offline")
+    if isinstance(error, (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError)): return "offline"
+    if isinstance(error, OSError): return "disk_full" if error.errno in (errno.ENOSPC, errno.EDQUOT) else "storage"
+    return "invalid_release"
 
 
 def _version(value):
@@ -63,7 +82,8 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
 def _open(url):
     if url != API:
         match = re.fullmatch(re.escape(REPOSITORY) + r"/releases/download/v([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})/([^/]+)", url)
-        if not match or match[2] not in ("release.json", _asset_name(match[1]), _asset_name(match[1], legacy=True)):
+        if not match or match[2] not in {*RELEASE_FILES, _asset_name(match[1]), _asset_name(match[1], legacy=True),
+                                         _asset_name(match[1], product=NATIVE)}:
             raise AppUpdateError("Unapproved app release source")
     return urllib.request.build_opener(_SafeRedirect(url)).open(urllib.request.Request(url, headers=HEADERS), timeout=15)
 
@@ -98,8 +118,9 @@ def download(url, destination, expected_size, cancel, progress):
 
 
 class AppUpdateManager:
-    def __init__(self, root, installed_version, *, fetcher=fetch, downloader=download, validator=validate_signature, platform_info=None):
+    def __init__(self, root, installed_version, *, fetcher=fetch, downloader=download, validator=validate_signature, platform_info=None, product=FALLBACK):
         self.root = Path(root).absolute(); self.installed_version = installed_version
+        self.product = product
         self.fetcher, self.downloader, self.validator = fetcher, downloader, validator
         self.platform_info = platform_info or (lambda: (sys.platform, platform.machine(), platform.mac_ver()[0]))
         self._operation_lock = threading.Lock(); self._state_lock = threading.RLock()
@@ -156,7 +177,9 @@ class AppUpdateManager:
         assets = release.get("assets")
         if not isinstance(assets, list) or len(assets) > 200: raise AppUpdateError("Invalid release assets")
         matches = [entry for entry in assets if isinstance(entry, dict) and entry.get("name") == name]
-        if len(matches) != 1: raise AppUpdateError("Required app release asset missing or duplicated")
+        if len(matches) != 1:
+            # A release for the other product simply has nothing for this one.
+            raise AppUpdateError("Required app release asset missing or duplicated", "invalid_release" if matches else "no_release")
         asset = matches[0]
         if (asset.get("state") != "uploaded" or asset.get("browser_download_url") != f"{REPOSITORY}/releases/download/v{version}/{name}" or
                 type(asset.get("size")) is not int or not 0 < asset["size"] <= maximum or
@@ -169,47 +192,74 @@ class AppUpdateManager:
         if not isinstance(data, bytes) or len(data) > limit: raise AppUpdateError("App metadata response exceeds limit")
         return json.loads(data, object_pairs_hook=_unique_object), data
 
+    def _latest(self, cancel, progress):
+        """Read and check release metadata only. Nothing is written or downloaded."""
+        with self._state_lock:
+            if time.time() < self._state["retry_until"]: raise AppUpdateError("App update rate limited; retry later", "rate_limited")
+        _cancelled(cancel)
+        system, architecture, os_version = self.platform_info()
+        if system != "darwin" or architecture != "arm64": raise AppUpdateError("App updates require Apple Silicon macOS", "incompatible")
+        progress({"stage": "Checking stable app release"})
+        release, _ = self._json(API, 2_097_152)
+        if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False:
+            raise AppUpdateError("No supported stable app release confirmed")
+        tag = release.get("tag_name")
+        if not isinstance(tag, str) or not tag.startswith("v"): raise AppUpdateError("Invalid app release tag")
+        version = tag[1:]
+        if _version(version) <= _version(self.installed_version): raise AppUpdateError("No newer stable app release", "current")
+        if release.get("html_url") != f"{REPOSITORY}/releases/tag/{tag}": raise AppUpdateError("Unexpected app release repository")
+        manifest_asset = self._asset(release, self.product.manifest_name, version, 65536)
+        _cancelled(cancel)
+        manifest, raw = self._json(manifest_asset["browser_download_url"], 65536)
+        if len(raw) != manifest_asset["size"] or "sha256:" + hashlib.sha256(raw).hexdigest() != manifest_asset["digest"]:
+            raise AppUpdateError("App release manifest integrity check failed")
+        asset = _validate_manifest(manifest, channel="stable", product=self.product)
+        binary_asset = self._asset(release, asset["name"], version, MAX_ARCHIVE_BYTES)
+        if manifest["version"] != version or asset["size"] != binary_asset["size"] or "sha256:" + asset["sha256"] != binary_asset["digest"]:
+            raise AppUpdateError("App release manifest does not match its release assets")
+        minimum = manifest.get("minimum_macos")
+        if not isinstance(minimum, str) or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}", minimum): raise AppUpdateError("Invalid minimum macOS version")
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", os_version or "") or tuple(map(int, os_version.split("."))) < tuple(map(int, minimum.split("."))):
+            raise AppUpdateError("App release is incompatible with this macOS version", "incompatible")
+        _cancelled(cancel)
+        return version, manifest, raw, asset, binary_asset
+
+    def check_latest(self, cancel) -> dict:
+        """Report a newer compatible release without downloading or staging it."""
+        try: version, _manifest, _raw, asset, _binary = self._latest(cancel, lambda _event: None)
+        except Exception as error:
+            self._remember_rate_limit(error)
+            with self._state_lock:
+                if isinstance(error, urllib.error.HTTPError): self._save()
+            raise AppUpdateError(redact_secrets(str(error))[:500] or type(error).__name__, failure_reason(error)) from None
+        return {"version": version, "size": asset["size"]}
+
+    def _remember_rate_limit(self, error):
+        if not isinstance(error, urllib.error.HTTPError) or error.code not in (403, 429): return
+        delay = 60
+        try: delay = max(delay, float((error.headers or {}).get("Retry-After", 0)))
+        except (ValueError, TypeError):
+            try: delay = max(delay, parsedate_to_datetime(error.headers["Retry-After"]).timestamp() - time.time())
+            except (KeyError, ValueError, TypeError): pass
+        if (error.headers or {}).get("X-RateLimit-Remaining") == "0":
+            try: delay = max(delay, float(error.headers["X-RateLimit-Reset"]) - time.time())
+            except (KeyError, ValueError, TypeError): pass
+        with self._state_lock: self._state["retry_until"] = time.time() + min(delay, 604800)
+
     def stage_latest(self, cancel, progress):
-        if not self._operation_lock.acquire(blocking=False): raise AppUpdateError("App update staging already in progress")
+        if not self._operation_lock.acquire(blocking=False): raise AppUpdateError("App update staging already in progress", "busy")
         pending = None
         try:
-            with self._state_lock:
-                if time.time() < self._state["retry_until"]: raise AppUpdateError("App update rate limited; retry later")
-            _cancelled(cancel)
-            system, architecture, os_version = self.platform_info()
-            if system != "darwin" or architecture != "arm64": raise AppUpdateError("App updates require Apple Silicon macOS")
-            progress({"stage": "Checking stable app release"})
-            release, _ = self._json(API, 2_097_152)
-            if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False:
-                raise AppUpdateError("No supported stable app release confirmed")
-            tag = release.get("tag_name")
-            if not isinstance(tag, str) or not tag.startswith("v"): raise AppUpdateError("Invalid app release tag")
-            version = tag[1:]
-            if _version(version) <= _version(self.installed_version): raise AppUpdateError("No newer stable app release")
-            if release.get("html_url") != f"{REPOSITORY}/releases/tag/{tag}": raise AppUpdateError("Unexpected app release repository")
-            manifest_asset = self._asset(release, "release.json", version, 65536)
-            _cancelled(cancel)
-            manifest, raw = self._json(manifest_asset["browser_download_url"], 65536)
-            if len(raw) != manifest_asset["size"] or "sha256:" + hashlib.sha256(raw).hexdigest() != manifest_asset["digest"]:
-                raise AppUpdateError("App release manifest integrity check failed")
-            asset = _validate_manifest(manifest, channel="stable")
-            binary_asset = self._asset(release, asset["name"], version, MAX_ARCHIVE_BYTES)
-            if manifest["version"] != version or asset["size"] != binary_asset["size"] or "sha256:" + asset["sha256"] != binary_asset["digest"]:
-                raise AppUpdateError("App release manifest does not match its release assets")
-            minimum = manifest.get("minimum_macos")
-            if not isinstance(minimum, str) or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}", minimum): raise AppUpdateError("Invalid minimum macOS version")
-            if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", os_version or "") or tuple(map(int, os_version.split("."))) < tuple(map(int, minimum.split("."))):
-                raise AppUpdateError("App release is incompatible with this macOS version")
-            _cancelled(cancel)
+            version, manifest, raw, asset, binary_asset = self._latest(cancel, progress)
             with self._state_lock: self._save()
             with tempfile.TemporaryDirectory(prefix=".stage-", dir=self.root) as temporary:
                 stage = Path(temporary); archive = stage / asset["name"]
                 self.downloader(binary_asset["browser_download_url"], archive, asset["size"], cancel, progress)
                 _cancelled(cancel)
                 progress({"stage": "Verifying archive and staged application"})
-                extract_release_archive(archive, manifest, stage / "extracted", validator=self.validator)
+                extract_release_archive(archive, manifest, stage / "extracted", validator=self.validator, product=self.product)
                 _cancelled(cancel)
-                (stage / "release.json").write_bytes(raw)
+                (stage / self.product.manifest_name).write_bytes(raw)
                 destination = self.root / ("stage-" + uuid4().hex)
                 stage.rename(destination)
                 pending = destination
@@ -229,17 +279,8 @@ class AppUpdateManager:
             with self._state_lock:
                 self._state["last_error"] = "" if isinstance(error, InterruptedError) else message
                 self._state["status"] = "Staging cancelled; nothing installed" if isinstance(error, InterruptedError) else "App update staging failed; nothing installed"
-                if isinstance(error, urllib.error.HTTPError) and error.code in (403, 429):
-                    delay = 60
-                    try: delay = max(delay, float((error.headers or {}).get("Retry-After", 0)))
-                    except (ValueError, TypeError):
-                        try: delay = max(delay, parsedate_to_datetime(error.headers["Retry-After"]).timestamp() - time.time())
-                        except (KeyError, ValueError, TypeError): pass
-                    if (error.headers or {}).get("X-RateLimit-Remaining") == "0":
-                        try: delay = max(delay, float(error.headers["X-RateLimit-Reset"]) - time.time())
-                        except (KeyError, ValueError, TypeError): pass
-                    self._state["retry_until"] = time.time() + min(delay, 604800)
+                self._remember_rate_limit(error)
                 try: self._save()
                 except OSError: message += "; staging status could not be saved"
-            raise AppUpdateError(message) from None
+            raise AppUpdateError(message, failure_reason(error)) from None
         finally: self._operation_lock.release()

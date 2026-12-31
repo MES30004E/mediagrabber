@@ -8,6 +8,7 @@ struct ConversionWorkspace: View {
     @ObservedObject var library: LibraryStore
     @Binding var requestedSource: URL?
     let isVisible: Bool
+    let activity: NativeReadinessCheck
     @State private var source: URL?
     @State private var destination: URL?
     @State private var choosingSource = false
@@ -186,6 +187,7 @@ struct ConversionWorkspace: View {
     private func convert() {
         guard isVisible, !converting, let source, let destination else { return }
         converting = true
+        activity.beginConversion()
         stopping = false
         percent = nil
         let selectedPreset = preset
@@ -200,6 +202,7 @@ struct ConversionWorkspace: View {
                 if sourceAccess { source.stopAccessingSecurityScopedResource() }
                 if destinationAccess { destination.stopAccessingSecurityScopedResource() }
                 converting = false
+                activity.endConversion()
                 stopping = false
                 conversion = nil
             }

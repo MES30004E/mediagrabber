@@ -37,6 +37,7 @@ struct NativeSettings: View {
     @Binding var appearance: NativeAppearance
     @Binding var savedDownloadFolder: Data
     let readiness: NativeReadinessCheck
+    let updater: AppUpdater
     let service: PreviewService?
     let transfersEnabled: Bool
 
@@ -58,6 +59,8 @@ struct NativeSettings: View {
                 .padding(20)
             }
             .tabItem { Label("Setup", systemImage: "checkmark.circle") }
+            UpdateSettings(updater: updater, activity: readiness)
+                .tabItem { Label("Updates", systemImage: "arrow.down.app") }
         }
         .frame(width: 440, height: 365)
     }
