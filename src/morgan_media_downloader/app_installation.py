@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -30,10 +31,26 @@ class Product:
     archive_prefix: str
     manifest_name: str
     accepts_legacy_name: bool = False
+    signature_name: str = ""  # Required beside the manifest when set.
 
 
 FALLBACK = Product(FALLBACK_BUNDLE_ID, FALLBACK_EXECUTABLES, DISPLAY_NAME, "release.json", True)
-NATIVE = Product("com.mediagrabber.preview", (DISPLAY_NAME,), f"{DISPLAY_NAME}-Native", "native-release.json")
+NATIVE = Product("com.mediagrabber.preview", (DISPLAY_NAME,), f"{DISPLAY_NAME}-Native", "native-release.json",
+                 signature_name="native-release.json.sig")
+
+
+def tree_digest(app: Path) -> str:
+    """Identify exact bundle contents, so a changed or partial copy is noticed."""
+    digest = hashlib.sha256()
+    for path in [app, *sorted(app.rglob("*"))]:
+        info = path.lstat()
+        kind = "l" if stat.S_ISLNK(info.st_mode) else "d" if stat.S_ISDIR(info.st_mode) else "f"
+        name = str(path.relative_to(app))
+        digest.update(json.dumps([kind, name, bool(info.st_mode & 0o100) if kind == "f" else False]).encode())
+        if kind == "l": digest.update(os.readlink(path).encode() + b"\0")
+        elif kind == "f":
+            with path.open("rb") as stream: digest.update(hashlib.file_digest(stream, "sha256").digest())
+    return digest.hexdigest()
 
 
 class InstallationError(RuntimeError):

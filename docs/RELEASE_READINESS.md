@@ -78,6 +78,8 @@ signing or notarisation. No artefact was published or installed.
 
 ## Release blockers
 
+Steps and keys: [RELEASE_PROCESS.md](RELEASE_PROCESS.md).
+
 - Q01/Q11: remaining multi-second GUI gaps and long-lived retention unresolved.
 - Q08–Q10: complete duplicate/archive, interruption and queued-edit acceptance.
 - U/RB/V: professional design, full visible rebrand and genuine local playback.

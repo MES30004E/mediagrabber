@@ -25,6 +25,7 @@ from uuid import uuid4
 from .app_archives import APP_NAME, LEGACY_APP_NAME, MAX_ARCHIVE_BYTES, _asset_name, _validate_manifest, extract_release_archive
 from .app_installation import FALLBACK, NATIVE, validate_signature
 from .logging_setup import redact_secrets
+from .release_signing import MAX_SIGNATURE_BYTES, SignatureError, verify as verify_release
 
 API = "https://api.github.com/repos/MES30004E/mediagrabber/releases/latest"
 REPOSITORY = "https://github.com/MES30004E/mediagrabber"
@@ -33,7 +34,7 @@ HEADERS = {"User-Agent": "MediaGrabber/0.1", "Accept": "application/vnd.github+j
 
 
 # Names this updater may request, for either product.
-RELEASE_FILES = {FALLBACK.manifest_name, NATIVE.manifest_name}
+RELEASE_FILES = {FALLBACK.manifest_name, NATIVE.manifest_name, NATIVE.signature_name}
 
 
 class AppUpdateError(RuntimeError):
@@ -118,9 +119,10 @@ def download(url, destination, expected_size, cancel, progress):
 
 
 class AppUpdateManager:
-    def __init__(self, root, installed_version, *, fetcher=fetch, downloader=download, validator=validate_signature, platform_info=None, product=FALLBACK):
+    def __init__(self, root, installed_version, *, fetcher=fetch, downloader=download, validator=validate_signature, platform_info=None, product=FALLBACK,
+                 trusted_key=None):
         self.root = Path(root).absolute(); self.installed_version = installed_version
-        self.product = product
+        self.product, self.trusted_key = product, trusted_key
         self.fetcher, self.downloader, self.validator = fetcher, downloader, validator
         self.platform_info = platform_info or (lambda: (sys.platform, platform.machine(), platform.mac_ver()[0]))
         self._operation_lock = threading.Lock(); self._state_lock = threading.RLock()
@@ -192,6 +194,13 @@ class AppUpdateManager:
         if not isinstance(data, bytes) or len(data) > limit: raise AppUpdateError("App metadata response exceeds limit")
         return json.loads(data, object_pairs_hook=_unique_object), data
 
+    def _bytes(self, asset, limit):
+        data = self.fetcher(asset["browser_download_url"], limit)
+        if not isinstance(data, bytes) or len(data) > limit: raise AppUpdateError("App metadata response exceeds limit")
+        if len(data) != asset["size"] or "sha256:" + hashlib.sha256(data).hexdigest() != asset["digest"]:
+            raise AppUpdateError("App release manifest integrity check failed")
+        return data
+
     def _latest(self, cancel, progress):
         """Read and check release metadata only. Nothing is written or downloaded."""
         with self._state_lock:
@@ -199,6 +208,8 @@ class AppUpdateManager:
         _cancelled(cancel)
         system, architecture, os_version = self.platform_info()
         if system != "darwin" or architecture != "arm64": raise AppUpdateError("App updates require Apple Silicon macOS", "incompatible")
+        if self.product.signature_name and not self.trusted_key:
+            raise AppUpdateError("This build has no key to check a release with", "no_key")
         progress({"stage": "Checking stable app release"})
         release, _ = self._json(API, 2_097_152)
         if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False:
@@ -210,9 +221,14 @@ class AppUpdateManager:
         if release.get("html_url") != f"{REPOSITORY}/releases/tag/{tag}": raise AppUpdateError("Unexpected app release repository")
         manifest_asset = self._asset(release, self.product.manifest_name, version, 65536)
         _cancelled(cancel)
-        manifest, raw = self._json(manifest_asset["browser_download_url"], 65536)
-        if len(raw) != manifest_asset["size"] or "sha256:" + hashlib.sha256(raw).hexdigest() != manifest_asset["digest"]:
-            raise AppUpdateError("App release manifest integrity check failed")
+        raw = self._bytes(manifest_asset, 65536)
+        signature = b""
+        if self.product.signature_name:
+            # Nothing in the manifest is read until its signature is accepted.
+            signature = self._bytes(self._asset(release, self.product.signature_name, version, MAX_SIGNATURE_BYTES), MAX_SIGNATURE_BYTES)
+            try: verify_release(raw, signature, self.trusted_key)
+            except SignatureError: raise AppUpdateError("App release is not signed by the expected publisher", "untrusted") from None
+        manifest = json.loads(raw, object_pairs_hook=_unique_object)
         asset = _validate_manifest(manifest, channel="stable", product=self.product)
         binary_asset = self._asset(release, asset["name"], version, MAX_ARCHIVE_BYTES)
         if manifest["version"] != version or asset["size"] != binary_asset["size"] or "sha256:" + asset["sha256"] != binary_asset["digest"]:
@@ -222,11 +238,11 @@ class AppUpdateManager:
         if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", os_version or "") or tuple(map(int, os_version.split("."))) < tuple(map(int, minimum.split("."))):
             raise AppUpdateError("App release is incompatible with this macOS version", "incompatible")
         _cancelled(cancel)
-        return version, manifest, raw, asset, binary_asset
+        return version, manifest, (raw, signature), asset, binary_asset
 
     def check_latest(self, cancel) -> dict:
         """Report a newer compatible release without downloading or staging it."""
-        try: version, _manifest, _raw, asset, _binary = self._latest(cancel, lambda _event: None)
+        try: version, _manifest, _files, asset, _binary = self._latest(cancel, lambda _event: None)
         except Exception as error:
             self._remember_rate_limit(error)
             with self._state_lock:
@@ -250,7 +266,7 @@ class AppUpdateManager:
         if not self._operation_lock.acquire(blocking=False): raise AppUpdateError("App update staging already in progress", "busy")
         pending = None
         try:
-            version, manifest, raw, asset, binary_asset = self._latest(cancel, progress)
+            version, manifest, (raw, signature), asset, binary_asset = self._latest(cancel, progress)
             with self._state_lock: self._save()
             with tempfile.TemporaryDirectory(prefix=".stage-", dir=self.root) as temporary:
                 stage = Path(temporary); archive = stage / asset["name"]
@@ -260,6 +276,7 @@ class AppUpdateManager:
                 extract_release_archive(archive, manifest, stage / "extracted", validator=self.validator, product=self.product)
                 _cancelled(cancel)
                 (stage / self.product.manifest_name).write_bytes(raw)
+                if self.product.signature_name: (stage / self.product.signature_name).write_bytes(signature)
                 destination = self.root / ("stage-" + uuid4().hex)
                 stage.rename(destination)
                 pending = destination

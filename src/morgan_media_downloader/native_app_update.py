@@ -10,7 +10,6 @@ from __future__ import annotations
 import ctypes
 from datetime import datetime, timezone
 import errno
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -25,9 +24,11 @@ import tempfile
 import threading
 import time
 
-from .app_archives import _bundle_metadata
-from .app_installation import NATIVE, InstallationError, _installation_lock, check_destination, copy_bundle, validate_signature
+from .app_archives import _bundle_metadata, _validate_manifest
+from .app_installation import (NATIVE, InstallationError, _installation_lock, check_destination, copy_bundle, tree_digest,
+                               validate_signature)
 from .app_updates import AppUpdateError, AppUpdateManager, _version, download, failure_reason, fetch
+from .release_signing import MAX_SIGNATURE_BYTES, SignatureError, app_key, verify as verify_release
 
 JOURNAL = "install.json"
 MAX_JOURNAL_BYTES = 16384
@@ -56,6 +57,7 @@ def validate_native_bundle(app: Path):
     if (info.get("MediaGrabberMediaPackaging") != "embedded-worker" or worker.is_symlink()
             or not worker.is_file() or not os.access(worker, os.X_OK)):
         raise InstallationError("The candidate app is incomplete")
+    if app_key(app) is None: raise InstallationError("The candidate app could not check its next update")
 
 
 def bundle_version(app: Path) -> str:
@@ -66,20 +68,6 @@ def bundle_version(app: Path) -> str:
         return version
     except (OSError, ValueError, TypeError, AppUpdateError, plistlib.InvalidFileException):
         raise UpdateFailure("not_mediagrabber") from None
-
-
-def tree_digest(app: Path) -> str:
-    """Identify exact bundle contents, so a changed or partial copy is noticed."""
-    digest = hashlib.sha256()
-    for path in [app, *sorted(app.rglob("*"))]:
-        info = path.lstat()
-        kind = "l" if stat.S_ISLNK(info.st_mode) else "d" if stat.S_ISDIR(info.st_mode) else "f"
-        name = str(path.relative_to(app))
-        digest.update(json.dumps([kind, name, bool(info.st_mode & 0o100) if kind == "f" else False]).encode())
-        if kind == "l": digest.update(os.readlink(path).encode() + b"\0")
-        elif kind == "f":
-            with path.open("rb") as stream: digest.update(hashlib.file_digest(stream, "sha256").digest())
-    return digest.hexdigest()
 
 
 def swap(first: Path, second: Path):
@@ -141,32 +129,45 @@ class NativeUpdate:
 
     # Checking and downloading
 
-    def manager(self, installed: str) -> AppUpdateManager:
-        return AppUpdateManager(self.root, installed, fetcher=self.fetcher, downloader=self.downloader,
-                                validator=self.validator, platform_info=self.platform_info, product=NATIVE)
+    def manager(self, app) -> AppUpdateManager:
+        app = Path(app)
+        return AppUpdateManager(self.root, bundle_version(app), trusted_key=app_key(app), fetcher=self.fetcher, downloader=self.downloader,
+                                validator=self.validator,
+                                platform_info=self.platform_info, product=NATIVE)
 
-    def check(self, installed, cancel) -> dict:
-        found = self.manager(installed).check_latest(cancel)
+    def check(self, app, cancel) -> dict:
+        found = self.manager(app).check_latest(cancel)
         return {"state": "available", "version": found["version"], "size": found["size"]}
 
-    def stage(self, installed, cancel, progress) -> dict:
-        manager = self.manager(installed)
+    def stage(self, app, cancel, progress) -> dict:
+        manager = self.manager(app)
         superseded = manager.describe()["stage_directory"]
         result = manager.stage_latest(cancel, progress)
-        app = Path(result["staged_path"])
-        self._write("staged.json", {"directory": result["stage_directory"], "version": result["staged_version"],
-                                    "digest": tree_digest(app)})
+        self._write("staged.json", {"directory": result["stage_directory"], "version": result["staged_version"]})
         if superseded and superseded != result["stage_directory"]:
             shutil.rmtree(self.root / superseded, ignore_errors=True)
         return {"state": "staged", "version": result["staged_version"]}
 
-    def staged(self):
-        """The downloaded app, only if it is still exactly what was checked."""
-        record = self._read("staged.json")
-        directory, version, digest = record.get("directory"), record.get("version"), record.get("digest")
-        if not (isinstance(directory, str) and re.fullmatch(r"stage-[0-9a-f]{32}", directory)
-                and isinstance(digest, str) and isinstance(version, str)):
+    def staged(self, target: Path):
+        """The downloaded app, only if it is still exactly what was signed.
+
+        What it must contain comes from the signed manifest each time, checked
+        with the installed app's key, never from this updater's own notes.
+        """
+        directory = self._read("staged.json").get("directory")
+        if not isinstance(directory, str) or not re.fullmatch(r"stage-[0-9a-f]{32}", directory):
             raise UpdateFailure("not_downloaded")
+        key = app_key(target)
+        if key is None: raise UpdateFailure("no_key")
+        try:
+            raw = self._file(f"{directory}/{NATIVE.manifest_name}", 65536)
+            verify_release(raw, self._file(f"{directory}/{NATIVE.signature_name}", MAX_SIGNATURE_BYTES), key)
+            manifest = json.loads(raw)
+            _validate_manifest(manifest, channel="stable", product=NATIVE)
+        except OSError: raise UpdateFailure("not_downloaded") from None
+        except SignatureError: raise UpdateFailure("untrusted") from None
+        except (ValueError, TypeError): raise UpdateFailure("changed") from None
+        version, digest = manifest["version"], manifest["bundle_sha256"]
         app = self.root / directory / "extracted" / "MediaGrabber.app"
         if app.is_symlink() or not app.is_dir() or not app.resolve().is_relative_to(self.root):
             raise UpdateFailure("not_downloaded")
@@ -209,7 +210,7 @@ class NativeUpdate:
     def _source(self, action, target, record):
         if action == "restore": return self._previous(target, record)
         if action != "install": raise UpdateFailure("failed")
-        app, version, digest = self.staged()
+        app, version, digest = self.staged(target)
         if _version(version) <= _version(bundle_version(target)): raise UpdateFailure("current")
         return app, version, digest
 
@@ -392,11 +393,15 @@ class NativeUpdate:
         except (KeyError, TypeError): pass
         return {key: value if isinstance(value, str) else "" for key, value in result.items()}
 
+    def _file(self, name, limit) -> bytes:
+        descriptor = os.open(self.root / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, "rb") as stream: data = stream.read(limit + 1)
+        if len(data) > limit: raise ValueError("Update record is too large")
+        return data
+
     def _read(self, name) -> dict:
         try:
-            descriptor = os.open(self.root / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            with os.fdopen(descriptor, "rb") as stream: data = stream.read(MAX_JOURNAL_BYTES + 1)
-            value = json.loads(data) if len(data) <= MAX_JOURNAL_BYTES else {}
+            value = json.loads(self._file(name, MAX_JOURNAL_BYTES))
             return value if isinstance(value, dict) else {}
         except (OSError, ValueError, RecursionError): return {}
 

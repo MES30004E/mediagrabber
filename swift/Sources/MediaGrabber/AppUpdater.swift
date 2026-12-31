@@ -84,7 +84,7 @@ final class AppUpdater: ObservableObject {
     @discardableResult
     func check() -> Task<Void, Never>? {
         start(.checking) { backend in
-            let found = try await backend.run(["check", backend.root.path, backend.installedVersion], { _ in })
+            let found = try await backend.run(["check", backend.root.path, backend.app.path], { _ in })
             guard found.state == "available", let version = Self.version(found.version) else {
                 return self.finish(.idle, Self.explain(found.reason))
             }
@@ -97,7 +97,7 @@ final class AppUpdater: ObservableObject {
         guard case .available = phase else { return nil }
         let offer = phase
         return start(.downloading(nil)) { backend in
-            let result = try await backend.run(["stage", backend.root.path, backend.installedVersion]) { event in
+            let result = try await backend.run(["stage", backend.root.path, backend.app.path]) { event in
                 Task { @MainActor in self.observe(event) }
             }
             if result.state == "staged", let version = Self.version(result.version) {
@@ -210,6 +210,8 @@ final class AppUpdater: ObservableObject {
         case "disk_full": return "There isn’t enough free space for the update. Nothing was changed."
         case "storage": return "The update couldn’t be saved on this Mac. Nothing was changed."
         case "invalid_release", "changed", "invalid_app": return "The update didn’t pass its safety checks, so it wasn’t installed."
+        case "no_key": return "This copy can’t check who published an update, so it won’t install one."
+        case "untrusted": return "The update wasn’t signed by MediaGrabber’s publisher, so it wasn’t installed."
         case "not_downloaded": return "The downloaded update is no longer available. Check for updates again."
         case "no_previous": return "The previous version is no longer available."
         case "translocated": return "Move MediaGrabber to your Applications folder, open it from there, then update."

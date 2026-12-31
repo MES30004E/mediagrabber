@@ -1,0 +1,68 @@
+# Builds an unsigned, unapproved candidate when the owner pushes a version tag.
+# It holds no key and has read-only access, so it can neither sign nor publish.
+# See docs/RELEASE_PROCESS.md.
+name: Native release candidate
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-release-candidate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: The tag must match the version file
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(cat swift/VERSION)"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Install Python worker wheels
+        run: |
+          python -m pip install --only-binary=:all: -r requirements.txt
+          python -m pip check
+      - name: Update and release tests
+        run: python -m pytest -q -p no:cacheprovider tests/test_native_app_update.py tests/test_native_release.py tests/test_native_preview_bundle.py
+      - name: Build verified media tools and provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install pkgconf cairo pango nasm aom lame opus libvpx x264 x265
+          python scripts/prepare_provider_bundle.py "$RUNNER_TEMP/provider"
+          python scripts/prepare_media_bundle.py "$RUNNER_TEMP/media"
+      - name: Build the release app
+        shell: bash
+        env:
+          MEDIAGRABBER_PURPOSE: release
+        run: |
+          set -euo pipefail
+          export MEDIAGRABBER_DEVELOPER_DIR MEDIAGRABBER_SDK MEDIAGRABBER_PYTHON
+          MEDIAGRABBER_DEVELOPER_DIR="$(xcode-select -p)"
+          MEDIAGRABBER_SDK="$(xcrun --sdk macosx --show-sdk-path)"
+          MEDIAGRABBER_PYTHON="$(python -c 'import sys; print(sys.executable)')"
+          export MEDIAGRABBER_MEDIA_STAGE="$RUNNER_TEMP/media"
+          export MEDIAGRABBER_NODE="$RUNNER_TEMP/provider/bin/node"
+          export MEDIAGRABBER_NODE_LICENSE="$RUNNER_TEMP/provider/licenses/NODE_LICENSE"
+          scripts/build_local_preview.sh release "$RUNNER_TEMP/app"
+      - name: Package the unsigned candidate
+        run: python scripts/native_release.py candidate "$RUNNER_TEMP/app/MediaGrabber.app" "$RUNNER_TEMP/candidate"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsigned-candidate-${{ github.ref_name }}
+          path: ${{ runner.temp }}/candidate
+          retention-days: 7
+          if-no-files-found: error

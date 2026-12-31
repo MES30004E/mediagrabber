@@ -2,9 +2,11 @@
 
 Usage: python scripts/check_native_update.py MediaGrabber.app EMPTY_FOLDER
 
-Copies the app into the empty folder, gives it a separate home folder, then
+Makes a throwaway release key, then packages and signs each made-up release with
+the real release tool. Copies the app into the empty folder, gives it a separate
+home folder, then
 lets its own packaged helper install version 0.2.0, go back, go forward, and
-recover from a 0.3.0 that cannot open. The app passed in is never changed.
+recover from a 0.3.0 that cannot open. A release signed with another key must be refused. The app passed in is never changed.
 """
 from __future__ import annotations
 
@@ -22,22 +24,26 @@ import threading
 import time
 from uuid import uuid4
 
+from Cryptodome.PublicKey import ECC
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from morgan_media_downloader import native_app_update as native  # noqa: E402
-from morgan_media_downloader.app_archives import build_development_archive  # noqa: E402
 from morgan_media_downloader.app_installation import NATIVE  # noqa: E402
-from morgan_media_downloader.app_updates import API, REPOSITORY  # noqa: E402
+from morgan_media_downloader.app_updates import API, REPOSITORY, AppUpdateError  # noqa: E402
+from morgan_media_downloader.release_signing import UPDATE_KEY, public_text  # noqa: E402
+import native_release  # noqa: E402
 
 
 def run(*command): return subprocess.run(command, check=True, capture_output=True, text=True).stdout
 
 
-def versioned(app: Path, folder: Path, version: str, *, broken=False) -> Path:
+def versioned(app: Path, folder: Path, version: str, key, *, broken=False) -> Path:
     folder.mkdir()
     copy = folder / app.name
     run("/usr/bin/ditto", str(app), str(copy))
     path = copy / "Contents/Info.plist"
     info = plistlib.loads(path.read_bytes()); info["CFBundleShortVersionString"] = version
+    info.update({UPDATE_KEY: public_text(key), "MediaGrabberSourceRevision": "1" * 40})
     path.write_bytes(plistlib.dumps(info))
     if broken:
         source = folder / "broken.c"; source.write_text("int main(void){return 1;}\n")
@@ -48,19 +54,20 @@ def versioned(app: Path, folder: Path, version: str, *, broken=False) -> Path:
 
 class Release:
     """Answers like GitHub would, from memory."""
-    def __init__(self, app, folder, version):
-        manifest = build_development_archive(app, folder, version, "1" * 40, validator=native.validate_native_bundle, product=NATIVE)
-        self.archive = folder / manifest["asset"]["name"]
-        manifest.update(channel="stable", publication_approved=True)
-        self.manifest = json.dumps(manifest).encode()
-        files = {NATIVE.manifest_name: self.manifest, self.archive.name: self.archive.read_bytes()}
+    def __init__(self, app, folder, version, key):
+        native_release.make_candidate(app, folder / f"candidate-{version}")
+        release = folder / f"release-{version}"
+        native_release.sign_release(folder / f"candidate-{version}", key, release, approve=version, rehearsal=True)
+        self.files = {path.name: path for path in release.iterdir() if path.name.startswith(("MediaGrabber-", "native-"))}
         self.release = json.dumps({
             "tag_name": f"v{version}", "draft": False, "prerelease": False, "html_url": f"{REPOSITORY}/releases/tag/v{version}",
-            "assets": [{"name": name, "state": "uploaded", "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
-                        "browser_download_url": f"{REPOSITORY}/releases/download/v{version}/{name}"} for name, data in files.items()]}).encode()
+            "assets": [{"name": name, "state": "uploaded", "size": path.stat().st_size,
+                        "digest": "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest(),
+                        "browser_download_url": f"{REPOSITORY}/releases/download/v{version}/{name}"}
+                       for name, path in self.files.items()]}).encode()
 
-    def fetch(self, url, _limit): return self.release if url == API else self.manifest
-    def download(self, _url, destination, _size, _cancel, _progress): shutil.copyfile(self.archive, destination)
+    def fetch(self, url, _limit): return self.release if url == API else self.files[url.rsplit("/", 1)[1]].read_bytes()
+    def download(self, url, destination, _size, _cancel, _progress): shutil.copyfile(self.files[url.rsplit("/", 1)[1]], destination)
 
 
 class Check:
@@ -69,7 +76,9 @@ class Check:
         folder = folder.resolve(); self.folder = folder
         (folder / "Applications").mkdir(); self.home = folder / "home"; self.home.mkdir()
         self.target = folder / "Applications/MediaGrabber.app"
-        run("/usr/bin/ditto", str(app), str(self.target))
+        self.key = ECC.generate(curve="ed25519")  # Never written to disk.
+        original = versioned(app, folder / "app-original", native.bundle_version(app), self.key)
+        run("/usr/bin/ditto", str(original), str(self.target))
         self.root = self.home / "Library/Application Support/MediaGrabber/AppUpdates"; self.root.mkdir(parents=True)
         self.environment = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "MEDIAGRABBER_APP_UPDATE": "1",
                             "PYINSTALLER_RESET_ENVIRONMENT": "1", "HOME": str(self.home), "CFFIXED_USER_HOME": str(self.home)}
@@ -93,7 +102,7 @@ class Check:
 
     def stage(self, release):
         native.NativeUpdate(self.root, fetcher=release.fetch, downloader=release.download).stage(
-            native.bundle_version(self.target), threading.Event(), lambda _event: None)
+            self.target, threading.Event(), lambda _event: None)
 
     def replace(self, action, *, expected, version, seconds=60):
         """What the app does: prepare, start the helper, then quit."""
@@ -124,11 +133,19 @@ class Check:
 
     def main(self, app):
         first = native.bundle_version(self.target)
-        releases = {version: Release(versioned(app, self.folder / f"app-{version}", version, broken=version == "0.3.0"),
-                                     self.folder / f"release-{version}", version) for version in ("0.2.0", "0.3.0")}
+        def release(name, version, *, key=self.key, broken=False):
+            folder = self.folder / name; folder.mkdir()
+            return Release(versioned(app, folder / "app", version, key, broken=broken), folder, version, key)
+        releases = {"0.2.0": release("good", "0.2.0"), "0.3.0": release("broken", "0.3.0", broken=True)}
+        forged = release("forged", "0.4.0", key=ECC.generate(curve="ed25519"))
         os.environ["CFFIXED_USER_HOME"] = str(self.home)
         try:
             native.relaunch(self.target); self.wait(self.pids, 20, "The app did not open")
+            try: self.stage(forged)
+            except AppUpdateError as error:
+                if error.reason != "untrusted": raise
+                print("PASSED a release signed with another key was refused")
+            else: raise SystemExit("FAILED: A release signed with another key was accepted")
             self.stage(releases["0.2.0"])
             self.replace("install", expected="confirmed", version="0.2.0")
             self.replace("restore", expected="confirmed", version=first)

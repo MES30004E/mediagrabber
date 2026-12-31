@@ -14,7 +14,7 @@ into messages; paths and error text are never passed to the screen.
 | Step | What happens |
 | --- | --- |
 | `check` | Reads release metadata only, when the user clicks. There are no automatic checks. |
-| `stage` | Downloads and verifies the app as described below, then records a digest of its exact contents. |
+| `stage` | Checks the signature, then downloads and verifies the app as described below. |
 | `prepare` | While the app is open: re-verifies the download, and checks the folder, free space and a real test swap. Copies the running version's worker into the update folder as `MediaGrabberUpdater`. |
 | `run` | The helper waits up to 2 minutes for the app to quit, verifies again, swaps the apps, and reopens. |
 | `recover` | Works out what an interrupted update left behind. Also reports the last result. |
@@ -27,7 +27,7 @@ the proxy or Tor route chosen in Download. The screen says so.
 drive they go in `.MediaGrabber Updates` beside it, so an update does not fill the
 Mac's own drive.
 
-**Separate releases.** Native files are `native-release.json` and
+**Separate releases.** Native files are `native-release.json`, its `.sig` and
 `MediaGrabber-Native-VERSION-macos-arm64.tar.gz`; the fallback keeps
 `release.json`. One GitHub release may hold both, and neither app accepts the
 other's files or bundle identifier.
@@ -56,13 +56,17 @@ updater made whose identity still matches. User media is never touched.
 swap. `recover` compares it with what is really there. If the app in place is
 neither one, it changes nothing and says so.
 
-### Trust limit
+### Who published it
 
-Checks prove that the download matches what the GitHub release lists. They do not
-prove who published it: apps are ad-hoc signed, and anyone able to publish a
-release to the repository could publish an app. Before the first real release,
-sign the manifest with a key kept off GitHub, or use a Developer ID, and check it
-here. See R07 in the [backlog](FEATURE_BACKLOG.md).
+`native-release.json` must carry an Ed25519 signature from the key in the installed
+app's Info.plist (`MediaGrabberUpdateKey`). The app checks it before reading the
+manifest, and again before installing. The manifest includes a digest of the exact
+app contents, so an archive, an unpacked app or this updater's own notes edited
+later are all refused. A new version must also carry a key, or it could never
+update again. Without a key the app refuses updates and does not contact GitHub.
+
+The Python fallback has no signature check and must not be offered releases until
+it does. See [RELEASE_PROCESS.md](RELEASE_PROCESS.md) for keys and signing.
 
 ### Checks
 

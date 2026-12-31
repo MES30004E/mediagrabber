@@ -1,4 +1,6 @@
 """Native updates with made-up releases and tiny made-up apps. No network."""
+import base64
+import hashlib
 import http.client
 import io
 import json
@@ -11,9 +13,12 @@ import sys
 import threading
 import urllib.error
 
+from Cryptodome.PublicKey import ECC
+from Cryptodome.Signature import eddsa
 import pytest
 
 from morgan_media_downloader import native_app_update as native
+from morgan_media_downloader import release_signing as signing
 from morgan_media_downloader.app_archives import build_development_archive
 from morgan_media_downloader.app_installation import FALLBACK, NATIVE
 from morgan_media_downloader.app_updates import AppUpdateError, AppUpdateManager
@@ -21,10 +26,13 @@ from test_app_archives import COMMIT
 import test_app_updates
 
 TOKEN = "a" * 32
+# Throwaway keys made for this test run only.
+KEY, OTHER_KEY = ECC.generate(curve="ed25519"), ECC.generate(curve="ed25519")
+PUBLIC = signing.public_text(KEY)
 mac_only = pytest.mark.skipif(sys.platform != "darwin", reason="Uses macOS signing, copying and atomic swapping")
 
 
-def make_app(folder, version, *, body=b"fixture"):
+def make_app(folder, version, *, body=b"fixture", key=PUBLIC):
     app = folder / "MediaGrabber.app"
     (app / "Contents/MacOS").mkdir(parents=True)
     for name in ("MediaGrabber", "MediaGrabberWorker"):
@@ -33,7 +41,7 @@ def make_app(folder, version, *, body=b"fixture"):
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
         "CFBundleIdentifier": NATIVE.bundle_id, "CFBundleExecutable": "MediaGrabber", "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": version, "LSMinimumSystemVersion": "15.0",
-        "MediaGrabberMediaPackaging": "embedded-worker"}))
+        "MediaGrabberMediaPackaging": "embedded-worker", **({signing.UPDATE_KEY: key} if key else {})}))
     return app
 
 
@@ -54,17 +62,25 @@ class Releases(test_app_updates.Releases):
         self.manifest = build_development_archive(app, output, version, COMMIT, validator=complete, product=NATIVE)
         self.archive = (output / self.manifest["asset"]["name"]).read_bytes()
         self.manifest.update(channel="stable", publication_approved=True)
-        self.calls = []; self.fail = False; self.cancel_download = False
+        self.calls = []; self.fail = False; self.cancel_download = False; self.key = KEY
         page = f"https://github.com/MES30004E/mediagrabber/releases/tag/v{version}"
         self.release = {"tag_name": f"v{version}", "draft": False, "prerelease": False, "html_url": page}
         self.sync()
 
     def sync(self):
         super().sync()
+        self.signature = signing.sign(self.manifest_bytes, self.key)
         self.release["assets"][0]["name"] = NATIVE.manifest_name
+        self.release["assets"].append({"id": 3, "name": NATIVE.signature_name, "state": "uploaded", "size": len(self.signature),
+                                       "digest": "sha256:" + hashlib.sha256(self.signature).hexdigest()})
         for asset in self.release["assets"]:
             asset["browser_download_url"] = (
                 f"https://github.com/MES30004E/mediagrabber/releases/download/v{self.version}/{asset['name']}")
+
+    def fetch(self, url, limit):
+        if not url.endswith(".sig"): return super().fetch(url, limit)
+        self.calls.append(url)
+        return self.signature
 
 
 class Mac:
@@ -95,7 +111,7 @@ class Mac:
     def folders(self): return sorted(p for p in self.applications.iterdir() if p.name.startswith(native.WORK_PREFIX))
 
     def download(self, server):
-        assert self.update(server).stage(self.version(), threading.Event(), lambda _: None)["state"] == "staged"
+        assert self.update(server).stage(str(self.target), threading.Event(), lambda _: None)["state"] == "staged"
 
 
 @pytest.fixture
@@ -110,9 +126,9 @@ def installed(mac, tmp_path, version="0.2.0", token=TOKEN):
 
 def test_check_reports_a_newer_version_without_downloading_or_staging(mac, tmp_path):
     server = Releases(tmp_path)
-    result = mac.update(server).check("0.1.0", threading.Event())
+    result = mac.update(server).check(str(mac.target), threading.Event())
     assert result == {"state": "available", "version": "0.2.0", "size": len(server.archive)}
-    assert len(server.calls) == 2 and not any(url.endswith(".tar.gz") for url in server.calls)
+    assert len(server.calls) == 3 and not any(url.endswith(".tar.gz") for url in server.calls)
     assert not list(mac.root.glob("stage-*"))
 
 
@@ -126,19 +142,68 @@ def test_check_reports_a_newer_version_without_downloading_or_staging(mac, tmp_p
 def test_check_failures_become_fixed_reasons(mac, error, reason):
     def fetch(*_): raise error
     with pytest.raises(AppUpdateError) as caught:
-        mac.update(fetcher=fetch).check("0.1.0", threading.Event())
+        mac.update(fetcher=fetch).check(str(mac.target), threading.Event())
     assert caught.value.reason == reason
 
 
 def test_current_version_and_waiting_period_are_not_reported_as_errors_in_the_release(mac, tmp_path):
     server = Releases(tmp_path)
-    with pytest.raises(AppUpdateError) as caught: mac.update(server).check("0.2.0", threading.Event())
+    newer = make_app(tmp_path / "newer", "0.2.0")
+    with pytest.raises(AppUpdateError) as caught: mac.update(server).check(str(newer), threading.Event())
     assert caught.value.reason == "current"
 
     def limited(*_): raise urllib.error.HTTPError("u", 403, "", {"Retry-After": "90"}, None)
-    with pytest.raises(AppUpdateError): mac.update(fetcher=limited).check("0.1.0", threading.Event())
-    with pytest.raises(AppUpdateError) as caught: mac.update(server).check("0.1.0", threading.Event())
+    with pytest.raises(AppUpdateError): mac.update(fetcher=limited).check(str(mac.target), threading.Event())
+    with pytest.raises(AppUpdateError) as caught: mac.update(server).check(str(mac.target), threading.Event())
     assert caught.value.reason == "rate_limited" and len(server.calls) == 1
+
+
+@pytest.mark.parametrize("change,reason", [
+    ("other_key", "untrusted"), ("edited", "untrusted"), ("garbage", "untrusted"), ("missing", "no_release"),
+    ("no_key", "no_key"), ("no_digest", "invalid_release")])
+def test_only_a_release_signed_with_the_apps_own_key_is_considered(mac, tmp_path, change, reason):
+    server = Releases(tmp_path)
+    if change == "other_key": server.key = OTHER_KEY; server.sync()
+    elif change == "edited":
+        signature = server.signature; server.manifest["source_commit"] = "2" * 40; server.sync()
+        server.signature = signature
+        server.release["assets"][2].update(size=len(signature), digest="sha256:" + hashlib.sha256(signature).hexdigest())
+    elif change == "garbage":
+        server.signature = b"not a signature"
+        server.release["assets"][2].update(size=15, digest="sha256:" + hashlib.sha256(server.signature).hexdigest())
+    elif change == "missing": del server.release["assets"][2]
+    elif change == "no_key": shutil.rmtree(mac.target); make_app(mac.applications, "0.1.0", key=None)
+    else: del server.manifest["bundle_sha256"]; server.sync()
+    for command in ("check", "stage"):
+        arguments = [str(mac.target), threading.Event()] + ([lambda _: None] if command == "stage" else [])
+        with pytest.raises(AppUpdateError) as caught: getattr(mac.update(server), command)(*arguments)
+        assert caught.value.reason == reason
+    assert not any(url.endswith(".tar.gz") for url in server.calls) and not list(mac.root.glob("stage-*"))
+    if change == "no_key": assert server.calls == [], "GitHub is not contacted without a key"
+
+
+def test_signed_archive_must_contain_the_signed_app(mac, tmp_path):
+    server = Releases(tmp_path); server.manifest["bundle_sha256"] = "0" * 64; server.sync()
+    with pytest.raises(AppUpdateError): mac.download(server)
+    assert not list(mac.root.glob("stage-*"))
+
+
+@pytest.mark.parametrize("change,reason", [("resigned", "untrusted"), ("unsigned", "not_downloaded"), ("app_and_notes", "changed")])
+def test_a_download_edited_later_is_refused_using_the_signature(mac, tmp_path, change, reason):
+    mac.download(Releases(tmp_path))
+    stage, = mac.root.glob("stage-*")
+    if change == "resigned":
+        (stage / NATIVE.signature_name).write_bytes(signing.sign((stage / NATIVE.manifest_name).read_bytes(), OTHER_KEY))
+    elif change == "unsigned": (stage / NATIVE.signature_name).unlink()
+    else: (stage / "extracted/MediaGrabber.app/Contents/MacOS/MediaGrabber").write_bytes(b"other")
+    with pytest.raises(native.UpdateFailure) as caught: mac.update().prepare("install", str(mac.target))
+    assert caught.value.reason == reason
+
+
+def test_a_signature_for_something_else_is_not_a_release_signature():
+    raw = eddsa.new(KEY, "rfc8032").sign(b"{}")
+    with pytest.raises(signing.SignatureError): signing.verify(b"{}", base64.b64encode(raw), PUBLIC)
+    signing.verify(b"{}", signing.sign(b"{}", KEY), PUBLIC)
 
 
 def test_neither_app_accepts_the_other_apps_release(mac, tmp_path):
@@ -149,7 +214,7 @@ def test_neither_app_accepts_the_other_apps_release(mac, tmp_path):
     assert caught.value.reason == "no_release"
     (tmp_path / "python").mkdir()
     fallback_only = test_app_updates.Releases(tmp_path / "python")
-    with pytest.raises(AppUpdateError) as caught: mac.update(fallback_only).check("0.1.0", threading.Event())
+    with pytest.raises(AppUpdateError) as caught: mac.update(fallback_only).check(str(mac.target), threading.Event())
     assert caught.value.reason == "no_release"
 
 
@@ -347,14 +412,14 @@ def test_damaged_journal_is_harmless(mac, content):
 def test_command_output_is_bounded_json_without_private_details(mac, tmp_path):
     server = Releases(tmp_path); output = io.StringIO()
     owner, app_end = os.pipe()  # The app keeps its end open while it waits.
-    code = native.main(["stage", str(mac.root), "0.1.0"], update=lambda _: mac.update(server), output=output, owner=owner)
+    code = native.main(["stage", str(mac.root), str(mac.target)], update=lambda _: mac.update(server), output=output, owner=owner)
     lines = [json.loads(line) for line in output.getvalue().splitlines()]
     assert code == 0 and lines[-1] == {"state": "staged", "version": "0.2.0"}
     assert {"progress": "downloading", "downloaded": len(server.archive), "total": len(server.archive)} in lines
 
     def fetch(*_): raise RuntimeError("/Users/private token=secret")
     output = io.StringIO()
-    code = native.main(["check", str(mac.root), "0.1.0"], update=lambda _: mac.update(fetcher=fetch), output=output, owner=owner)
+    code = native.main(["check", str(mac.root), str(mac.target)], update=lambda _: mac.update(fetcher=fetch), output=output, owner=owner)
     os.close(app_end)
     assert code == 1 and json.loads(output.getvalue()) == {"state": "failed", "reason": "invalid_release"}
 

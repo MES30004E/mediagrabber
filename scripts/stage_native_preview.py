@@ -1,4 +1,4 @@
-"""Stage a disposable native preview bundle, never a release or installation."""
+"""Stage a disposable native bundle. This never publishes or installs one."""
 from __future__ import annotations
 
 import argparse
@@ -9,10 +9,24 @@ import plistlib
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from morgan_media_downloader.release_signing import UPDATE_KEY, key_name  # noqa: E402
 
 COMPANION_FILES = ("manifest.json", "core.mjs", "popup.js", "popup.html", "popup.css")
 COMPANION_HOST = "MediaGrabberCompanionHost"
+VERSION_FILE = Path(__file__).resolve().parents[1] / "swift/VERSION"
+PURPOSES = ("development-preview", "release")
+
+
+def native_version(path: Path = VERSION_FILE) -> str:
+    """The native app's only version number. The Python app has its own."""
+    version = path.read_text(encoding="ascii").strip()
+    if re.fullmatch(r"(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}", version) is None:
+        raise ValueError("swift/VERSION must look like 1.2.3")
+    return version
 
 
 def checked_media_tools(stage: Path) -> list[Path]:
@@ -39,7 +53,13 @@ def checked_media_tools(stage: Path) -> list[Path]:
 def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path | None = None,
           media_in_worker: bool = False, source_revision: str | None = None,
           provider_license: Path | None = None, companion_host: Path | None = None,
-          companion_extension: Path | None = None) -> Path:
+          companion_extension: Path | None = None, purpose: str = PURPOSES[0],
+          update_key: str | None = None) -> Path:
+    version = native_version()
+    if purpose not in PURPOSES:
+        raise ValueError("Unknown build purpose")
+    if update_key is not None:
+        key_name(update_key)  # Raises for anything but a usable public key.
     if source_revision is not None and re.fullmatch(r"[0-9a-f]{40}", source_revision) is None:
         raise ValueError("Expected a full lowercase source revision")
     if not executable.is_file() or executable.is_symlink():
@@ -104,14 +124,16 @@ def stage(executable: Path, icon: Path, destination: Path, *, media_stage: Path 
             "CFBundleIdentifier": "com.mediagrabber.preview",
             "CFBundleInfoDictionaryVersion": "6.0",
             "CFBundlePackageType": "APPL",
-            "CFBundleVersion": "1",
-            "CFBundleShortVersionString": "0.1.0",
+            "CFBundleVersion": version,
+            "CFBundleShortVersionString": version,
             "LSMinimumSystemVersion": "15.0" if media_stage is not None else "12.0",
             "NSHighResolutionCapable": True,
-            "MediaGrabberBuildPurpose": "development-preview",
+            "MediaGrabberBuildPurpose": purpose,
             "MediaGrabberMediaPackaging": ("embedded-worker" if media_in_worker else "adjacent-tools")
             if media_stage is not None else "none",
         }
+        if update_key is not None:
+            metadata[UPDATE_KEY] = update_key.strip()
         if source_revision is not None:
             metadata["MediaGrabberSourceRevision"] = source_revision
         if media_stage is not None and media_in_worker:
@@ -131,8 +153,11 @@ if __name__ == "__main__":
     parser.add_argument("--provider-license", type=Path)
     parser.add_argument("--companion-host", type=Path)
     parser.add_argument("--companion-extension", type=Path)
+    parser.add_argument("--purpose", choices=PURPOSES, default=PURPOSES[0])
+    parser.add_argument("--update-key", type=Path, help="File holding the public key that updates must be signed with")
     args = parser.parse_args()
     print(stage(args.executable, args.icon, args.destination, media_stage=args.media_stage,
                 media_in_worker=args.media_in_worker, source_revision=args.source_revision,
                 provider_license=args.provider_license, companion_host=args.companion_host,
-                companion_extension=args.companion_extension))
+                companion_extension=args.companion_extension, purpose=args.purpose,
+                update_key=args.update_key.read_text(encoding="ascii") if args.update_key else None))

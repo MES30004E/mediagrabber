@@ -15,7 +15,7 @@ import tempfile
 import unicodedata
 
 from . import DISPLAY_NAME
-from .app_installation import FALLBACK, validate_signature
+from .app_installation import FALLBACK, tree_digest, validate_signature
 
 APP_NAME = f"{DISPLAY_NAME}.app"
 LEGACY_APP_NAME = "Morgan Media Downloader.app"
@@ -119,6 +119,9 @@ def build_development_archive(app, destination, version, commit, *, validator=va
                     "version": version, "source_commit": commit, "platform": "macos", "architecture": "arm64",
                     "minimum_macos": minimum,
                     "asset": {"name": name, "size": asset.stat().st_size, "sha256": _digest(asset)}}
+        if product.signature_name:
+            # The signature then covers the exact app, not only its archive.
+            manifest["bundle_sha256"] = tree_digest(app)
         manifest_path = output / product.manifest_name
         manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
         (output / "SHA256SUMS").write_text(f"{manifest['asset']['sha256']}  {name}\n{_digest(manifest_path)}  {product.manifest_name}\n")
@@ -145,6 +148,9 @@ def _validate_manifest(manifest, *, channel="development", product=FALLBACK):
             not 0 < asset["size"] <= MAX_ARCHIVE_BYTES or not isinstance(asset.get("sha256"), str) or
             not re.fullmatch(r"[0-9a-f]{64}", asset["sha256"])):
         raise ValueError("Invalid candidate asset")
+    if product.signature_name and (not isinstance(manifest.get("bundle_sha256"), str)
+                                   or not re.fullmatch(r"[0-9a-f]{64}", manifest["bundle_sha256"])):
+        raise ValueError("Missing app contents digest")
     _archive_root(manifest.get("version"), asset.get("name"), product)
     return asset
 
@@ -177,6 +183,8 @@ def _extract_archive(archive, manifest, destination, *, validator, channel, prod
                 _contained_links(app)
                 if _bundle_metadata(app, manifest["version"], product) != manifest.get("minimum_macos"):
                     raise ValueError("Candidate deployment metadata mismatch")
+                if product.signature_name and tree_digest(app) != manifest["bundle_sha256"]:
+                    raise ValueError("Candidate contents do not match the manifest")
                 validator(app)
                 if destination.exists() or destination.is_symlink(): raise FileExistsError(destination)
                 output.rename(destination)
