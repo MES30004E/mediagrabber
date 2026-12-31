@@ -46,6 +46,15 @@ substitute live worker session/source IDs rather than replaying example IDs.
   and at most 256 format summaries. No stream URLs, headers or file paths are
   returned. analysis.cancel can mark an in-flight inspection cancelled; its
   slot is retained until the current extraction call finishes.
+- auth.sources (advertised capability): empty payload. Lists installed browsers
+  and profile names for a local picker, without opening a cookie store.
+- auth.check (advertised capability): `config` with an explicit sign-in; `None`
+  and `Auto` reject with `auth.check_unsupported`. It contacts YouTube over the
+  configured route and returns one `state`: `authenticated`, `reconnect`,
+  `no_cookies`, `unconfirmed`, `verification_required`, `rate_limited`,
+  `provider_required`, `profile_missing`, `cookies_unavailable`,
+  `source_missing` or `unavailable`. No message, account or path is returned.
+  One check runs at a time; analysis.cancel discards its result.
 - jobs.enqueue: completed analysis_request_id, selected source_ids, options with
   download_dir, optional config override. The worker creates job/attempt UUIDs.
   A worker returning `required_audio_language` in its inspection result can

@@ -115,6 +115,22 @@ def finite(value, default=None):
     return value if type(value) in (int, float) and math.isfinite(value) else default
 
 
+MAX_BROWSER_PROFILES = 64
+
+
+def browser_payload(name: str, profiles) -> dict:
+    """Profile names and identifiers for a local picker; never cookie data."""
+    listed = []
+    for label, directory in profiles:
+        if not directory or len(directory) > 4096 or not directory.isprintable():
+            continue  # An empty directory is yt-dlp's own default, not a profile.
+        label = ' '.join(''.join(c if c.isprintable() else ' ' for c in label).split())
+        listed.append({'id': directory, 'name': label[:128] or directory[:128]})
+        if len(listed) == MAX_BROWSER_PROFILES:
+            break
+    return {'name': name, 'profiles': listed}
+
+
 def error_payload(code: str, category='protocol', stage='validation', message='Command could not be processed.') -> dict:
     return {'code': code, 'category': category, 'stage': stage, 'safe_message': message,
             'retryable': False, 'retry_options': [], 'diagnostic_id': None}

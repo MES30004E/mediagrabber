@@ -671,40 +671,8 @@ private struct PreviewWorkspace: View {
                 }
                 .disabled(work != nil)
                 DisclosureGroup("Authentication", isExpanded: $showingAuthentication) {
-                    Toggle("Use a signed-in browser for this review", isOn: Binding(
-                        get: { authentication.allowBrowserSession },
-                        set: { enabled in
-                            if enabled { authentication.clearChoice() }
-                            authentication.allowBrowserSession = enabled
-                        }))
-                    if authentication.allowBrowserSession {
-                        Picker("Browser", selection: $authentication.browser) {
-                            ForEach(NativeAuthentication.Browser.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }
-                        Text("Only use a browser session you’re authorized to access. macOS may ask for permission. This choice isn’t saved.")
-                            .foregroundColor(.secondary)
-                    }
-                    HStack {
-                        Button("Choose Cookie Export…") { choosingCookieExport = true }
-                        if authentication.importedFile != nil {
-                            Text("File selected for one review").foregroundColor(.secondary)
-                            Button("Clear") { authentication.importedFile = nil }
-                        }
-                    }
-                    if authentication.importedFile != nil {
-                        Text("Use only an export from your own authorized session. The worker reads it without changing it.")
-                            .foregroundColor(.secondary)
-                    }
-                    Toggle("Use saved YouTube Companion session", isOn: Binding(
-                        get: { authentication.useSavedCompanion },
-                        set: { enabled in
-                            if enabled { authentication.selectSavedCompanion() }
-                            else { authentication.clearChoice() }
-                        }))
-                    if authentication.useSavedCompanion {
-                        Text("For this review only. Use HTTPS YouTube links or Watch Later. This uses an existing secure session; it does not set up Companion or sign you in.")
-                            .foregroundColor(.secondary)
-                    }
+                    SignInControls(authentication: $authentication, choosingCookieExport: $choosingCookieExport,
+                                   service: service, connection: connection, reviewActive: work != nil)
                     if let setup = CompanionSetupControls.bundled() { setup }
                     if connection.usesProxy && authentication.usesAuthentication {
                         Text("Signing in can identify you to the site even when you use a proxy.")
@@ -717,6 +685,15 @@ private struct PreviewWorkspace: View {
                     authentication.importedFile = file
                 }
                 .disabled(work != nil)
+                if authentication.keepForWindow, let summary = authentication.summary {
+                    HStack {
+                        Text("Every review in this window uses \(summary).")
+                            .foregroundColor(.secondary)
+                        Button("Stop Using Sign-In") { authentication.clearChoice() }
+                            .disabled(work != nil)
+                    }
+                    .accessibilityIdentifier("kept-sign-in")
+                }
                 Text(service == nil ? "The analysis worker is not configured." : status)
                 if let analysisCount {
                     ProgressView(analysisCount == 0 ? "Looking for media…" : "\(analysisCount) items found so far…")
@@ -1419,7 +1396,7 @@ private struct PreviewWorkspace: View {
         forceCandidate = nil
         preview = PreviewState()
         previewQuery = ""
-        authentication.clearChoice()
+        authentication.finishReview()
         status = message
         inputFocused = true
     }
@@ -1471,10 +1448,10 @@ private struct PreviewWorkspace: View {
         clearBatchReview()
         batchRun = nil
         canSplitFailedGroup = false
-        // Explicit opt-in for one worker scope; a new Analyse starts public.
+        // Opt-in for one worker scope; a new Analyse starts public unless kept for this window.
         let cookieExport = authentication.importedFile
         let usedSavedCompanion = authentication.useSavedCompanion
-        authentication.clearChoice()
+        authentication.finishReview()
         let inputs = parsedInputs
         mediaToolNotice = nil
         reviewedMediaTools = nil
@@ -1642,6 +1619,9 @@ private struct PreviewWorkspace: View {
                     } else if result.failure == .operationFailed("auth.companion_scope") {
                         showingAuthentication = true
                         status = "Companion is only for HTTPS YouTube links and Watch Later. Separate other inputs or choose another authentication method."
+                    } else if result.failure == .operationFailed("auth.cookies_unavailable") {
+                        showingAuthentication = true
+                        status = "The selected cookies couldn’t be read. Check the browser profile or cookie export under Authentication, then analyse again. Nothing was tried without your sign-in."
                     } else if result.failure == .operationFailed("analysis.capacity") {
                         status = "Too many results for one preview. Try fewer inputs or a smaller playlist."
                         canSplitFailedGroup = inputs.count > 1

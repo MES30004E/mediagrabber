@@ -16,7 +16,8 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from ..archive_file import capture_completion_baseline, capture_output_set
-from ..auth import requires_authentication
+from ..auth import (browser_profiles, cookies_unavailable, discover_browsers, requires_authentication,
+                    verify_youtube_connection)
 from ..database import ArchiveFileBaseline, Database
 from ..downloader import AnalysisCapacityExceeded, analyse_with_authentication, download_job
 from ..media_identity import verified_media_key
@@ -25,7 +26,7 @@ from ..paths import find_binary
 from ..parsing import YOUTUBE_HOSTS, input_kind, is_watch_later, split_input
 from ..youtube_companion.session import MODE as COMPANION_MODE
 from ..yt_runtime import RuntimeSnapshot, YtDlpRuntimeManager, version_key
-from .adapters import error_payload, inspection_payload, media_payload, options_from_payload, progress_payload, safe_text
+from .adapters import browser_payload, error_payload, inspection_payload, media_payload, options_from_payload, progress_payload, safe_text
 from .protocol import Command, CommandType, Configuration, EventType, MAX_FRAME_BYTES, VERSION, WireMessage
 
 
@@ -33,6 +34,9 @@ _runtime_lock = threading.Lock()
 _bundled_snapshot = None
 MAX_SESSION_ITEMS = 5_000
 MAX_SESSION_JOBS = 5_000
+SIGN_IN_STATES = frozenset({
+    'authenticated', 'reconnect', 'no_cookies', 'unconfirmed', 'verification_required', 'rate_limited',
+    'provider_required', 'profile_missing', 'cookies_unavailable', 'source_missing', 'unavailable'})
 
 
 def _is_companion_target(value: str) -> bool:
@@ -139,7 +143,7 @@ class BackendService:
                 if self.fingerprints[command.request_id] != self._fingerprint(command):
                     payload = {'status': 'rejected', 'error': error_payload('request.reused')}
                 else:
-                    if command.type == CommandType.INSPECT:
+                    if command.type in (CommandType.INSPECT, CommandType.AUTH_CHECK):
                         pending = self.operations.get(command.request_id)
                         if pending is not None and not pending.finished:
                             return True  # The original request will receive one terminal response.
@@ -191,6 +195,11 @@ class BackendService:
                 self._enqueue(command)
             elif command.type == CommandType.INSPECT:
                 self._start_inspection(command)
+            elif command.type == CommandType.AUTH_SOURCES:
+                self._respond(command, 'completed', {'browsers': [
+                    browser_payload(source.name, browser_profiles(source.name)) for source in discover_browsers()]})
+            elif command.type == CommandType.AUTH_CHECK:
+                self._start_sign_in_check(command)
             elif command.type in (CommandType.CANCEL_ANALYSIS, CommandType.CANCEL_JOB):
                 op = (self.operations.get(command.payload.target_request_id) if command.type == CommandType.CANCEL_ANALYSIS
                       else self.jobs.get(command.job_id))
@@ -297,6 +306,9 @@ class BackendService:
                 elif isinstance(exc, AnalysisCapacityExceeded):
                     self._event(op, EventType.ANALYSIS_FAILED, {'error': error_payload(
                         'analysis.capacity', 'extraction', 'analysis', 'The analysis exceeds the session item limit.')})
+                elif cookies_unavailable(exc):
+                    self._event(op, EventType.ANALYSIS_FAILED, {'error': error_payload(
+                        'auth.cookies_unavailable', 'input', 'analysis', 'The selected cookies could not be read.')})
                 else:
                     auth_failed = requires_authentication(exc)
                     if auth_failed:
@@ -324,9 +336,7 @@ class BackendService:
         if not allowed or (config.authentication_mode == COMPANION_MODE and not _is_companion_target(item.source_url)):
             self._respond(command, 'rejected', code='inspection.unsupported')
             return
-        if (self._active_count() >= 4 or len(self.operations) >= 4096 or any(
-                not op.finished and op.command.type == CommandType.INSPECT for op in self.operations.values())):
-            self._respond(command, 'rejected', code='worker.capacity')
+        if self._single_slot_busy(command):
             return
         op = Operation(command, source_id=payload.source_id)
         self.operations[command.request_id] = op
@@ -335,6 +345,44 @@ class BackendService:
         self.seen.add(command.request_id)
         self.fingerprints[command.request_id] = self._fingerprint(command)
         self._start(op, lambda current: self._inspect(current, item, config))
+
+    def _single_slot_busy(self, command):
+        """Reject a second request of a kind that runs one at a time."""
+        busy = (self._active_count() >= 4 or len(self.operations) >= 4096 or any(
+            not op.finished and op.command.type == command.type for op in self.operations.values()))
+        if busy:
+            self._respond(command, 'rejected', code='worker.capacity')
+        return busy
+
+    def _start_sign_in_check(self, command):
+        if command.payload.config.authentication_mode in ('None', 'Auto'):
+            # Auto could pick a source the user never chose for this check.
+            self._respond(command, 'rejected', code='auth.check_unsupported')
+            return
+        if self._single_slot_busy(command):
+            return
+        op = Operation(command)
+        self.operations[command.request_id] = op
+        self.seen.add(command.request_id)
+        self.fingerprints[command.request_id] = self._fingerprint(command)
+        self._start(op, self._check_sign_in)
+
+    def _check_sign_in(self, op):
+        config = op.command.payload.config
+        state = 'unavailable'
+        try:
+            if not op.stop.is_set():
+                state = verify_youtube_connection(
+                    config.authentication_mode, config.cookies_browser, config.browser_profile, config.cookies_file,
+                    config.proxy_url, self.runtime_factory(), config.provider_url, config.provider_home).state
+        except Exception:
+            pass  # Report only a state: exception text can carry private paths.
+        with self.lock:
+            op.finished = True
+            if op.stop.is_set():
+                self._respond(op.command, 'rejected', code='auth.check_cancelled')
+            else:
+                self._respond(op.command, 'completed', {'state': state if state in SIGN_IN_STATES else 'unavailable'})
 
     def _inspect(self, op, item, config):
         result = None
@@ -435,6 +483,10 @@ class BackendService:
                     if auth_failed:
                         failure = error_payload('auth.failed', 'auth', 'download', 'Authentication was not accepted.')
                         self._event(op, EventType.AUTH_FAILED, {'error': failure})
+                    elif result.failure_code == 'Cookies unavailable':
+                        # Every other item would fail the same way, so a batch must stop for sign-in.
+                        failure = error_payload('auth.cookies_unavailable', 'auth', 'download',
+                                                'The selected cookies could not be read.')
                     elif op.job.options.audio_language and result.failure_code == 'Required audio language unavailable':
                         failure = error_payload('download.audio_language_unavailable', 'transfer', 'format',
                                                 'The required audio language is unavailable.')

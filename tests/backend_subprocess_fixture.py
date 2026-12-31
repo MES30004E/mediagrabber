@@ -45,5 +45,19 @@ class FixtureYDL:
                 'thumbnail': 'https://image.test/?sig=private-value', 'http_headers': {'Cookie': 'private-value'}}
 
 
+if os.environ.get('MEDIAGRABBER_FIXTURE_SIGN_IN'):
+    # Made-up browsers and a made-up verdict: no profile, Keychain or network.
+    from morgan_media_downloader import auth
+    from morgan_media_downloader.backend import service
+
+    def check(mode, browser, profile, cookies_file, proxy, *_):
+        assert (mode, browser, cookies_file, proxy) == ('Browser Cookies', 'Chrome', '', 'socks5h://127.0.0.1:1080')
+        return auth.YouTubeConnection('authenticated' if profile == 'Profile 2' else 'reconnect', 'cookie=private-value')
+
+    service.discover_browsers = lambda: [auth.BrowserSource('Chrome', None), auth.BrowserSource('Safari', None)]
+    service.browser_profiles = lambda name: (
+        [('Personal', 'Default'), ('Work', 'Profile 2')] if name == 'Chrome' else [('Default', '')])
+    service.verify_youtube_connection = check
+
 downloader._ydl_class = lambda *_: FixtureYDL
 raise SystemExit(main())

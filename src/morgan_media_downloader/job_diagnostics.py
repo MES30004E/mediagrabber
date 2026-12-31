@@ -90,6 +90,10 @@ def classify_failure(error: BaseException | str, *, metadata_success: bool = Fal
         if any(needle in lower for needle in needles):
             code, friendly = candidate, message
             break
+    from .auth import cookies_unavailable
+    if cookies_unavailable(error):
+        code, friendly = "Cookies unavailable", (
+            "The selected cookies could not be read. Check that the browser profile or cookies.txt still exists and that macOS allows access.")
     if code == "HTTP 403" and connection == "Managed Tor":
         # This becomes Target rejected Tor only after an independent Tor Internet
         # health check confirms the proxy itself is working.

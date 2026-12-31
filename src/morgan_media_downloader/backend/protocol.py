@@ -25,6 +25,8 @@ class CommandType(str, Enum):
     HELLO = 'session.hello'
     ANALYSE = 'analysis.start'
     INSPECT = 'media.inspect'
+    AUTH_SOURCES = 'auth.sources'
+    AUTH_CHECK = 'auth.check'
     DOWNLOAD = 'jobs.enqueue'
     CANCEL_ANALYSIS = 'analysis.cancel'
     CANCEL_JOB = 'jobs.cancel'
@@ -165,6 +167,11 @@ class Inspect:
 
 
 @dataclass(frozen=True)
+class CheckSignIn:
+    config: Configuration
+
+
+@dataclass(frozen=True)
 class Cancel:
     target_request_id: str | None = None
     expected_job_revision: int | None = None
@@ -182,7 +189,7 @@ class Command:
     session_id: str | None
     job_id: str | None
     source_id: str | None
-    payload: Hello | Analyse | Inspect | Download | Cancel | Empty
+    payload: Hello | Analyse | Inspect | Download | CheckSignIn | Cancel | Empty
 
 
 def _payload(kind, value):
@@ -208,6 +215,11 @@ def _payload(kind, value):
     if kind == CommandType.INSPECT:
         object_fields(value, ('analysis_request_id', 'source_id'))
         return Inspect(identifier(value.get('analysis_request_id')), identifier(value.get('source_id')))
+    if kind == CommandType.AUTH_CHECK:
+        object_fields(value, ('config',))
+        if 'config' not in value:
+            raise ProtocolError('protocol.invalid_message')
+        return CheckSignIn(Configuration.parse(value['config']))
     if kind == CommandType.DOWNLOAD:
         object_fields(value, ('analysis_request_id', 'source_ids', 'options', 'config'))
         sources = value.get('source_ids')

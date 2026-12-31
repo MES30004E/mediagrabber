@@ -91,6 +91,23 @@ def requires_authentication(error: BaseException | str) -> bool:
     ))
 
 
+def cookies_unavailable(error: BaseException | str) -> bool:
+    """Whether the chosen cookie source itself could not be read.
+
+    yt-dlp reports this as a generic error raised while handling its own
+    CookieLoadError, so follow the chain. Compare by name because an updated
+    runtime has its own copy of the class.
+    """
+    seen: set[int] = set()
+    current = error if isinstance(error, BaseException) else None
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if type(current).__name__ == "CookieLoadError": return True
+        if isinstance(current, (ValueError, FileNotFoundError)) and str(current).startswith("cookies.txt "): return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
 def format_unavailable(error: BaseException | str) -> bool:
     return "requested format is not available" in str(error).casefold()
 

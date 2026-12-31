@@ -10,8 +10,8 @@ Run `PYTHONPATH=src .venv/bin/python -m morgan_media_downloader.backend`.
 Typed schemas/adapters are under backend/; golden examples are in
 tests/protocol_fixtures/. See [BACKEND_WORKER.md](BACKEND_WORKER.md).
 
-Canonical commands: session.hello, analysis.start, jobs.enqueue, analysis.cancel,
-jobs.cancel, session.ping, session.shutdown. Informal hello/analyse/download/cancel
+Canonical commands: session.hello, analysis.start, media.inspect, auth.sources,
+auth.check, jobs.enqueue, analysis.cancel, jobs.cancel, session.ping, session.shutdown. Informal hello/analyse/download/cancel
 names map to these; there are no competing aliases. Hello requires
 supported_versions containing 1.0 and advertises exactly those commands.
 Ready is session.ready; diagnostics use diagnostic. Other implemented events:
@@ -39,6 +39,16 @@ sessions do not fall back to browser cookies or public extraction. The reviewed
 source must still be a supported YouTube target when enqueued, and the enqueue
 override cannot switch into or out of Companion authentication. No session
 values, browser paths or Keychain data are returned to Swift.
+
+auth.sources takes an empty payload and lists the browsers found on this Mac
+with up to 64 `{id, name}` profiles each. An `id` is what browser_profile
+accepts: a folder name, or a full local path for Firefox. No cookie store is
+opened. auth.check takes `config` and returns only `{state}`; see
+[BACKEND_WORKER.md](BACKEND_WORKER.md) for its states and limits.
+
+If the chosen cookies cannot be read, analysis fails with
+`auth.cookies_unavailable` (category `input`) and a download fails with the same
+code (category `auth`, so a batch stops). Neither retries without the sign-in.
 
 jobs.enqueue requires a completed analysis_request_id, 1–4 retained source_ids,
 download options (download_dir required), and optional config override; otherwise

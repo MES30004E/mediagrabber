@@ -54,14 +54,46 @@ struct PreviewService {
     /// Explicit offline smoke for the configured worker. No analysis input,
     /// proxy settings, cookie paths, or browser credentials are sent.
     func checkRuntime() async throws -> Capabilities {
+        try await withWorker { capabilities, client in
+            _ = try await client.send(.ping)
+            return capabilities
+        }
+    }
+
+    /// Lists installed browsers and profile names. No cookie store is opened.
+    func browserSources() async throws -> [BrowserSources.Browser] {
+        try await withWorker { capabilities, client in
+            guard capabilities.capabilities.contains(CommandType.authSources.rawValue) else { throw BackendError.invalidLifecycle }
+            let message = try await client.send(.authSources)
+            guard case .response(let response) = message.payload,
+                  case .some(.browsers(let sources)) = response.result else { throw BackendError.malformedFrame }
+            return sources.browsers
+        }
+    }
+
+    /// Asks YouTube whether the configured sign-in works, over the configured route.
+    func checkSignIn() async throws -> SignInStatus {
+        let config = analysisConfiguration
+        return try await withWorker { capabilities, client in
+            guard capabilities.capabilities.contains(CommandType.authCheck.rawValue) else { throw BackendError.invalidLifecycle }
+            let message = try await client.send(.authCheck(.init(config: config)))
+            guard case .response(let response) = message.payload,
+                  case .some(.signIn(let result)) = response.result else { throw BackendError.malformedFrame }
+            return SignInStatus(workerValue: result.state)
+        }
+    }
+
+    private func withWorker<Result: Sendable>(
+        _ operation: @escaping @Sendable (Capabilities, BackendClient) async throws -> Result
+    ) async throws -> Result {
         let client = BackendClient()
         return try await withTaskCancellationHandler {
             do {
                 let capabilities = try await client.start(configuration)
                 try Task.checkCancellation()
-                _ = try await client.send(.ping)
+                let result = try await operation(capabilities, client)
                 try await client.shutdown()
-                return capabilities
+                return result
             } catch {
                 await client.abortAndWaitForExit()
                 throw error

@@ -8,6 +8,8 @@ public enum CommandType: String, Codable, CaseIterable, Sendable {
     case hello = "session.hello"
     case analyse = "analysis.start"
     case inspect = "media.inspect"
+    case authSources = "auth.sources"
+    case authCheck = "auth.check"
     case enqueue = "jobs.enqueue"
     case cancelAnalysis = "analysis.cancel"
     case cancelJob = "jobs.cancel"
@@ -69,10 +71,12 @@ func validateTimestamp(_ value: String) throws {
 }
 public enum CommandPayload: Sendable {
     case hello(HelloPayload), analyse(AnalysePayload), inspect(InspectPayload), enqueue(EnqueuePayload)
+    case authSources, authCheck(AuthCheckPayload)
     case cancelAnalysis(CancelAnalysisPayload), cancelJob(CancelJobPayload), ping, shutdown
     var type: CommandType {
         switch self {
         case .hello: return .hello; case .analyse: return .analyse; case .inspect: return .inspect; case .enqueue: return .enqueue
+        case .authSources: return .authSources; case .authCheck: return .authCheck
         case .cancelAnalysis: return .cancelAnalysis; case .cancelJob: return .cancelJob
         case .ping: return .ping; case .shutdown: return .shutdown
         }
@@ -106,6 +110,8 @@ public struct BackendCommand: Codable, Sendable {
         case .hello: payload = .hello(try c.decode(HelloPayload.self, forKey: .payload))
         case .analyse: payload = .analyse(try c.decode(AnalysePayload.self, forKey: .payload))
         case .inspect: payload = .inspect(try c.decode(InspectPayload.self, forKey: .payload))
+        case .authSources: _ = try c.decode(EmptyPayload.self, forKey: .payload); payload = .authSources
+        case .authCheck: payload = .authCheck(try c.decode(AuthCheckPayload.self, forKey: .payload))
         case .enqueue: payload = .enqueue(try c.decode(EnqueuePayload.self, forKey: .payload))
         case .cancelAnalysis: payload = .cancelAnalysis(try c.decode(CancelAnalysisPayload.self, forKey: .payload))
         case .cancelJob: payload = .cancelJob(try c.decode(CancelJobPayload.self, forKey: .payload))
@@ -126,7 +132,8 @@ public struct BackendCommand: Codable, Sendable {
         case .enqueue(let p): try c.encode(p, forKey: .payload)
         case .cancelAnalysis(let p): try c.encode(p, forKey: .payload)
         case .cancelJob(let p): try c.encode(p, forKey: .payload)
-        case .ping, .shutdown: try c.encode(EmptyPayload(), forKey: .payload)
+        case .authCheck(let p): try c.encode(p, forKey: .payload)
+        case .authSources, .ping, .shutdown: try c.encode(EmptyPayload(), forKey: .payload)
         }
     }
     public func framed() throws -> Data {
@@ -137,7 +144,7 @@ public struct BackendCommand: Codable, Sendable {
 }
 public enum CommandResult: Sendable {
     case capabilities(Capabilities), operation(OperationAccepted), inspection(InspectedMedia), jobs(JobsAccepted)
-    case cancellation(CancellationAccepted), empty
+    case browsers(BrowserSources), signIn(SignInCheck), cancellation(CancellationAccepted), empty
 }
 public enum ResponseStatus: String, Codable, Sendable { case accepted, completed, rejected }
 public struct BackendResponse: Sendable {
@@ -156,6 +163,8 @@ public struct BackendResponse: Sendable {
         case .hello: result = .capabilities(try c.decode(Capabilities.self, forKey: .result))
         case .analyse: result = .operation(try c.decode(OperationAccepted.self, forKey: .result))
         case .inspect: result = .inspection(try c.decode(InspectedMedia.self, forKey: .result))
+        case .authSources: result = .browsers(try c.decode(BrowserSources.self, forKey: .result))
+        case .authCheck: result = .signIn(try c.decode(SignInCheck.self, forKey: .result))
         case .enqueue: result = .jobs(try c.decode(JobsAccepted.self, forKey: .result))
         case .cancelAnalysis, .cancelJob: result = .cancellation(try c.decode(CancellationAccepted.self, forKey: .result))
         case .ping, .shutdown: _ = try c.decode(EmptyPayload.self, forKey: .result); result = .empty

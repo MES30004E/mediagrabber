@@ -48,6 +48,26 @@ public struct InspectPayload: Codable, Sendable {
     }
 }
 
+public struct AuthCheckPayload: Codable, Sendable {
+    public let config: AnalysisConfiguration
+    public init(config: AnalysisConfiguration) { self.config = config }
+}
+/// Browsers found on this Mac and the names of their profiles, never cookies.
+public struct BrowserSources: Decodable, Sendable {
+    public struct Profile: Decodable, Equatable, Hashable, Sendable {
+        public let id: String
+        public let name: String
+        public init(id: String, name: String) { self.id = id; self.name = name }
+    }
+    public struct Browser: Decodable, Equatable, Sendable {
+        public let name: String
+        public let profiles: [Profile]
+        public init(name: String, profiles: [Profile]) { self.name = name; self.profiles = profiles }
+    }
+    public let browsers: [Browser]
+}
+public struct SignInCheck: Decodable, Sendable { public let state: String }
+
 public struct InspectedMedia: Decodable, Sendable {
     public struct Format: Decodable, Sendable {
         public let id: String

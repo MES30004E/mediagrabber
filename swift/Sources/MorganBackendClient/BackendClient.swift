@@ -86,7 +86,12 @@ public actor BackendClient {
         let id = command.requestID
         let ticket = WriteTicket()
         let defaultTimeout = configuration?.requestTimeout ?? 10
-        let timeout = command.type == .inspect ? max(45, defaultTimeout) : defaultTimeout
+        let timeout: TimeInterval
+        switch command.type {
+        case .inspect: timeout = max(45, defaultTimeout)
+        case .authCheck: timeout = max(120, defaultTimeout) // macOS may be asking for Keychain access.
+        default: timeout = defaultTimeout
+        }
         let inspectedSource: UUID?
         if case .inspect(let payload) = command.payload { inspectedSource = payload.sourceID }
         else { inspectedSource = nil }
@@ -154,7 +159,7 @@ public actor BackendClient {
                 throw BackendError.correlationFailure
             }
             if response.status != .rejected {
-                let expected: ResponseStatus = [.hello, .ping, .shutdown, .inspect].contains(registration.type) ? .completed : .accepted
+                let expected: ResponseStatus = [.hello, .ping, .shutdown, .inspect, .authSources, .authCheck].contains(registration.type) ? .completed : .accepted
                 guard response.status == expected else { throw BackendError.malformedFrame }
             }
             if case .some(.inspection(let result)) = response.result {
