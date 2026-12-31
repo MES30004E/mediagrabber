@@ -96,6 +96,18 @@ def test_uncommitted_changes_cannot_become_a_candidate(tmp_path):
     with pytest.raises(release.ReleaseError, match="Commit"): candidate(tmp_path, built(tmp_path, MediaGrabberSourceRevision=None))
 
 
+@pytest.mark.parametrize("change,words", [("key", "no release key"), ("incomplete", "incomplete")])
+def test_command_explains_a_refusal_in_one_line(tmp_path, capsys, monkeypatch, change, words):
+    app = built(tmp_path, **({signing.UPDATE_KEY: None} if change == "key" else {}))
+    if change == "incomplete":
+        (app / "Contents/MacOS/MediaGrabberWorker").unlink()
+        monkeypatch.setattr("morgan_media_downloader.native_app_update.validate_signature", lambda *_: None)
+    assert release.main(["candidate", str(app), str(tmp_path / "output")]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("Stopped: ") and words in error and error.count("\n") == 1
+    assert not (tmp_path / "output").exists()
+
+
 def test_wrong_version_wrong_key_or_existing_output_is_refused(tmp_path):
     project(tmp_path); folder = candidate(tmp_path)
     with pytest.raises(release.ReleaseError, match="0.2.0"): sign(tmp_path, folder, approve="0.3.0")

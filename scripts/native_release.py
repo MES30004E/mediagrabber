@@ -111,6 +111,8 @@ def blockers(app: Path, *, root: Path = ROOT, tag_commit=_tag_commit) -> list[st
 def make_candidate(app: Path, output: Path, *, validator=validate_native_bundle) -> dict:
     revision = _plist(app).get("MediaGrabberSourceRevision")
     if not isinstance(revision, str): raise ReleaseError("Commit every change first, then build again")
+    if signing.app_key(app) is None:
+        raise ReleaseError("This app has no release key, so it could never update. Create the key first; see docs/RELEASE_PROCESS.md")
     return build_development_archive(app, output, bundle_version(app), revision, validator=validator, product=NATIVE)
 
 
@@ -213,7 +215,7 @@ def main(arguments=None) -> int:
         else:
             version = verify_release(options.folder.resolve(), options.key.read_text())
             print(f"The app would accept version {version}.")
-    except (ReleaseError, OSError, ValueError) as error:
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"Stopped: {error}", file=sys.stderr)
         return 1
     return 0
